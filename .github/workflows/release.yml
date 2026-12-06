@@ -182,9 +182,13 @@ jobs:
           test "$(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT value FROM probe").fetchone()[0])' "$restored_db")" = "restore-ready"
 
   verify-race:
-    name: Verify release race
+    name: Verify release race (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [server, store, other]
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -214,11 +218,35 @@ jobs:
             ~/.cache/go-build
             ~/Library/Caches/go-build
             ~\AppData\Local\go-build
-          key: release-gobuild-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          key: release-gobuild-${{ runner.os }}-race-${{ matrix.shard }}-${{ hashFiles('go.sum') }}
           restore-keys: |
+            release-gobuild-${{ runner.os }}-race-${{ matrix.shard }}-
             release-gobuild-${{ runner.os }}-
-      - name: Test server with race detector
-        run: go test -race -timeout 45m ./...
+      - name: Test server with race detector (${{ matrix.shard }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.shard }}" in
+            server)
+              go test -race -timeout 12m ./internal/server
+              ;;
+            store)
+              # The single-threaded 10k-history replay runs in verify-fast's
+              # go test ./... and under -race in scale-nightly.yml;
+              # TestS68RetargetAfterPagedHistoryViaSync still exercises the same
+              # paged replay + carry path under -race here.
+              go test -race -timeout 12m -skip '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$' ./internal/store
+              ;;
+            other)
+              mapfile -t packages < <(go list ./... | grep -Ev '(/internal/server|/internal/store)$')
+              test "${#packages[@]}" -gt 0
+              go test -race -timeout 12m "${packages[@]}"
+              ;;
+            *)
+              echo "Unknown race shard: ${{ matrix.shard }}" >&2
+              exit 1
+              ;;
+          esac
 
   verify-web:
     name: Verify PWA

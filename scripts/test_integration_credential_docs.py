@@ -195,8 +195,8 @@ WORKFLOW_CONTRACTS = (
         "on:\n  push:\n  pull_request:\n",
         "Test shared-core provenance verifier",
         "python3 -m unittest scripts/test_shared_core_provenance.py -v",
-        "Test with race detector",
-        "go test -race -timeout 45m ./...",
+        "Vet",
+        "go vet ./...",
     ),
     WorkflowContract(
         ".github/workflows/release.yml",

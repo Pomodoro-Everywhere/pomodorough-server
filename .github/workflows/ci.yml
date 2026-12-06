@@ -15,7 +15,7 @@ jobs:
   server:
     name: Go server
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -28,6 +28,17 @@ jobs:
           ref: 7bd3d769e1b3c2c1bd40c3eccefc779c37a53f82
           path: shared-core
           persist-credentials: false
+      - name: Restore Rust toolchain and cargo cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
+        with:
+          path: |
+            ~/.cargo/git
+            ~/.cargo/registry
+            ~/.rustup/toolchains
+            shared-core/target
+          key: ci-rust-${{ runner.os }}-1.97.1-${{ hashFiles('shared-core/Cargo.lock') }}
+          restore-keys: |
+            ci-rust-${{ runner.os }}-1.97.1-
       - name: Rebuild and verify embedded shared core
         run: |
           rustup toolchain install 1.97.1 --profile minimal
@@ -64,6 +75,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Cache Go build cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~\AppData\Local\go-build
+          key: ci-gobuild-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ci-gobuild-${{ runner.os }}-
       - name: Test
         run: go test ./...
       - name: Cross-build Windows server and store tests
@@ -80,30 +101,6 @@ jobs:
         run: python3 -m unittest scripts/test_shared_core_provenance.py -v
       - name: Test integration credential documentation
         run: python3 -m unittest scripts/test_integration_credential_docs.py -v
-      - name: Test with race detector
-        run: go test -race -timeout 45m ./...
-      - name: Repeat Server race gate under package parallelism
-        run: |
-          for attempt in 1 2 3; do
-            echo "Server race gate attempt $attempt"
-            go test -race -count=1 -run '^TestLogicalProtocolClientsConvergeAcrossTimerTransitionTable$' ./internal/server &
-            server_pid=$!
-            # The ten-thousand-history replay already runs under the race
-            # detector above; repeating it here would triple a ~10m suite.
-            # Full-scale coverage (the seeded replay plus ten-thousand-command
-            # Sync ingestion via POMODOROUGH_SCALE_INGESTION=1, S68) lives in
-            # the scheduled scale workflow (scale-nightly.yml), which runs
-            # this package without the skip.
-            go test -race -count=1 -skip '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$' ./internal/store &
-            store_pid=$!
-            server_status=0
-            store_status=0
-            wait "$server_pid" || server_status=$?
-            wait "$store_pid" || store_status=$?
-            if [ "$server_status" -ne 0 ] || [ "$store_status" -ne 0 ]; then
-              exit 1
-            fi
-          done
       - name: Vet
         run: go vet ./...
       - name: Scan reachable Go dependencies
@@ -126,6 +123,108 @@ jobs:
           python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE probe(value TEXT NOT NULL)"); db.execute("INSERT INTO probe VALUES (?)", ("restore-ready",)); db.commit(); db.close()' "$source_db"
           python3 scripts/restore_drill.py "$source_db" "$restored_db"
           test "$(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT value FROM probe").fetchone()[0])' "$restored_db")" = "restore-ready"
+
+  server-race:
+    name: Go race (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [server, store, other]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Cache Go build cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~\AppData\Local\go-build
+          key: ci-gobuild-race-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ci-gobuild-race-${{ runner.os }}-${{ matrix.shard }}-
+            ci-gobuild-race-${{ runner.os }}-
+      - name: Test with race detector (${{ matrix.shard }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.shard }}" in
+            server)
+              go test -race -timeout 12m ./internal/server
+              ;;
+            store)
+              # The single-threaded 10k-history replay runs in Go server's
+              # go test ./... on every push and under -race in scale-nightly.yml;
+              # TestS68RetargetAfterPagedHistoryViaSync still exercises the same
+              # paged replay + carry path under -race here.
+              go test -race -timeout 12m -skip '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$' ./internal/store
+              ;;
+            other)
+              mapfile -t packages < <(go list ./... | grep -Ev '(/internal/server|/internal/store)$')
+              test "${#packages[@]}" -gt 0
+              go test -race -timeout 12m "${packages[@]}"
+              ;;
+            *)
+              echo "Unknown race shard: ${{ matrix.shard }}" >&2
+              exit 1
+              ;;
+          esac
+
+  server-race-repeat:
+    name: Go race repeat (attempt ${{ matrix.attempt }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Cache Go build cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+            ~\AppData\Local\go-build
+          key: ci-gobuild-race-${{ runner.os }}-repeat-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ci-gobuild-race-${{ runner.os }}-repeat-
+            ci-gobuild-race-${{ runner.os }}-
+      - name: Repeat Server race gate under package parallelism
+        shell: bash
+        run: |
+          echo "Server race gate attempt ${{ matrix.attempt }}"
+          go test -race -timeout 12m -count=1 -run '^TestLogicalProtocolClientsConvergeAcrossTimerTransitionTable$' ./internal/server &
+          server_pid=$!
+          # The ten-thousand-history replay runs in Go server's go test ./...
+          # and under -race in the scheduled scale workflow (scale-nightly.yml).
+          go test -race -timeout 12m -count=1 -skip '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$' ./internal/store &
+          store_pid=$!
+          server_status=0
+          store_status=0
+          wait "$server_pid" || server_status=$?
+          wait "$store_pid" || store_status=$?
+          if [ "$server_status" -ne 0 ] || [ "$store_status" -ne 0 ]; then
+            exit 1
+          fi
 
   pwa:
     name: PWA

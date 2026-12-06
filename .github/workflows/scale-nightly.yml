@@ -14,9 +14,17 @@ concurrency:
 
 jobs:
   sync-scale:
-    name: Sync ingestion at scale (S68)
+    name: Sync ingestion at scale (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: lifetime-replay
+            pattern: '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$'
+          - suite: s68-ingestion
+            pattern: '^TestS68'
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -29,6 +37,17 @@ jobs:
           ref: 7bd3d769e1b3c2c1bd40c3eccefc779c37a53f82
           path: shared-core
           persist-credentials: false
+      - name: Restore Rust toolchain and cargo cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
+        with:
+          path: |
+            ~/.cargo/git
+            ~/.cargo/registry
+            ~/.rustup/toolchains
+            shared-core/target
+          key: scale-rust-${{ runner.os }}-1.97.1-${{ hashFiles('shared-core/Cargo.lock') }}
+          restore-keys: |
+            scale-rust-${{ runner.os }}-1.97.1-
       - name: Rebuild and verify embedded shared core
         run: |
           rustup toolchain install 1.97.1 --profile minimal
@@ -57,7 +76,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Ten-thousand-history replay and Sync ingestion under race
+      - name: Ten-thousand-history replay and Sync ingestion under race (${{ matrix.suite }})
         env:
           POMODOROUGH_SCALE_INGESTION: "1"
-        run: go test -race -timeout 60m -count=1 -run '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$|^TestS68' -v ./internal/store
+        run: go test -race -timeout 40m -count=1 -run '${{ matrix.pattern }}' -v ./internal/store
