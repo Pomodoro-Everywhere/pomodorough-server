@@ -21,6 +21,7 @@ def load_identity_module():
     if specification is None or specification.loader is None:
         raise RuntimeError("cannot load release_identity.py")
     module = importlib.util.module_from_spec(specification)
+    sys.modules[specification.name] = module
     specification.loader.exec_module(module)
     return module
 
