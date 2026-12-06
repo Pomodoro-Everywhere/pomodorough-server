@@ -68,7 +68,7 @@ async function app(indexedDB, tabId) {
   });
   const use = {
     render: () => {}, renderTimer: () => {}, renderDurations: () => {}, renderTaskSelector: () => {},
-    renderSyncStatus: () => {}, showNotice: (message) => notices.push(message), scheduleSync: () => {},
+    renderSyncStatus: () => {}, showNotice: (message) => notices.push(message), clearNotice: () => {}, scheduleSync: () => {},
     queueSessionRevalidation: () => {}
   };
   const external = { host, syncCore: sync, syncStorage: storage, sharedCoreHost: {}, elements: {} };

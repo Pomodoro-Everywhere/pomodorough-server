@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const sync = require("./sync-core.js");
 const { storage, loadCore, seedMeta, dump, nowMs } = require("./test/account-ownership-fixture.js");
-const { viewFixture, settle, waitFor, spy, rowFor } = require("./test/ux-view-fixture.js");
+const { viewFixture, settle, waitFor, spy, rowFor, answerMergeQuestions } = require("./test/ux-view-fixture.js");
 
 // Core 0.56.0 admits `renameTask` in its strict PWA schema (R54-S11), so the
 // PWA shows Rename on every task and sends the intent with `lifecycle`. Every
@@ -232,7 +232,7 @@ test("a blank rename draft is refused with the composer's notice", async (t) => 
     assert.equal(rowFor(current.elements, alpha.id).querySelector("strong.task-name").textContent, "Alpha", JSON.stringify(draft));
     assert.equal(current.elements.notice.hidden, false, JSON.stringify(draft));
     assert.equal(current.elements.noticeText.textContent, "Enter a printable task name.", JSON.stringify(draft));
-    current.view.clearNotice("actions.task.save-failed");
+    current.view.dismissNotice();
   }
   assert.equal(current.renames.length, 0);
   assert.equal(current.requests.length, 0);
@@ -240,6 +240,8 @@ test("a blank rename draft is refused with the composer's notice", async (t) => 
   current.elements.taskInput.value = "   ";
   current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   await settle();
+  // dismissNotice keeps the text, so the region must be shown again too.
+  assert.equal(current.elements.notice.hidden, false, "the composer shows its notice");
   assert.equal(current.elements.noticeText.textContent, "Enter a printable task name.", "the composer shows the same notice");
 });
 
@@ -325,3 +327,113 @@ test("rename and delete controls share the blocked state", async (t) => {
     assert.equal(row.querySelector(".task-delete").disabled, true);
   }
 });
+
+// R55-W03: a rename gives the task a new identity, so its row is a new row.
+// Focus must follow the renamed task; the row after it belongs to another
+// task, and a second Enter there would rename that one.
+async function focusFixture(t) {
+  const current = await recordedFixture(t);
+  for (const title of ["Alpha", "Mid task", "Zulu"]) assert.equal(await current.use.addTask(title), true);
+  current.renames = spy(current.use, "renameTask", []);
+  return current;
+}
+
+function taskTitled(current, title) {
+  return current.state.tasks.find((task) => task.title === title);
+}
+
+async function commitRename(current, task, title, commit = keydown) {
+  const input = beginRename(current, task);
+  type(current, input, title);
+  const sent = current.renames.length;
+  commit(current, input, "Enter");
+  await waitFor(() => current.renames.length === sent + 1, "rename intent");
+  return current.renames[sent].result;
+}
+
+function focusedLabel(current) {
+  const active = current.document.activeElement;
+  return `${active.className}: ${active.getAttribute("aria-label")}`;
+}
+
+const FOCUS_AFTER_RENAME = [
+  { name: "the row keeps its place", from: "Mid task", to: "Mid task two" },
+  { name: "the row moves down the list", from: "Alpha", to: "Yankee" },
+  { name: "the row moves up the list", from: "Zulu", to: "Aardvark" },
+  { name: "only the letter case changes", from: "Mid task", to: "MID TASK" },
+  { name: "only edge spaces change", from: "Mid task", to: " Mid task " },
+];
+
+for (const { name, from, to } of FOCUS_AFTER_RENAME) {
+  test(`R55-W03 a committed rename keeps focus on the renamed task when ${name}`, async (t) => {
+    const current = await focusFixture(t);
+    const original = taskTitled(current, from);
+    assert.equal(await commitRename(current, original, to), true);
+    const renamed = current.core.taskIdentity({ title: to });
+    assert.notEqual(renamed.id, original.id, "the rename changes the identity");
+    assert.equal(rowFor(current.elements, original.id), null);
+    assert.equal(current.state.tasks.length, 3);
+    assert.equal(focusedLabel(current), `task-rename: Rename ${renamed.title}`);
+    assert.equal(current.document.activeElement, rowFor(current.elements, renamed.id).querySelector(".task-rename"));
+  });
+}
+
+test("R55-W03 Save keeps focus on the renamed task like Enter does", async (t) => {
+  const current = await focusFixture(t);
+  const mid = taskTitled(current, "Mid task");
+  const save = () => rowFor(current.elements, mid.id).querySelector(".task-rename-save").click();
+  assert.equal(await commitRename(current, mid, "Mid task two", save), true);
+  const renamed = current.core.taskIdentity({ title: "Mid task two" });
+  assert.equal(current.document.activeElement, rowFor(current.elements, renamed.id).querySelector(".task-rename"));
+});
+
+// A rename onto another task's title merges the two rows in Core. The
+// renamed task has no row of its own afterwards, so focus goes to the row it
+// merged into. The rename asks first (R55-W02); this test confirms.
+test("R55-W03 a rename that merges two tasks moves focus to the remaining row", async (t) => {
+  const current = await focusFixture(t);
+  const asked = answerMergeQuestions(current);
+  const alpha = taskTitled(current, "Alpha");
+  assert.equal(await commitRename(current, taskTitled(current, "Mid task"), "Alpha"), true);
+  assert.equal(asked.length, 1, "the merge was confirmed first");
+  assert.deepEqual(current.state.tasks.map((task) => task.title), ["Alpha", "Zulu"]);
+  assert.equal(focusedLabel(current), "task-rename: Rename Alpha");
+  assert.equal(current.document.activeElement, rowFor(current.elements, alpha.id).querySelector(".task-rename"));
+});
+
+function failureReports(t) {
+  const reports = [];
+  const previous = globalThis.PomodoroughSentryClient;
+  globalThis.PomodoroughSentryClient = { reportFrontendError: (error, operation) => reports.push([error.message, operation]) };
+  t.after(() => { globalThis.PomodoroughSentryClient = previous; });
+  const rejections = [];
+  const onRejection = (error) => rejections.push(error);
+  process.on("unhandledRejection", onRejection);
+  t.after(() => process.off("unhandledRejection", onRejection));
+  return { reports, rejections };
+}
+
+// Any other identity failure is not a title refusal. The rename is not sent,
+// and the failure reaches the console, error reporting and the task notice.
+for (const [commitName, commit] of [["Enter", keydown], ["Save", (current, input) => input.closest(".task-row").querySelector(".task-rename-save").click()]]) {
+  test(`R55-W03 an identity failure that is not a title refusal is reported after ${commitName}`, async (t) => {
+    const current = await focusFixture(t);
+    const { reports, rejections } = failureReports(t);
+    const mid = taskTitled(current, "Mid task");
+    const failure = new Error("Shared core is unavailable.");
+    current.use.sharedTaskIdentity = async () => { throw failure; };
+    const input = beginRename(current, mid);
+    type(current, input, "Mid task two");
+    commit(current, input, "Enter");
+    await waitFor(() => reports.length > 0, "the failure report");
+    await settle(20);
+    assert.deepEqual(reports, [["Shared core is unavailable.", "actions.task.save-failed"]]);
+    assert.deepEqual(rejections, []);
+    assert.deepEqual(current.renames, [], "no rename is sent without its focus hint");
+    assert.ok(current.calls.some((call) => call[0] === "warn" && call[1] === "Pomodorough task rename failed:" && call[2] === failure));
+    assert.equal(current.elements.notice.hidden, false);
+    assert.equal(current.elements.noticeText.textContent, "Task change could not be saved. Try again.");
+    assert.deepEqual(current.state.tasks.map((task) => task.title), ["Alpha", "Mid task", "Zulu"]);
+    assert.equal(current.document.activeElement, rowFor(current.elements, mid.id).querySelector(".task-rename"));
+  });
+}

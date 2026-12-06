@@ -96,6 +96,10 @@ test("R43-S06 blocked or hidden tasks do not receive restored focus", (t) => {
   assert.equal(f.document.activeElement, f.document.body, "unblocking must not revive stale focus");
   f.buttons()[0].focus();
   f.elements.tasksScreen.hidden = true;
+  // A row that shows nothing new is kept (R55-W04), and a browser blurs a
+  // control whose screen is hidden; jsdom does not. New titles rebuild every
+  // row, so the render itself must not restore focus into the hidden screen.
+  f.state.tasks = f.state.tasks.map((task) => ({ ...task, title: `${task.title}-renamed` }));
   f.view.renderTasks();
   assert.equal(f.document.activeElement, f.document.body);
 });

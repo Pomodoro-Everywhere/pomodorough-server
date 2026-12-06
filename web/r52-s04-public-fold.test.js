@@ -63,8 +63,10 @@ test("R52-S04 header anchors to measured segment width", () => {
   const block = horizontalBlock();
   assert.match(block, /\.masthead\s*\{[^}]*env\(viewport-segment-width 0 0/);
   assert.match(block, /\.masthead\s*\{[^}]*env\(viewport-segment-left 0 0/);
-  assert.match(block, /\.landing-shell\s*\{[^}]*env\(viewport-segment-width 0 0/);
-  assert.match(block, /\.landing-shell\s*\{[^}]*env\(viewport-segment-left 0 0/);
+  // R55-W25: main replaces .landing-shell here, so the landing, signed-out
+  // and not-found heroes take the segment as the privacy policy does.
+  assert.match(block, /\bmain,\s*footer\s*\{[^}]*env\(viewport-segment-width 0 0/);
+  assert.match(block, /\bmain,\s*footer\s*\{[^}]*env\(viewport-segment-left 0 0/);
   assert.doesNotMatch(block, /viewport-segment-gap/);
   assert.doesNotMatch(block, /300px|320px|630px|650px/);
 });

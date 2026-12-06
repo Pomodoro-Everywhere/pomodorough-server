@@ -226,6 +226,7 @@
       this.pendingSync = null;
       this.syncAgain = false;
       this.syncAgainForce = false;
+      this.hintedRevision = null;
       this.retryTimer = null;
       this.retryDelayMs = 1000;
       this.receiveRevisionHint = this.receiveRevisionHint.bind(this);
@@ -316,7 +317,7 @@
       } catch (error) {
         if (!this.isCurrent(context)) return false;
         if (error instanceof this.syncStorage.AccountOwnershipError) {
-          this.use.queueSessionRevalidation(context);
+          this.endRetryForSessionRevalidation(context);
           return false;
         }
         this.state.retrying = true;
@@ -328,8 +329,9 @@
       }
       if (!await this.refreshForSync(context)) return false;
       context.assertCurrent();
+      // Nothing to send and no pull asked for: no request goes out, so a
+      // failure shown as "Retrying sync" still holds (R55-W21).
       if (!force && !this.hasPendingOperations()) {
-        this.state.retrying = false;
         this.use.renderSyncStatus();
         return false;
       }
@@ -344,7 +346,7 @@
       } catch (error) {
         if (!this.isCurrent(context)) return false;
         if (error instanceof this.syncStorage.AccountOwnershipError) {
-          this.use.queueSessionRevalidation(context);
+          this.endRetryForSessionRevalidation(context);
           return false;
         }
         this.state.retrying = true;
@@ -420,6 +422,14 @@
       this.state.retrying = false;
     }
 
+    // A workspace that another account owns ends this scope's sync: the
+    // session is checked again, and nothing is retried meanwhile, so a failure
+    // shown earlier no longer holds (R55-W21).
+    endRetryForSessionRevalidation(context) {
+      this.state.retrying = false;
+      this.use.queueSessionRevalidation(context);
+    }
+
     reportSyncError(error, context) {
       if (!this.isCurrent(context)) return;
       if (this.reconciler.isImmutableRecoveryError
@@ -436,12 +446,14 @@
       reportFrontendError(error, "sync.deferred");
     }
 
+    // A poll whose batch is empty only asks for changes made elsewhere. It
+    // leaves the sync status as it is: "Syncing" would be announced by the
+    // status live region every 15 seconds while nothing of the person's is in
+    // flight (R55-W04). A failure still shows "Retrying sync", and that stays
+    // until an attempt succeeds. A batch with local changes shows "Syncing".
     async performSync(context = this.captureSyncContext()) {
       context = this.captureSyncContext(context);
       if (!this.isCurrent(context)) return;
-      this.state.syncing = true;
-      this.state.retrying = false;
-      this.use.renderSyncStatus();
       try {
         const expectedUserId = context.ownerId;
         const result = await this.syncStorage.claimWorkspaceBatch(this.use.database(), {
@@ -458,11 +470,12 @@
         if (result.timerDependencies != null) this.state.timerDependencies = result.timerDependencies;
         this.use.rebuildOptimisticState();
         context.assertCurrent();
+        this.showSendingWhenBatchCarriesChanges(sent);
         await this.submitSyncBatch(sent, expectedUserId, context, result.claim);
       } catch (error) {
         if (!this.isCurrent(context)) return;
         if (error instanceof this.syncStorage.AccountOwnershipError) {
-          this.use.queueSessionRevalidation(context);
+          this.endRetryForSessionRevalidation(context);
           return;
         }
         this.reportSyncError(error, context);
@@ -471,6 +484,18 @@
         this.state.syncing = false;
         if (this.isCurrent(context)) this.use.render();
       }
+    }
+
+    batchCarriesChanges(sent) {
+      return [sent.commands, sent.taskOperations, sent.durationOperations, sent.autoStartOperations,
+        sent.selectedTaskOperations].some((operations) => operations?.length > 0);
+    }
+
+    showSendingWhenBatchCarriesChanges(sent) {
+      if (!this.batchCarriesChanges(sent)) return;
+      this.state.syncing = true;
+      this.state.retrying = false;
+      this.use.renderSyncStatus();
     }
 
     recordUnsendableClaim(result) {
@@ -569,19 +594,25 @@
         } catch (error) {
           if (error.name !== "AccountOwnershipError") throw error;
         }
-      }).finally(() => {
-        if (this.syncPromise !== operation) return;
-        this.syncPromise = null;
-        this.syncContext = null;
-        const shouldRunAgain = this.syncAgain;
-        const runAgainForce = this.syncAgainForce;
-        this.syncAgain = false;
-        this.syncAgainForce = false;
-        if (shouldRunAgain && !this.state.retrying) this.scheduleSync(0, runAgainForce, context);
-      });
+      }).finally(() => this.finishSyncOperation(operation, context));
       this.syncContext = context;
       this.syncPromise = operation;
       return operation;
+    }
+
+    finishSyncOperation(operation, context) {
+      if (this.syncPromise !== operation) return;
+      this.syncPromise = null;
+      this.syncContext = null;
+      const hintedRevision = this.hintedRevision;
+      this.hintedRevision = null;
+      const hasUnseenHint = this.isCurrent(context)
+        && hintedRevision !== null && hintedRevision > Number(this.state.revision);
+      const shouldRunAgain = this.syncAgain || hasUnseenHint;
+      const runAgainForce = this.syncAgainForce || hasUnseenHint;
+      this.syncAgain = false;
+      this.syncAgainForce = false;
+      if (shouldRunAgain && !this.state.retrying) this.scheduleSync(0, runAgainForce, context);
     }
 
     queueSyncCaller(force, context) {
@@ -625,8 +656,11 @@
         if (this.state.authenticated && this.state.csrfToken && !this.needsBootstrapResolution()) {
           // The session is known here, so a notice that said the account
           // could not be reached is no longer true; sync reports its own state.
+          // The retry always asks the server, also with nothing to send: a
+          // failed pull is retried, and only an answer ends "Retrying sync"
+          // (R55-W21).
           this.use.settleDeferredSession();
-          return this.syncNow(false, context);
+          return this.syncNow(true, context);
         }
         return this.use.restoreSessionAndSync(context);
       }, this.retryDelayMs);
@@ -638,8 +672,22 @@
       this.host.clearTimeout(this.retryTimer);
     }
 
+    // A revision hint that arrives over /api/v1/stream while this client's own
+    // sync is in flight often echoes the revision that sync is about to commit.
+    // Recording the highest hinted revision instead of forcing an immediate
+    // re-sync lets the finishing sync settle first; a follow-up pull runs only
+    // if the hinted revision is still ahead of state.revision when it finishes.
     receiveRevisionHint({ revision }) {
-      if (revision === null || revision > Number(this.state.revision)) this.scheduleSync(0, true);
+      if (revision === null) {
+        this.scheduleSync(0, true);
+        return;
+      }
+      if (revision <= Number(this.state.revision)) return;
+      if (this.syncPromise && this.isCurrent(this.syncContext)) {
+        this.hintedRevision = this.hintedRevision === null ? revision : Math.max(this.hintedRevision, revision);
+        return;
+      }
+      this.scheduleSync(0, true);
     }
 
     installRevisionListener(listen) {

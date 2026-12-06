@@ -20,7 +20,7 @@ import (
 const (
 	readinessCheckTimeout  = 2 * time.Second
 	readinessAssetMaxBytes = 4 << 20
-	readinessCoreVersion   = "0.57.1"
+	readinessCoreVersion   = "0.58.0"
 )
 
 type readinessAsset struct {
@@ -42,42 +42,42 @@ func (failure *readinessFailure) Error() string { return failure.err.Error() }
 func (failure *readinessFailure) Unwrap() error { return failure.err }
 
 var readinessAssets = []readinessAsset{
-	{"index.html", "96e83b61e0bc3a2803ffb8e3ed6737c5968da7bb92a4bf58bb49875cf674d18b", false},
-	{"privacy.html", "3e376d370a2c09a3ef8a7f46f444304722b1b27e162fd01411692923994ff89c", false},
-	{"signed-out.html", "ff8bb3060db498e79c0dee7cd86b5f770882a5064b39d30e9dc5f9e70875fb5c", false},
-	{"not-found.html", "7dd5ed06fad55a63c490420e6931b357f1b8a4c49217a4b6904d0ab6e578df63", false},
-	{"landing.css", "93d12a85fa3cab3e6983224ac2ab2d8d0525a3780fdfb27678184786a33d33d2", false},
+	{"index.html", "337eab0be2c89d7931f2b7fdd8c6d0f190ad05e6da3c43e507ce5f3ec1de6379", false},
+	{"privacy.html", "71d42ac26fe97a2b8bb367a76f092a4538d86b370acecd3e06e043da2a18096b", false},
+	{"signed-out.html", "53e3af006a540b09ae9e18273d8165db7860f29c22fe1fc4b7f2b2c2d70e8575", false},
+	{"not-found.html", "92b56299ea5bc02a12fd4886a60afcc5fc748245ad5313db8b8b3266b267b5fc", false},
+	{"landing.css", "7bd9d770698f8a22b16709df76731a2b427f76e93fc3761b2ee3ca9643027078", false},
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
-	{"sentry-client.js", "caa4f9f8051ce925d45ab9cf326b7dabac3f5b7e4174e445e88bb7a5ed64c9a6", false},
-	{"app.html", "bf5eb71ddfc08a6313b01706314bd788a5ea999ee9e7fdf54a7c389ec2885a3e", false},
-	{"app.css", "ce40e9be6483fd8e3c31d40c7669f8e6151b9e72176312a720584f06bac6169a", false},
+	{"sentry-client.js", "3b2de4b44e019ebb8e623dc6f42f9c450fb05820446f36182bb0e02bb79a0c30", false},
+	{"app.html", "efb5f95783d1204014955b12ce262e82a55ce3085b9d195eb59ff2f5208c725d", false},
+	{"app.css", "928d22f31dcd8d815abacf241ced6d4fa1f74fc44b15346bcbee8f1454441de5", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
-	{"pomodorough_core.wasm", "d8d9cb553aa719bf1c7fe6ece1dc7fee28afc23ddeebc040e2a76d45938a8a75", true},
+	{"pomodorough_core.wasm", "9b5241e700f24ffb2c9f547753d37197865ec1469de36e5f2e0054520cbdc19f", true},
 	{"sync-core.js", "b4d49da7537e0858d5e93964f7121324cf0608332bcf5f4505fb382dcf24f3d4", false},
 	{"sync-authority.js", "56c505663ec47ad1980976b65164da73c7d127be0272dc55bb4d35127af515d4", false},
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},
 	{"workspace-core.js", "a3e0281f194b3f761ac0b2726352902a80f36c7a2b3e4ac63a011a5603d040bb", false},
 	{"workspace-transaction.js", "ef38040371afe408691d8e6d485dc233ed581a6eb53bdbafbfa037236c73d574", false},
 	{"sync-storage.js", "780180056d6492a26ec4b1656b2194cfa6360e45392c922d2a55df5ee7bb3f3a", false},
-	{"i18n.js", "b269061572d1502460fc6ca514f483ba01370ecd065ea79a13d64d66ea9f902c", false},
-	{"locales/en.json", "3c4ee0a6baee374ceea1d2c81d5e803830e4e4174238c93003dbf95d4f09427f", false},
-	{"locales/ar-XB.json", "179a18ef626a6a01adbcceac27e66006a0d4ad39fd989be8bbf7a236fe9f3018", false},
+	{"i18n.js", "bbf4e4f23846cd54f8d4bf6364183d4ace5fd8c911cd9a5396872d1b971f5483", false},
+	{"locales/en.json", "3db1dc47c38d2d1730091a9948a8eef2ed9a7d06c3e54bf271cbd85e3134d971", false},
+	{"locales/ar-XB.json", "d955d36deaeadfcac7770539f74762ac4b8e79b57cf331642b6e77f8e7ae5eb8", false},
 	{"app-runtime.js", "8193392c8dd148a709935a3fa76f020fe84afcb93a6ae0aa5a195d978377b351", false},
 	{"account-operation.js", "10b7912df48b013b5ea0adc5dd71ac889f00f50a85c27039a15c6b065ec4ab33", false},
 	{"app-state.js", "40765839f8b63dc30e9e0687b78954f710a58f33b22d45de8e740a6617b3ebff", false},
 	{"app-storage.js", "91be8bd0cf9ae3c1df37f3acd6d6f39cb6bdfaa3dd1e7f97716700908dce36f3", false},
-	{"app-actions.js", "28ccc7b9171c6a128ff0d0446d08114c9f05adfdff4650ab2f8b0a53831c6aab", false},
-	{"app-sync.js", "00b8f47ef4153ab14e24d9ef4862e064ff3c0130526077943f2cdc15d8bb76cc", false},
+	{"app-actions.js", "fcfe4aa8433e70e5c07f1f6227c34dce25c120d1c1ce618b9d0c1c65a4f8a3b0", false},
+	{"app-sync.js", "8d9561af2f6f222d072cb3fa47c8bc17caa65a3a3f4b80b385c88b9e049ab8c5", false},
 	{"app-bootstrap.js", "9e1600457f7dbb14c256b47a99da2581cda43428504be07bb8159334bea7fb36", false},
-	{"app-session.js", "9dd688f5dc006e1573ec9323d9a6a4887ba23d611b80dc36da02c6f29c941570", false},
-	{"app-view.js", "eb4254883e147a928a64d84629d236ef22d5137f2b25e2563e780f5594a35322", false},
+	{"app-session.js", "af3294c2ecd7b569cd0f60245118c6bd9defa3655a6d1e68553342469b70e9dd", false},
+	{"app-view.js", "36e6e5f8392afa563c79a8b00ca926a66b29bf4b4ae87bce6437cbb16260fbe1", false},
 	{"app.js", "66aa47641a813fb683ae85dee7cfc90b25810b1f0d0f6a7069866eb61d1e438d", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "73e7e1bb190a08fe171105cf3f831c9abcf0b75493dc35184fc805041703a575", false},
-	{"openapi.yaml", "71cbe5772ddb5c990a94c7fec556a20d35f2f99969d2c4f7ab6e1eaaf4b59284", false},
+	{"sw.js", "1e75235640f7221e2a417441ef76a1a6df4cf78bdd28f4144fd137c695fb72fc", false},
+	{"openapi.yaml", "c6f03a70b6545665c9b91d8b48b81e0ce187786c77a0b891bc912526983e2dd9", false},
 }
 
 func readinessKeyDigest(secret []byte) [sha256.Size]byte {

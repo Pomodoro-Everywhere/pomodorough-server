@@ -25,6 +25,8 @@ TAG_PATTERN = re.compile(rf"^v{SEMVER_PATTERN}$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 REPOSITORY_PATTERN = re.compile(r"^[^/\s]+/[^/\s]+$")
+WEB_VERSION_META_PATTERN = re.compile(r'<meta name="pomodorough-version" content="([^"]*)">')
+APP_VERSION_TEXT_PATTERN = re.compile(r'<p id="appVersion" class="app-version">Version ([^<]*)</p>')
 VERSION_MARKER_PREFIX = "pomodorough-release-version:"
 COMMIT_MARKER_PREFIX = "pomodorough-release-commit:"
 NATIVE_SCHEMA = "pomodorough-native-binary-identity/v1"
@@ -115,6 +117,46 @@ def validate_contract_fields(contract: ReleaseContract) -> None:
     expected_workflow = f"{contract.repository}/.github/workflows/release.yml@{expected_ref}"
     if contract.workflow_ref != expected_workflow:
         raise ValueError("workflow ref does not match release tag")
+
+
+def single_match(pattern: re.Pattern[str], path: Path) -> str:
+    matches = pattern.findall(path.read_text(encoding="utf-8"))
+    if len(matches) != 1:
+        raise ValueError(f"{path.name} must carry exactly one {pattern.pattern!r} (found {len(matches)})")
+    return matches[0]
+
+
+def package_json_version(path: Path) -> str:
+    package: Any = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(package, dict) or not isinstance(package.get("version"), str):
+        raise ValueError(f"{path.name} must carry a string version")
+    return package["version"]
+
+
+def web_version_sources(root: Path) -> dict[str, str]:
+    web = root / "web"
+    return {
+        "package.json version": package_json_version(root / "package.json"),
+        "web/index.html pomodorough-version meta": single_match(WEB_VERSION_META_PATTERN, web / "index.html"),
+        "web/app.html pomodorough-version meta": single_match(WEB_VERSION_META_PATTERN, web / "app.html"),
+        "web/app.html appVersion text": single_match(APP_VERSION_TEXT_PATTERN, web / "app.html"),
+    }
+
+
+def validate_web_version(tag: str, root: Path) -> str:
+    """Fail unless the bundled PWA shows and reports the tag's version.
+
+    The binary version comes from the tag, but the PWA reads its version (shown
+    in the app and sent as the web Sentry release) from the HTML, so a tag on a
+    tree that was not bumped would publish two different versions.
+    """
+    version = version_from_tag(tag)
+    mismatches = [
+        f"{source} is {value!r}" for source, value in web_version_sources(root).items() if value != version
+    ]
+    if mismatches:
+        raise ValueError(f"release tag {tag} needs web version {version}, but " + "; ".join(mismatches))
+    return version
 
 
 def git_commit(reference: str) -> str:
@@ -552,6 +594,10 @@ def parser() -> argparse.ArgumentParser:
     for name in ("tag", "workflow-sha", "event-sha", "event-ref", "workflow-ref", "github-repository"):
         source_parser.add_argument(f"--{name}", required=True)
     source_parser.set_defaults(action=validate_source_command)
+    web_parser = subparsers.add_parser("validate-web-version")
+    web_parser.add_argument("--tag", required=True)
+    web_parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    web_parser.set_defaults(action=lambda arguments: print(validate_web_version(arguments.tag, arguments.root)))
     add_binary_parsers(subparsers)
     add_release_parsers(subparsers)
     return command_parser

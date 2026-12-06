@@ -1367,5 +1367,5 @@
     return { ...stream.actions(), ...lifecycle.actions() };
   }
 
-  return Object.freeze({ manifest, create });
+  return Object.freeze({ manifest, create, createConfirmationDialog });
 });

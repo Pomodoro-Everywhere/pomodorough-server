@@ -135,7 +135,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/me", s.requireAuth(s.handleMe))
 	mux.Handle("POST /api/v1/auth/logout", s.requireMutation(s.handleLogout))
 	mux.Handle("DELETE /api/v1/account", s.requireAccountDeletion())
-	mux.HandleFunc("POST /api/v1/account/deletion-receipt", s.handleAccountDeletionReceipt)
+	mux.Handle("POST /api/v1/account/deletion-receipt", s.rateLimitByIP(http.HandlerFunc(s.handleAccountDeletionReceipt)))
 	mux.Handle("POST /api/v1/auth/revoke-device", s.requireMutation(s.handleRevokeDevice))
 	mux.Handle("POST /api/v1/sync", s.requireMutation(s.handleSync))
 	mux.Handle("GET /api/v1/bootstrap", s.requireAuth(s.handleBootstrap))
@@ -163,6 +163,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) requireAuth(next authenticatedHandler) http.Handler {
+	return s.requireAccount(csrfNotRequired, next)
+}
+
+// requireMutation also requires a cookie request's CSRF proof. The proof is
+// checked before the account charge, so forged mutations cannot spend the
+// account allowance (R55-S08).
+func (s *Server) requireMutation(next authenticatedHandler) http.Handler {
+	return s.requireAccount(csrfRequired, next)
+}
+
+func (s *Server) requireAccount(csrf csrfRequirement, next authenticatedHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, err := s.authenticate(r)
 		if err != nil {
@@ -177,8 +188,7 @@ func (s *Server) requireAuth(next authenticatedHandler) http.Handler {
 			s.internalAPIError(w, r, "authenticate request", err)
 			return
 		}
-		if allowed, retryAfter := s.accountLimiter.allow(identity.UserID, time.Now()); !allowed {
-			s.writeRateLimit(w, r, "account", retryAfter)
+		if !s.chargeVerifiedAccount(w, r, identity, csrf) {
 			return
 		}
 		if !validAccountIncarnation(w, r, identity) {
@@ -188,19 +198,9 @@ func (s *Server) requireAuth(next authenticatedHandler) http.Handler {
 	})
 }
 
-func (s *Server) requireMutation(next authenticatedHandler) http.Handler {
-	return s.requireAuth(func(w http.ResponseWriter, r *http.Request, identity principal) {
-		if identity.Method == "cookie" && !s.validCSRF(r, identity) {
-			writeAPIError(w, r, http.StatusForbidden, "forbidden")
-			return
-		}
-		next(w, r, identity)
-	})
-}
-
 func (s *Server) rateLimitByIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if allowed, retryAfter := s.authIPLimiter.allow(s.clientIPs.clientIP(r), time.Now()); !allowed {
+		if allowed, retryAfter := s.authIPLimiter.allow(ipRateLimitKey(s.clientIPs.clientIP(r)), time.Now()); !allowed {
 			s.writeRateLimit(w, r, "ip", retryAfter)
 			return
 		}
@@ -257,7 +257,7 @@ func (s *Server) authenticateCredential(ctx context.Context, userID string, cred
 }
 
 func (s *Server) validCSRF(r *http.Request, identity principal) bool {
-	if r.Header.Get("Origin") != s.cfg.PublicURL {
+	if !s.isPublicOrigin(r.Header.Get("Origin")) {
 		return false
 	}
 	cookie, err := r.Cookie(authn.CSRFCookie)

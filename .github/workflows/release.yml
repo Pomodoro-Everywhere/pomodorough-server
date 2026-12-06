@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Pomodoro-Everywhere/pomodorough-core
-          ref: a5275096659eb31fc1eeed8666a7a9914a9cfdd8
+          ref: 7bd3d769e1b3c2c1bd40c3eccefc779c37a53f82
           path: shared-core
           persist-credentials: false
       - name: Restore Rust toolchain and cargo cache
@@ -65,9 +65,9 @@ jobs:
           python3 shared-core/scripts/verify_wasm_artifact.py "$rebuilt"
           python3 shared-core/scripts/verify_wasm_artifact.py \
             internal/sharedcore/pomodorough_core.wasm \
-            --sha256 d8d9cb553aa719bf1c7fe6ece1dc7fee28afc23ddeebc040e2a76d45938a8a75
+            --sha256 9b5241e700f24ffb2c9f547753d37197865ec1469de36e5f2e0054520cbdc19f
           python3 scripts/verify_shared_core_provenance.py \
-            --sha256 d8d9cb553aa719bf1c7fe6ece1dc7fee28afc23ddeebc040e2a76d45938a8a75 \
+            --sha256 9b5241e700f24ffb2c9f547753d37197865ec1469de36e5f2e0054520cbdc19f \
             "$rebuilt" \
             internal/sharedcore/pomodorough_core.wasm \
             web/pomodorough_core.wasm
@@ -93,6 +93,8 @@ jobs:
             --event-ref "$GITHUB_REF" \
             --workflow-ref "$GITHUB_WORKFLOW_REF" \
             --github-repository "$GITHUB_REPOSITORY"
+      - name: Validate tag-bound web version
+        run: python3 scripts/release_identity.py validate-web-version --tag "$GITHUB_REF_NAME"
       - name: Check workflow action pins
         run: python3 scripts/check_workflow_pins.py
       - name: Validate draft seal inputs

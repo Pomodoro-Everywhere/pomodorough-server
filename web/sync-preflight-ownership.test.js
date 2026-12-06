@@ -83,3 +83,34 @@ test("S65 preflight pending-queues ownership revalidates without a frontend repo
   assert.ok(owned.calls.includes("revalidate"), "ownership must queue session revalidation");
   assert.equal(reports.length, 0, "ownership must not report a frontend error");
 });
+
+// R55-W21: a workspace that another account owns is a terminal answer, so a
+// failure shown earlier as "Retrying sync" ends with it. Before the fix only
+// the ownership error of the request itself ended the retry; the two
+// preflight reads left "Retrying sync" behind the session check.
+const OWNED_PREFLIGHT_READS = {
+  "bootstrap-gate": "readBootstrapState",
+  "pending-queues": "readSyncState"
+};
+
+for (const [name, read] of Object.entries(OWNED_PREFLIGHT_READS)) {
+  test(`R55-W21 preflight ${name} ownership ends a shown retry`, async (t) => {
+    const owned = fixture({ state: { retrying: true }, syncStorage: {
+      [read]: async () => { throw new incarnationFixture.storage.AccountOwnershipError("stale owner"); }
+    } });
+    withSentryCapture(t);
+    assert.equal(await owned.actions.syncPreflight(false), false);
+    assert.equal(owned.current.retrying, false, "the retry ends with the terminal answer");
+    assert.deepEqual(owned.calls, ["revalidate"]);
+    assert.deepEqual(owned.timers, [], "nothing is retried");
+  });
+}
+
+// With nothing to send and no pull asked for, preflight sends nothing, so it
+// has no answer that could end a shown failure (R55-W21).
+test("R55-W21 preflight with nothing to send keeps a shown retry", async () => {
+  const idle = fixture({ state: { retrying: true }, syncStorage: { assertAccountOwnership: () => {} } });
+  assert.equal(await idle.actions.syncPreflight(false), false);
+  assert.equal(idle.current.retrying, true, "Retrying sync still holds");
+  assert.deepEqual(idle.calls, ["status"]);
+});

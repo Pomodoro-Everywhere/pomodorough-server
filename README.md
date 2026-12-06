@@ -388,7 +388,7 @@ caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy
 ```
 
-Forwarded client addresses are disabled by default. If authentication rate
+Forwarded client addresses are disabled by default. If per-IP rate
 limits must identify clients behind proxies, configure both proxy variables and
 follow [`docs/trusted-proxy-rate-limits.md`](docs/trusted-proxy-rate-limits.md).
 Keep the server listener unreachable except through those proxies.
@@ -452,12 +452,22 @@ entire independent ledger durable and backed up: do not roll it back with
 while clients have pending confirmations. Losing receipts can strand recovery;
 losing tombstones can resurrect backed-up accounts.
 
-Application-level abuse controls allow 30 authentication requests per source
-IP per minute, 240 authenticated requests per account per minute, and four
-concurrent revision streams per account. Rejections return `429` with
-`Retry-After`. The default limiter key is always the direct peer. Configured
-trusted proxies may supply a strictly parsed `X-Forwarded-For` chain; malformed,
-ambiguous, untrusted, or incorrectly sized trusted boundaries are ignored.
+Application-level abuse controls allow 30 requests per source IP per minute
+across the sign-in, token-refresh, and deletion-receipt lookup routes (an IPv6
+source is its /64 prefix), 240 authenticated requests
+per account per minute, and four concurrent revision streams per account.
+Rejections return `429` with `Retry-After`. A cookie-authenticated API request
+from another origin never charges the account: when its `Sec-Fetch-Site` is
+neither `same-origin` nor `none`, or when that header is absent and its
+`Origin` is not `PUBLIC_URL`, it gets `403` before the charge. A
+cookie-authenticated mutation or deletion-receipt request without a valid CSRF
+proof also gets `403` before the charge. Origins compare by scheme and host
+without case, and a default port (`:443` for `https`, `:80` for `http`) equals
+no port; any other difference fails. Bearer requests
+are not checked. The default limiter key is always
+the direct peer. Configured trusted proxies may supply a strictly parsed
+`X-Forwarded-For` chain; malformed, ambiguous, untrusted, or incorrectly sized
+trusted boundaries are ignored.
 
 Request logs include method, route path, status, byte count, and latency but no
 query strings, account identifiers, task text, timer content, or credentials.

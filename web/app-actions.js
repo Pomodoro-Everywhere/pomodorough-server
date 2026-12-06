@@ -23,6 +23,8 @@
 
   const TIMER_OWNER_LEASE_MS = timingMs("timerOwnerLease", 60_000);
   const TIMER_OWNER_HEARTBEAT_MS = timingMs("timerOwnerHeartbeat", 15_000);
+  // The notice kind of every task change failure; the view's TASK_NOTICE.
+  const TASK_SAVE_NOTICE = "actions.task.save-failed";
 
   function reportFrontendError(error, operation) {
     try {
@@ -105,7 +107,16 @@
   function showRefusalNotice(actor, operation, intent = null) {
     const { use, state } = actor;
     const sentence = state.workspaceBlocked ? savedDataRecoverySentence(use) : changeFailureSentence(use, operation, intent);
-    use.showNotice(sentence, { kind: operation, precedence: "refusal" });
+    use.showNotice(sentence, { kind: operation, subject: taskNoticeSubject(intent), precedence: "refusal" });
+  }
+
+  // The task a failure notice is about, and the intent that failed on it, so
+  // only a later saved change of the same kind to the same task clears it
+  // (NoticePresenter.clearNotice in app-view.js). Changes that name no stored
+  // task, such as an add, leave the notice without a subject.
+  function taskNoticeSubject(intent) {
+    if (!intent?.taskId) return null;
+    return { intent: intent.kind, taskId: intent.taskId };
   }
 
   // Resolves true when the change may run: the lock is free, the controls are
@@ -121,12 +132,35 @@
   }
 
   // A task name that core refused. The message is already a localized
-  // sentence, so presentation may show it as written.
+  // sentence, so presentation may show it as written. `refusal` names the
+  // cause: "empty" for a blank name, "tooLong" for one over Core's limit.
   class TaskTitleError extends Error {
-    constructor(message) {
+    constructor(message, refusal) {
       super(message);
       this.name = "TaskTitleError";
+      this.refusal = refusal;
     }
+  }
+
+  // Core refuses a rename whose task is no longer in the workspace: another
+  // device deleted it, or renamed it, which gives it a new identity, after
+  // the edit began. Matched as the whole message, as the view matches Core's
+  // title refusals (refusedTaskTitle in app-view.js): a failure that only
+  // quotes it is not this refusal.
+  const CORE_RENAMED_TASK_MISSING = /^invalid shared-core input: task rename requires an active task$/;
+
+  // A rename that Core refused because its task left the workspace. It is
+  // news for the person, not a defect, so it is never reported; the view
+  // that sent the rename presents it.
+  class TaskRemovedError extends Error {
+    constructor(cause) {
+      super("The renamed task is no longer in the workspace.", { cause });
+      this.name = "TaskRemovedError";
+    }
+  }
+
+  function renamedTaskMissing(intent, error) {
+    return intent.kind === "renameTask" && CORE_RENAMED_TASK_MISSING.test(String(error?.message || ""));
   }
 
   const manifest = Object.freeze({
@@ -138,7 +172,7 @@
       "persistRetargetOperation", "persistWorkspaceIntent", "persistWorkspaceCompletion", "database", "getWorkspaceReadModel",
       "settingsValue", "rebuildOptimisticState", "sharedTaskIdentity", "clone", "trustedNow",
       "elapsedFor", "tr", "phaseLabel", "phaseConfig", "tabId", "render", "renderDurations",
-      "renderTaskSelector", "renderTimer", "renderSyncStatus", "showNotice", "scheduleSync",
+      "renderTaskSelector", "renderTimer", "renderSyncStatus", "showNotice", "clearNotice", "scheduleSync",
       "quarantineAccountMismatch", "assertExpectedAccount", "captureAccountContext", "captureDatabaseContext",
       "reloadPersistedState"
     ],
@@ -216,9 +250,12 @@
     }
   }
 
+  // The completion alert belongs to the timer lifecycle in this module, so
+  // the runtime does not hand it over through `use`; the clearCompletionAlert
+  // effect reaches it through the lifecycle directly.
   class ActionMutations {
-    constructor(state, external, use) {
-      Object.assign(this, { state, use }, external);
+    constructor(state, external, use, timerLifecycle) {
+      Object.assign(this, { state, use, timerLifecycle }, external);
     }
 
     actions() {
@@ -252,7 +289,16 @@
     }
 
     async issueTaskOperation(type, task, expectedUserId = this.syncCore.accountOwnerId(this.state.user) || this.state.localOwnerId || null) {
-      return this.issueWorkspaceIntent(this.taskIntent(type, task), { preference: true, ownerId: expectedUserId }, "actions.task.save-failed");
+      return this.issueTaskIntent(this.taskIntent(type, task), { preference: true, ownerId: expectedUserId });
+    }
+
+    // A saved change to a task answers the failure notice of the same intent
+    // on the same task, and no other task's notice.
+    async issueTaskIntent(intent, options) {
+      const saved = await this.issueWorkspaceIntent(intent, options, TASK_SAVE_NOTICE);
+      const subject = taskNoticeSubject(intent);
+      if (saved && subject) this.use.clearNotice(TASK_SAVE_NOTICE, { subject });
+      return saved;
     }
 
     // Core accepts a name made only of spaces, so a blank draft is refused
@@ -261,19 +307,19 @@
     async addTask(title) {
       const context = this.use.captureAccountContext();
       if (String(title || "").trim() === "") {
-        throw new TaskTitleError(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."));
+        throw new TaskTitleError(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."), "empty");
       }
       try { await this.use.sharedTaskIdentity(String(title || "")); }
       catch (error) {
         const message = String(error?.message || "");
-        if (/printable|must not be empty|title is empty/.test(message)) throw new TaskTitleError(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."));
-        if (/512|too long/.test(message)) throw new TaskTitleError(this.use.tr("notice.taskTooLong", {}, "Task name is too long."));
+        if (/printable|must not be empty|title is empty/.test(message)) throw new TaskTitleError(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."), "empty");
+        if (/512|too long/.test(message)) throw new TaskTitleError(this.use.tr("notice.taskTooLong", {}, "Task name is too long."), "tooLong");
         this.host.console.warn("Pomodorough task identity failed:", error);
         reportFrontendError(error, "actions.task.identity-failed");
         throw error;
       }
       return this.issueWorkspaceIntent({ kind: "addAndSelectTask", title: String(title || "") },
-        { preference: true, context }, "actions.task.save-failed");
+        { preference: true, context }, TASK_SAVE_NOTICE);
     }
 
     // A delete ends an undo window, so nothing asks for it a second time.
@@ -286,12 +332,14 @@
       // The delete is sent after its row left the list, so no disabled control
       // explains a refusal: a workspace that cannot take it says so.
       if (this.use.controlsBlocked()) {
-        showRefusalNotice(this, "actions.task.save-failed", intent);
+        showRefusalNotice(this, TASK_SAVE_NOTICE, intent);
         return false;
       }
-      return this.issueWorkspaceIntent(intent, { preference: true, context, ownerId }, "actions.task.save-failed");
+      return this.issueTaskIntent(intent, { preference: true, context, ownerId });
     }
 
+    // Rejects with TaskRemovedError when Core finds the task gone; every
+    // other failure is reported and shown here and resolves false.
     async renameTask(task, title) {
       return this.issueTaskOperation("rename", { id: task.id, title });
     }
@@ -375,13 +423,23 @@
         this.executeWorkspaceEffects(plan.effectsAfterCommit, context);
         return true;
       } catch (error) {
-        if (error.name === "AccountOwnershipError") { reportMutationFailure(error, operation); return false; }
-        reportMutationFailure(error, operation);
-        this.use.showNotice(mutationFailureSentence(this.use, error, operation, intent), { kind: operation });
-        return false;
+        return this.settleFailedIntent(intent, error, operation);
       } finally {
         this.state.actionLocked = false;
       }
+    }
+
+    // A workspace intent that failed. A rename of a task that is gone is the
+    // person's news, so it rejects for the view to present (TaskRemovedError).
+    // Every other failure is reported and resolves false; all but an account
+    // ownership failure also show a notice.
+    settleFailedIntent(intent, error, operation) {
+      if (error.name === "AccountOwnershipError") { reportMutationFailure(error, operation); return false; }
+      if (renamedTaskMissing(intent, error)) throw new TaskRemovedError(error);
+      reportMutationFailure(error, operation);
+      this.use.showNotice(mutationFailureSentence(this.use, error, operation, intent),
+        { kind: operation, subject: taskNoticeSubject(intent) });
+      return false;
     }
 
     async cancelAndClearTimer() {
@@ -406,7 +464,7 @@
         context.assertCurrent();
         switch (effect.kind) {
           case "launchSync": this.use.scheduleSync(0, false, context); break;
-          case "clearCompletionAlert": this.use.stopCompletionAlert(); break;
+          case "clearCompletionAlert": this.timerLifecycle.stopCompletionAlert(); break;
           case "cancelAlarm": case "pauseAlarm": this.host.clearTimeout(this.alarmTimer); break;
           case "scheduleAlarm": case "resumeAlarm": {
             this.host.clearTimeout(this.alarmTimer);
@@ -712,7 +770,7 @@
   function create({ state, external, use }) {
     const phasePolicy = new CompletionPlanPolicy(state, use, external.syncStorage);
     const timerLifecycle = new TimerLifecycle(state, external, use);
-    const mutations = new ActionMutations(state, external, use);
+    const mutations = new ActionMutations(state, external, use, timerLifecycle);
     timerLifecycle.executeEffects = mutations.executeWorkspaceEffects.bind(mutations);
     return { ...phasePolicy.actions(), ...timerLifecycle.actions(), ...mutations.actions() };
   }

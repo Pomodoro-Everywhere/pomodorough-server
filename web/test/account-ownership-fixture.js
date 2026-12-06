@@ -88,7 +88,7 @@ async function app(indexedDB, userId, tabId, core) {
   const use = {
     render: () => {}, renderSyncStatus: () => {}, renderDurations: () => {},
     renderTaskSelector: () => {}, renderTimer: () => calls.push("render-timer"),
-    showNotice: (message) => calls.push(["notice", message]),
+    showNotice: (message) => calls.push(["notice", message]), clearNotice: () => {},
     openRevisionStream: () => {}, closeRevisionStream: () => {}, renderBootstrapDialog: () => {},
     queueSessionRevalidation: () => calls.push("revalidate"), settleDeferredSession: () => {}
   };

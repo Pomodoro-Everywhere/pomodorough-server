@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"time"
 
 	"pomodorough/internal/authn"
 	"pomodorough/internal/store"
@@ -10,14 +9,15 @@ import (
 
 // Legacy web markers may predate verified issuance. This read-only endpoint
 // confirms an existing receipt without falling through to live account deletion.
+// The account limiter is charged only after the receipt lookup proves the
+// token and, for a cookie, the origin and CSRF proof pass: the user ID inside
+// an unproven token is attacker-chosen, and charging it would let forged
+// requests lock that account out of every account-limited route. Requests that
+// never reach a receipt are bounded by the IP limiter.
 func (s *Server) handleAccountDeletionReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, credential, err := requestCredential(r)
 	if err != nil {
 		writeAPIError(w, r, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-	if allowed, retryAfter := s.accountLimiter.allow(userID, time.Now()); !allowed {
-		s.writeRateLimit(w, r, "account", retryAfter)
 		return
 	}
 	receipt, err := s.store.CommittedDeletionReceipt(userID, credential)
@@ -31,11 +31,10 @@ func (s *Server) handleAccountDeletionReceipt(w http.ResponseWriter, r *http.Req
 	}
 	identity := principal{UserID: userID, Generation: receipt.Generation,
 		Method: credential.Method, CSRFHash: receipt.CSRFHash}
-	if !validAccountIncarnation(w, r, identity) {
+	if !s.chargeVerifiedAccount(w, r, identity, csrfRequired) {
 		return
 	}
-	if identity.Method == "cookie" && !s.validCSRF(r, identity) {
-		writeAPIError(w, r, http.StatusForbidden, "forbidden")
+	if !validAccountIncarnation(w, r, identity) {
 		return
 	}
 	// DeleteUserWithReceipt can still be purging after committing its receipt.
@@ -92,12 +91,7 @@ func (s *Server) requireAccountDeletion() http.Handler {
 			UserID: userID, Generation: receipt.Generation, Method: credential.Method,
 			CSRFHash: receipt.CSRFHash, Credential: credential,
 		}
-		if allowed, retryAfter := s.accountLimiter.allow(userID, time.Now()); !allowed {
-			s.writeRateLimit(w, r, "account", retryAfter)
-			return
-		}
-		if identity.Method == "cookie" && !s.validCSRF(r, identity) {
-			writeAPIError(w, r, http.StatusForbidden, "forbidden")
+		if !s.chargeVerifiedAccount(w, r, identity, csrfRequired) {
 			return
 		}
 		s.handleDeleteAccount(w, r, identity)

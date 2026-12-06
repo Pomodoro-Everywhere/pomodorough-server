@@ -7,6 +7,8 @@
 
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
+  const sessionModule = typeof module === "object" && module.exports
+    ? require("./app-session.js") : globalThis.PomodoroughAppSession;
 
   const DIAL_RADIUS = 108;
   const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
@@ -48,6 +50,42 @@
   // answers it even when core has nothing to save.
   const DURATION_RANGE_NOTICE = "view.duration.range";
   const TASK_NOTICE = "actions.task.save-failed";
+  // The two task-title refusals of Core's task.identity.v1, as the whole
+  // message: another failure that only quotes one of them is not a refusal.
+  const CORE_REFUSED_TASK_TITLE = /^invalid shared-core input: task title (is empty after normalization|exceeds \d+ UTF-8 bytes)$/;
+  // The notice for a rename title that Core refused. It is the view's own,
+  // not a failed save: nothing was sent, and the end of the edit answers it.
+  const TASK_TITLE_NOTICE = "view.task.title";
+  // The notice for every blank task name: a blank rename draft, which the
+  // view refuses before Core is asked, and a blank name in the composer
+  // (R55-W20). Only a task title that is saved answers it: a rename that
+  // lands (answerBlankTaskTitle) or an added task.
+  const TASK_BLANK_TITLE_NOTICE = "view.task.blank-title";
+  // The sentence for each refusal, in the composer's words (addTask).
+  const TASK_TITLE_REFUSAL_NOTICE = Object.freeze({
+    empty: ["notice.taskPrintable", "Enter a printable task name."],
+    tooLong: ["notice.taskTooLong", "Task name is too long."]
+  });
+
+  // Which of Core's two title refusals a failure of task.identity.v1 is, or
+  // null for every other failure, a refusal that a newer Core adds included.
+  function refusedTaskTitle(error) {
+    const refused = CORE_REFUSED_TASK_TITLE.exec(String(error?.message || ""));
+    if (!refused) return null;
+    return refused[1] === "is empty after normalization" ? "empty" : "tooLong";
+  }
+
+  // The controls of a task row, by class. A render rebuilds the row, so a
+  // control is known by its class and its row's task, not by its node.
+  const TASK_CONTROLS = Object.freeze(["task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
+
+  // Whether two task controls (taskControlAt) are the same control of the
+  // same task; null is no control.
+  function sameTaskControl(first, second) {
+    if (!first || !second) return false;
+    return first.control === second.control && first.taskId === second.taskId;
+  }
+
   // Share of a timer element that must be inside the viewport before the
   // dock stops repeating it; below 1 so sub-pixel rounding does not flicker.
   const TIMER_DOCK_ON_SCREEN_RATIO = 0.99;
@@ -123,7 +161,7 @@
       "quarantineAccountMismatch", "retryPendingLogout", "captureAccountContext", "captureDatabaseContext",
       "armSavedClaimRecovery", "cancelSavedClaimRecovery", "discardSavedClaimRecovery",
       "markPendingTaskDeletion", "clearPendingTaskDeletion",
-      "replayPendingTaskDeletions", "workspaceOwnerId"
+      "replayPendingTaskDeletions", "workspaceOwnerId", "sharedTaskIdentity"
     ],
     provides: [
       "render", "renderScreens", "activateScreen", "handleScreenKeydown", "setupScreenNavigation",
@@ -132,6 +170,7 @@
       "watchTimerDock", "renderTimerDock",
       "arrivalHistoryItems", "historyTaskContext", "historyStatusLabel", "renderHistory",
       "renderTasks", "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration", "formatHistoryDate", "renderProfile", "hideUnreachableAvatar",
+      "showBlankTaskTitleNotice", "taskTitleAttempt", "answerBlankTaskTitle",
       "renderSyncStatus", "renderConflict", "renderBootstrapDialog", "renderDeviceMark", "showNotice", "dismissNotice",
       "clearNotice", "retryNotice", "renderNotice",
       "createDialTicks", "dialTickCountFor", "commitDurationInput", "stepDuration", "setupPreferenceEvents", "setupTaskEvents",
@@ -818,22 +857,136 @@
     }
   }
 
+  // R55-W02: a task's identity comes from its title, so a rename onto the
+  // title of another task merges the two in Core, and the merge cannot be
+  // undone. This question asks before such a rename is sent. It is an
+  // in-page modal outside the task list, so a render of the list leaves it
+  // open. Cancel is the focused default, and Escape answers Cancel.
+  class TaskMergeQuestion extends ViewPart {
+    constructor(state, external, use) {
+      super(state, external, use);
+      this.refs = null;
+      this.answer = null;
+      this.account = null;
+    }
+
+    // Resolves true when the person chose Merge and false otherwise. A page
+    // that cannot build the dialog keeps the two tasks apart. `account` is the
+    // account context the rename was made in (closeForeignQuestion).
+    ask(renamedTitle, existingTitle, account) {
+      const refs = this.dialog();
+      this.settle(false);
+      if (!refs) return Promise.resolve(false);
+      this.fill(refs, renamedTitle, existingTitle);
+      return new Promise((resolve) => {
+        this.answer = resolve;
+        this.account = account;
+        if (typeof refs.dialog.showModal === "function") refs.dialog.showModal();
+        else refs.dialog.setAttribute("open", "");
+        refs.cancel.focus({ preventScroll: true });
+      });
+    }
+
+    dialog() {
+      if (this.refs) return this.refs;
+      const id = "taskMergeConfirmation";
+      const refs = sessionModule.createConfirmationDialog(this.document, id);
+      if (!refs) return null;
+      const detail = this.document.createElement("p");
+      detail.className = "bootstrap-dialog-message";
+      detail.id = `${id}Detail`;
+      refs.message.after(detail);
+      refs.dialog.setAttribute("aria-describedby", `${id}Message ${id}Detail`);
+      refs.cancel.autofocus = true;
+      refs.form.addEventListener("submit", (event) => { event.preventDefault(); this.settle(true); });
+      refs.cancel.addEventListener("click", () => this.settle(false));
+      refs.dialog.addEventListener("cancel", (event) => { event.preventDefault(); this.settle(false); });
+      // Chromium fires "close" on a later task. A question asked again before
+      // then has reopened the dialog, and that late event is not its answer.
+      refs.dialog.addEventListener("close", () => { if (!refs.dialog.open) this.settle(false); });
+      refs.dialog.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        this.settle(false);
+      });
+      // Another tab writes the sign-out marker before its cleanup starts.
+      this.host.addEventListener("storage", () => this.closeForeignQuestion());
+      this.refs = { ...refs, detail };
+      return this.refs;
+    }
+
+    // The question belongs to the account it was asked in. Sign-out cleanup
+    // and an account switch end that account's scope on this page, so the
+    // question closes unanswered and its rename is never sent for the old
+    // account. The task list render (an account switch renders) and a storage
+    // change (a sign-out in another tab) check it.
+    closeForeignQuestion() {
+      if (!this.answer || accountOperation.isCurrent(this.account)) return;
+      this.settle(false);
+    }
+
+    // The question names both tasks in Desktop's words (DSK-16). The merged
+    // task keeps the existing task's title, because Core adds no task for an
+    // identity that exists.
+    fill(refs, renamedTitle, existingTitle) {
+      const { use } = this;
+      const names = { task: renamedTitle, existing: existingTitle };
+      refs.title.textContent = use.tr("tasks.merge.title", {}, "Merge tasks?");
+      refs.message.textContent = use.tr("tasks.merge.question", names,
+        `A task named \u201c${existingTitle}\u201d already exists. Rename \u201c${renamedTitle}\u201d to it?`);
+      refs.detail.textContent = use.tr("tasks.merge.detail", names,
+        `The two tasks become one task named \u201c${existingTitle}\u201d, and it keeps the finished focus history of both. They cannot be split again.`);
+      refs.confirm.textContent = use.tr("tasks.merge.confirm", {}, "Merge");
+      refs.cancel.textContent = use.tr("action.cancel", {}, "Cancel");
+    }
+
+    // A modal dialog returns focus to the control that opened it when it
+    // closes. Without showModal nothing does, so focus leaves the hidden
+    // dialog for the page and the caller places it.
+    settle(confirmed) {
+      const answer = this.answer;
+      if (!answer) return;
+      this.answer = null;
+      this.account = null;
+      const { dialog } = this.refs;
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+      if (dialog.contains(this.document.activeElement)) this.document.activeElement.blur();
+      answer(confirmed);
+    }
+  }
+
   class ActivityView extends ViewPart {
-    // `notice` presents the refusal of a blank rename draft.
-    constructor(state, external, use, { notice = null } = {}) {
+    // `notice` presents the refusal of a blank rename draft. `mergeQuestion`
+    // asks before a rename merges two tasks.
+    constructor(state, external, use, { notice = null, mergeQuestion = null } = {}) {
       super(state, external, use);
       this.notice = notice;
+      this.mergeQuestion = mergeQuestion;
       this.pendingTaskDeletion = null;
       this.taskDeletionSettling = null;
       this.taskRename = null;
-      this.taskFocusHint = null;
+      // The workspace the open rename editor was made in (keptTaskRenameRow).
+      this.taskRenameOwnerId = null;
+      // Renames that were committed and have not settled, each as the
+      // identity the task had, the identity it gets (null until Core
+      // answers), and whether it was sent. The rows of both tasks take no new
+      // rename or delete meanwhile (taskRenameUnsettled), and a sent one
+      // moves focus to the new row (renamedTaskIds). commitTaskRename alone
+      // adds them, and settleTaskRenameHold alone removes them; a render
+      // only reads them.
+      this.taskRenamesInFlight = new Set();
+      // The blank-title notice last shown (showBlankTaskTitleNotice), as a token
+      // that a rename records when it is committed and an add when it is
+      // submitted (taskTitleAttempt, answerBlankTaskTitle).
+      this.blankTaskTitleNotice = null;
     }
 
     actions() {
       return super.actions([
         "arrivalHistoryItems", "historyTaskContext", "historyStatusLabel", "renderHistory",
         "renderTasks", "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration",
-        "formatHistoryDate"
+        "formatHistoryDate", "showBlankTaskTitleNotice", "taskTitleAttempt", "answerBlankTaskTitle"
       ]);
     }
 
@@ -921,7 +1074,7 @@
     renderHistory() {
       const { state, use, elements } = this;
       const arrivals = this.arrivalHistoryItems(state.history);
-      elements.historyCount.textContent = String(arrivals.length).padStart(3, "0");
+      setTextOnChange(elements.historyCount, String(arrivals.length).padStart(3, "0"));
       elements.historyList.replaceChildren();
       if (arrivals.length === 0) {
         elements.historyList.append(this.emptyHistoryItem());
@@ -1050,13 +1203,20 @@
 
     // While a title is edited, the row's actions become Save and Cancel, so a
     // touch user can finish or abandon the edit without a keyboard.
+    // A task with a rename that has not settled keeps Rename and Delete
+    // focusable but announced as unavailable (aria-disabled), and they do
+    // nothing: a disabled button would drop the focus that follows the task
+    // to its new row (focusedTaskControl). They open again in place when the
+    // rename settles (settleTaskRenameHold).
     taskRowControls(task, blocked) {
       if (this.taskRename?.taskId !== task.id) {
-        return [this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)];
+        const buttons = [this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)];
+        if (this.taskRenameUnsettled(task.id)) for (const button of buttons) button.setAttribute("aria-disabled", "true");
+        return buttons;
       }
       return [
         this.taskRenameAction(task, "task-rename-save", ["action.save", "Save"],
-          ["tasks.saveNamed", `Save the new name for ${task.title}`], () => this.commitTaskRename(task)),
+          ["tasks.saveNamed", `Save the new name for ${task.title}`], () => this.saveTaskRename(task)),
         this.taskRenameAction(task, "task-rename-cancel", ["action.cancel", "Cancel"],
           ["tasks.cancelRenameNamed", `Keep the name ${task.title}`], () => this.cancelTaskRename(task)),
       ];
@@ -1083,6 +1243,7 @@
 
     taskRenameEditor(task) {
       const { use, document } = this;
+      this.taskRenameOwnerId = use.workspaceOwnerId();
       const input = document.createElement("input");
       input.className = "task-name task-rename-input";
       input.type = "text";
@@ -1090,9 +1251,10 @@
       input.autocomplete = "off";
       input.value = this.taskRename.draft;
       input.setAttribute("aria-label", use.tr("tasks.renameNamed", { title: task.title }, `Rename ${task.title}`));
+      if (this.taskRename.refusal) input.setAttribute("aria-invalid", "true");
       input.addEventListener("input", () => { this.taskRename.draft = input.value; });
       input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") { event.preventDefault(); this.commitTaskRename(task); }
+        if (event.key === "Enter") { event.preventDefault(); this.saveTaskRename(task); }
         else if (event.key === "Escape") { event.preventDefault(); this.cancelTaskRename(task); }
       });
       // Blur neither commits nor cancels: a stray tap must not save a
@@ -1100,7 +1262,9 @@
       return input;
     }
 
+    // A rename that has not settled holds the task (taskRowControls).
     beginTaskRename(task) {
+      if (this.taskRenameUnsettled(task.id)) return;
       this.taskRename = { taskId: task.id, draft: task.title };
       this.renderTasks();
       const input = this.taskRowElement(task.id)?.querySelector(".task-rename-input");
@@ -1108,9 +1272,11 @@
       input?.select?.();
     }
 
+    // Ending the edit also answers the notice of a refused title.
     cancelTaskRename(task) {
       if (this.taskRename?.taskId !== task.id) return;
       this.taskRename = null;
+      this.notice.clearNotice(TASK_TITLE_NOTICE);
       this.renderTasks();
       this.taskRowElement(task.id)?.querySelector(".task-rename")?.focus({ preventScroll: true });
     }
@@ -1118,30 +1284,280 @@
     // An unchanged title cancels without an intent. Rename follows the
     // composer: a blank draft is refused with the composer's notice, and any
     // other draft is sent as typed, because edge spaces are part of a title.
-    // Rename replaces the task identity, so the focus hint names the new
-    // identity for the render that follows the commit.
+    // From the end of the edit until the rename settles, the task, and the
+    // task it merges into once Core names it, take no new rename or delete
+    // (taskRenameUnsettled), so a later action cannot overtake the rename
+    // while it waits for its turn (R55-W11). Their controls open again when
+    // it settles, whatever the outcome. Only the end of a commit opens the
+    // edit again (reopenTaskRename), so a second commit of the task can only
+    // follow the first.
     async commitTaskRename(task) {
-      const rename = this.taskRename;
-      if (!rename || rename.taskId !== task.id) return false;
-      const title = rename.draft;
-      this.cancelTaskRename(task);
-      if (title === task.title) return false;
-      if (title.trim() === "") {
-        this.notice.showNotice(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."), { kind: TASK_NOTICE });
-        return false;
-      }
-      await this.flushTaskDeletion();
-      this.taskFocusHint = await this.renamedTaskId(title);
-      return this.use.renameTask(task, title);
+      const edit = this.taskRename;
+      if (!edit || edit.taskId !== task.id) return false;
+      const title = edit.draft;
+      if (title === task.title || title.trim() === "") return this.endUnsentTaskRename(task, title);
+      const rename = { taskId: task.id, renamedTaskId: null, sent: false, blankTitleNotice: this.blankTaskTitleNotice };
+      this.taskRenamesInFlight.add(rename);
+      try { return await this.settleTaskRename(task, title, rename); }
+      finally { this.settleTaskRenameHold(rename); }
     }
 
-    async renamedTaskId(title) {
-      try { return (await this.use.sharedTaskIdentity(title)).id; }
-      catch {
-        // An invalid title fails validation again inside the intent, which
-        // reports it; the hint only steers focus and may stay empty.
-        return null;
+    // Ends an edit whose title is not sent: unchanged, or blank.
+    endUnsentTaskRename(task, title) {
+      this.cancelTaskRename(task);
+      if (title === task.title) return false;
+      this.showBlankTaskTitleNotice();
+      return false;
+    }
+
+    // Each blank-title notice is a new attempt with a new token, so a rename
+    // committed before it does not answer it (answerBlankTaskTitle).
+    showBlankTaskTitleNotice() {
+      this.blankTaskTitleNotice = {};
+      this.notice.showNotice(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."), { kind: TASK_BLANK_TITLE_NOTICE });
+    }
+
+    // An add records the token when it is submitted, as a rename does when it
+    // is committed, so an add that lands late answers only a blank-title
+    // notice shown before it was submitted (R55-W19).
+    taskTitleAttempt() {
+      return { blankTitleNotice: this.blankTaskTitleNotice };
+    }
+
+    // A title that Core refuses is not sent: the edit opens again with it.
+    // After every wait the commit continues only in the workspace and account
+    // it started in (renameScope).
+    async settleTaskRename(task, title, rename) {
+      const scope = this.renameScope();
+      this.cancelTaskRename(task);
+      // A row kept only for the edit is gone now, and the render moved focus
+      // to a neighbour; presentRemovedTask moves it on if the person did not.
+      // Later renders rebuild that neighbour's row, so the control is kept by
+      // its class and task (taskControlAt), not by its node (R55-W12 V1).
+      const endFocus = this.taskRowElement(task.id) ? null : this.taskControlAt(this.document.activeElement);
+      const identity = await this.renamedTaskIdentity(title);
+      if (!this.renameScopeCurrent(scope)) return false;
+      if (identity.refusal) return this.reopenRefusedTaskRename(task, title, identity.refusal);
+      rename.renamedTaskId = identity.id;
+      this.showTaskRenameHold(identity.id);
+      if (!await this.confirmTaskMerge(task, title, identity.id, scope, endFocus)) return false;
+      await this.flushTaskDeletion();
+      if (!this.renameScopeCurrent(scope)) return false;
+      return this.sendCommittedTaskRename(task, title, rename, scope, endFocus);
+    }
+
+    // A rename of the task, or a rename onto it, was committed and has not
+    // settled yet.
+    taskRenameUnsettled(taskId) {
+      return Array.from(this.taskRenamesInFlight)
+        .some((rename) => rename.taskId === taskId || rename.renamedTaskId === taskId);
+    }
+
+    // The rename settled, sent or not: its tasks' controls open again unless
+    // another rename holds them. A sent rename settles as soon as the intent
+    // does, so the next action on the renamed task can follow at once.
+    settleTaskRenameHold(rename) {
+      this.taskRenamesInFlight.delete(rename);
+      for (const taskId of [rename.taskId, rename.renamedTaskId]) this.showTaskRenameHold(taskId);
+    }
+
+    // Shows the Rename and Delete of the task's row closed or open, as
+    // taskRenameUnsettled says, in place: a render would rebuild the rows and
+    // move focus off the node the rename's own render put it on.
+    showTaskRenameHold(taskId) {
+      const unsettled = this.taskRenameUnsettled(taskId);
+      const buttons = this.taskRowElement(taskId)?.querySelectorAll(".task-rename, .task-delete") || [];
+      for (const button of buttons) {
+        if (unsettled) button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
       }
+    }
+
+    // The task control `element` is, by its class and its row's task, or null
+    // for any other element.
+    taskControlAt(element) {
+      const control = TASK_CONTROLS.find((name) => element?.classList?.contains(name));
+      const taskId = control ? element.closest(".task-row")?.dataset.taskId : null;
+      return taskId ? { control, taskId } : null;
+    }
+
+    // Core refuses the rename of a task that another device deleted or
+    // renamed after the edit began (TaskRemovedError). That refusal is
+    // presented, not reported; every other rejection reaches saveTaskRename.
+    async sendCommittedTaskRename(task, title, rename, scope, endFocus) {
+      try { return await this.sendTaskRename(task, title, rename); }
+      catch (error) {
+        if (error?.name !== "TaskRemovedError") throw error;
+        return this.presentRemovedTask(task, scope, endFocus);
+      }
+    }
+
+    // The edited task left the workspace: it was deleted, or renamed, which
+    // gives it a new identity, elsewhere. The new name cannot be saved, so
+    // the notice (an assertive live region) names the task and says why.
+    // Focus goes to the task field when it was lost (<body>) or still is
+    // where the end of the edit put it (`endFocus`, a neighbour's Delete),
+    // because Space or Enter there would act on another task; the task field
+    // starts nothing and is where the task can be added again. Focus the
+    // person moved, or another open edit, keeps it. A commit whose scope
+    // ended presents nothing (renameScope). Resolves the commit as not renamed.
+    presentRemovedTask(task, scope, endFocus) {
+      const { use, document, elements } = this;
+      if (!this.renameScopeCurrent(scope)) return false;
+      this.notice.showNotice(use.tr("notice.taskRemovedElsewhere", { title: task.title },
+        `Task \u201c${task.title}\u201d was deleted or renamed elsewhere, for example on another device, so the new name was not saved.`), { kind: TASK_NOTICE });
+      const active = document.activeElement;
+      const focusUnchosen = active === document.body || sameTaskControl(this.taskControlAt(active), endFocus);
+      if (!this.taskRename && focusUnchosen) elements.taskInput.focus({ preventScroll: true });
+      return false;
+    }
+
+    // The workspace owner and the signed-in account a rename was committed
+    // in, captured together before its first wait. Core's identity answer, the
+    // merge question and a pending delete can each outlive them (sign-out,
+    // another account). A commit whose scope ended sends nothing and opens no
+    // edit, because the task id and the draft belong to the old workspace and
+    // an editor opened now would record the new owner (keptTaskRenameRow).
+    renameScope() {
+      return { ownerId: this.use.workspaceOwnerId(), account: this.use.captureAccountContext() };
+    }
+
+    // The owner first, then the account: sign-out cleanup ends the account's
+    // scope without a new owner (a sign-out marker from another tab, or the
+    // database closed by cleanup).
+    renameScopeCurrent(scope) {
+      if (scope.ownerId !== this.use.workspaceOwnerId()) return false;
+      return accountOperation.isCurrent(scope.account);
+    }
+
+    // The task that a rename onto `renamedTaskId` would merge into: another
+    // task the list shows. Core's identity decides, never the raw titles. A
+    // title that maps to the task's own identity merges nothing. A task whose
+    // delete waits for Undo is not shown; the rename flushes that delete
+    // first, as adding the title again would.
+    taskMergeTarget(task, renamedTaskId) {
+      if (renamedTaskId === task.id) return null;
+      return this.visibleTasks().find((candidate) => candidate.id === renamedTaskId) || null;
+    }
+
+    // A rename that merges two tasks waits for the person's answer, before
+    // anything is sent or recorded. Merge puts focus back on the task's Rename
+    // button, so the rename's render moves it to the merged row
+    // (sendTaskRename). Cancel sends nothing and opens the edit again with the
+    // typed title. A commit whose scope (renameScope) ended meanwhile gets
+    // neither. A task that the workspace no longer has, before
+    // the question or while it was open (another device deleted or renamed
+    // it), is not asked about or sent: Core would refuse the rename, and the
+    // person is told as for a send that Core refused (presentRemovedTask).
+    async confirmTaskMerge(task, title, renamedTaskId, scope, endFocus) {
+      const existing = this.taskMergeTarget(task, renamedTaskId);
+      if (!existing) return true;
+      if (this.taskLeftWorkspace(task)) return this.presentRemovedTask(task, scope, endFocus);
+      const merge = await this.mergeQuestion.ask(task.title, existing.title, scope.account);
+      if (!this.renameScopeCurrent(scope)) return false;
+      if (this.taskLeftWorkspace(task)) return this.presentRemovedTask(task, scope, endFocus);
+      if (!merge) return this.reopenTaskRename(task, title, null);
+      this.taskRowElement(task.id)?.querySelector(".task-rename")?.focus({ preventScroll: true });
+      return true;
+    }
+
+    // The stored workspace no longer has the task: it was deleted, or renamed
+    // to a new identity. A delete waiting for Undo keeps it there.
+    taskLeftWorkspace(task) {
+      return !this.state.tasks.some((candidate) => candidate.id === task.id);
+    }
+
+    // A refused title is the person's to correct, so nothing is reported and
+    // no rename is in flight. The notice names the cause, and the editor opens
+    // again with the typed title, marked invalid.
+    reopenRefusedTaskRename(task, title, refusal) {
+      const [key, sentence] = TASK_TITLE_REFUSAL_NOTICE[refusal];
+      this.notice.showNotice(this.use.tr(key, {}, sentence), { kind: TASK_TITLE_NOTICE });
+      return this.reopenTaskRename(task, title, refusal);
+    }
+
+    // Opens the edit again with the typed title; `refusal` marks it invalid.
+    // Focus goes to its end unless the person moved it out of the row or
+    // opened another edit meanwhile. Resolves the commit as not renamed.
+    reopenTaskRename(task, title, refusal) {
+      const { document } = this;
+      const row = this.taskRowElement(task.id);
+      if (this.taskRename || !row) return false;
+      const active = document.activeElement;
+      const focusOnTask = active === document.body || row.contains(active);
+      this.taskRename = { taskId: task.id, draft: title, refusal };
+      this.renderTasks();
+      const input = this.taskRowElement(task.id)?.querySelector(".task-rename-input");
+      if (!focusOnTask || !input) return false;
+      input.focus({ preventScroll: true });
+      // The notice moves the page down; the nearest scroll keeps the focused
+      // input clear of the sticky bars, as for a rejected duration.
+      input.scrollIntoView?.({ block: "nearest" });
+      return false;
+    }
+
+    // The one place a rename is sent and settles. Rename replaces the task
+    // identity, so the task's row is a new row. While the rename is in flight
+    // a render moves focus from a control of the old row to the same control
+    // of the row with the new identity (focusedTaskControl). Only a sent
+    // rename moves it, and its entry is removed when the intent settles,
+    // whatever the outcome, so it can move focus neither before the rename is
+    // sent nor after it settled.
+    async sendTaskRename(task, title, rename) {
+      rename.sent = true;
+      try { return this.answerBlankTaskTitle(rename, await this.use.renameTask(task, title)); }
+      finally { this.settleTaskRenameHold(rename); }
+    }
+
+    // A rename that landed saved a printable title, so it answers the
+    // blank-title notice if that notice was shown before the rename was
+    // committed, whichever task it named. A saved add answers it the same way
+    // (taskTitleAttempt). A notice shown later answers a later
+    // attempt, and a rename that was refused or failed answers nothing. Every
+    // other notice stays: those of the shared task kind (TASK_NOTICE) may name
+    // another task or a delete, and a refused title (TASK_TITLE_NOTICE)
+    // belongs to an edit that is open again. Dismissing hides the alert
+    // region, so it announces nothing more. Resolves as the rename did.
+    answerBlankTaskTitle(rename, renamed) {
+      if (renamed && rename.blankTitleNotice === this.blankTaskTitleNotice) this.notice.clearNotice(TASK_BLANK_TITLE_NOTICE);
+      return renamed;
+    }
+
+    // The identities that sent renames in flight give the task, oldest first.
+    renamedTaskIds(taskId) {
+      return Array.from(this.taskRenamesInFlight)
+        .filter((rename) => rename.sent && rename.taskId === taskId).map((rename) => rename.renamedTaskId);
+    }
+
+    // The one place that classifies Core's answer for a rename title. Core
+    // refuses a title that is empty after normalization or longer than its
+    // byte limit; such a title has no identity, and `refusal` names which of
+    // the two it is. Any other failure rejects, and saveTaskRename reports it.
+    async renamedTaskIdentity(title) {
+      try { return { id: (await this.use.sharedTaskIdentity(title)).id, refusal: null }; }
+      catch (error) {
+        const refusal = refusedTaskTitle(error);
+        if (!refusal) throw error;
+        return { id: null, refusal };
+      }
+    }
+
+    // Save and Enter end the edit here. A title that Core refuses opens it
+    // again and is not reported. A rename that the intent refuses is
+    // reported there and resolves false; one that rejects is reported here.
+    saveTaskRename(task) {
+      return this.commitTaskRename(task).catch((error) => this.reportRejectedTaskRename(error, task));
+    }
+
+    // The rename was not sent, so the task keeps its old name.
+    reportRejectedTaskRename(error, task) {
+      const { use } = this;
+      this.host.console.warn("Pomodorough task rename failed:", error);
+      reportFrontendError(error, "actions.task.save-failed");
+      const failure = use.tr("notice.taskSaveFailed", {}, "Task change could not be saved.");
+      this.notice.showNotice(use.tr("notice.tryAgainAfter", { failure }, `${failure} Try again.`),
+        { kind: TASK_NOTICE, subject: { intent: "renameTask", taskId: task.id } });
+      return false;
     }
 
     taskRowElement(taskId) {
@@ -1149,6 +1565,8 @@
     }
 
     deferTaskDeletion(task) {
+      // A rename that has not settled holds the task (taskRowControls).
+      if (this.taskRenameUnsettled(task.id)) return Promise.resolve(false);
       // A second delete flushes the first immediately; only one undo is open.
       const flushed = this.flushTaskDeletion();
       this.pendingTaskDeletion = { taskId: task.id, title: task.title, ownerId: this.use.workspaceOwnerId() };
@@ -1171,19 +1589,20 @@
       this.pendingTaskDeletion = null;
       this.hideUndoToast();
       this.taskDeletionSettling = this.completeTaskDeletion(pending)
-        .catch((error) => this.reportRejectedTaskDeletion(error));
+        .catch((error) => this.reportRejectedTaskDeletion(error, pending));
       return this.taskDeletionSettling;
     }
 
     // A delete that rejects instead of resolving false is reported once here.
     // Its row is already back (completeTaskDeletion), so the notice says the
     // task was not deleted.
-    reportRejectedTaskDeletion(error) {
+    reportRejectedTaskDeletion(error, pending) {
       const { use } = this;
       this.host.console.warn("Pomodorough task delete failed:", error);
       reportFrontendError(error, "actions.task.save-failed");
       const failure = use.tr("notice.taskDeleteFailed", {}, "Task could not be deleted.");
-      this.notice.showNotice(use.tr("notice.tryAgainAfter", { failure }, `${failure} Try again.`), { kind: TASK_NOTICE });
+      this.notice.showNotice(use.tr("notice.tryAgainAfter", { failure }, `${failure} Try again.`),
+        { kind: TASK_NOTICE, subject: { intent: "deleteTask", taskId: pending.taskId } });
       return false;
     }
 
@@ -1284,16 +1703,16 @@
     focusedTaskControl() {
       const { document, elements } = this;
       const active = document.activeElement;
-      const control = ["task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"].find((name) => active?.classList?.contains(name));
+      const control = TASK_CONTROLS.find((name) => active?.classList?.contains(name));
       if (!control) return null;
       const rows = Array.from(elements.taskList.children);
       const index = rows.findIndex((row) => row.contains(active));
       if (index < 0) return null;
-      // Prefer the same task, then surviving successors, then predecessors.
-      const candidates = [...rows.slice(index), ...rows.slice(0, index).reverse()];
-      const hint = this.taskFocusHint;
-      this.taskFocusHint = null;
-      return { active, control, taskIds: [hint, ...candidates.map((row) => row.dataset.taskId)].filter(Boolean) };
+      // Prefer the same task, then the identity a rename in flight gives it,
+      // then surviving successors, then predecessors.
+      const candidates = [...rows.slice(index), ...rows.slice(0, index).reverse()].map((row) => row.dataset.taskId);
+      const taskIds = [candidates[0], ...this.renamedTaskIds(candidates[0]), ...candidates.slice(1)];
+      return { active, control, taskIds: taskIds.filter(Boolean) };
     }
 
     restoreTaskControlFocus(focus, blocked) {
@@ -1312,25 +1731,107 @@
     renderTasks() {
       const { use, elements } = this;
       this.dropForeignTaskDeletion();
+      this.mergeQuestion?.closeForeignQuestion();
       const focus = this.focusedTaskControl();
       const blocked = use.controlsBlocked();
       const tasks = this.visibleTasks();
-      elements.taskCount.textContent = String(tasks.length).padStart(2, "0");
-      elements.taskList.replaceChildren();
+      setTextOnChange(elements.taskCount, String(tasks.length).padStart(2, "0"));
       elements.taskInput.disabled = blocked;
       elements.taskForm.querySelector("button[type='submit']").disabled = blocked;
-      if (tasks.length === 0) {
-        elements.taskList.append(this.emptyTaskListItem());
-        this.restoreTaskControlFocus(focus, blocked);
+      const kept = this.keptTaskRenameRow();
+      this.placeTaskRows(this.shownTaskRows(this.taskListRows(tasks, blocked, kept)), kept);
+      this.restoreTaskControlFocus(focus, blocked);
+    }
+
+    // The row of the open rename editor. Every render keeps this row as it
+    // is, so the input keeps its value, selection, caret and IME composition
+    // while the rest of the list is rebuilt around it. An editor made in
+    // another workspace (sign-out, another account) is closed instead.
+    keptTaskRenameRow() {
+      const row = this.taskRename ? this.taskRowElement(this.taskRename.taskId) : null;
+      if (!row?.querySelector(".task-rename-input")) return null;
+      if (this.taskRenameOwnerId === this.use.workspaceOwnerId()) return row;
+      this.taskRename = null;
+      return null;
+    }
+
+    // The kept row stands for its task and only its counts follow the
+    // workspace. A task that left the workspace during the edit (deleted, or
+    // renamed on another device, which gives it a new identity) keeps its row
+    // in place until the edit ends; Save then sends the rename and the rename
+    // intent decides, and Cancel drops the row.
+    taskListRows(tasks, blocked, kept) {
+      const summaries = tasks.length === 0 ? new Map() : this.taskSummariesToday();
+      const rows = tasks.map((task) => {
+        const summary = summaries.get(task.id) || { count: 0, durationMs: 0 };
+        if (kept?.dataset.taskId !== task.id) return this.taskListItem(task, summary, blocked);
+        this.refreshKeptTaskStats(kept, summary);
+        return kept;
+      });
+      if (kept && !rows.includes(kept)) {
+        const index = Array.from(this.elements.taskList.children).indexOf(kept);
+        rows.splice(Math.min(index, rows.length), 0, kept);
+      }
+      return rows.length === 0 ? [this.emptyTaskListItem()] : rows;
+    }
+
+    // Only a stat cell whose shown value or sentence changed is replaced: the
+    // list is a polite live region (R55-W04).
+    refreshKeptTaskStats(row, summary) {
+      const cells = Array.from(row.children).filter((cell) => cell.classList.contains("task-stat"));
+      const fresh = this.taskStatCells(summary);
+      cells.forEach((cell, index) => { if (!cell.isEqualNode(fresh[index])) cell.replaceWith(fresh[index]); });
+    }
+
+    // The list is a polite live region, which announces every row it gains,
+    // so a row that would be rebuilt exactly as it is shown stays in place
+    // instead (R55-W04). Rows are compared by what they show (isEqualNode:
+    // elements, attributes and text, so title, counts, labels and disabled
+    // states), never by task object. A kept row's handlers read only the task
+    // id and title, and both are part of what is compared.
+    shownTaskRows(rows) {
+      const shown = new Map(Array.from(this.elements.taskList.children).map((row) => [row.dataset.taskId ?? "", row]));
+      return rows.map((row) => {
+        const current = shown.get(row.dataset.taskId ?? "");
+        return current?.isEqualNode(row) ? current : row;
+      });
+    }
+
+    // Rows move only where the order changed, and a row already in its place
+    // is not touched, so a render that changed nothing changes nothing in the
+    // live region. The kept row never moves: taking it out of the document,
+    // even for a moment, blurs its input and ends a composition, so the other
+    // rows are placed around it.
+    placeTaskRows(rows, kept) {
+      const list = this.elements.taskList;
+      const placed = new Set(rows);
+      if (!Array.from(list.children).some((row) => placed.has(row))) {
+        list.replaceChildren(...rows);
         return;
       }
-      const summaries = this.taskSummariesToday();
-      for (const task of tasks) {
-        elements.taskList.append(this.taskListItem(
-          task, summaries.get(task.id) || { count: 0, durationMs: 0 }, blocked
-        ));
+      for (const node of Array.from(list.childNodes)) if (!placed.has(node)) node.remove();
+      const anchor = kept ? rows.indexOf(kept) : -1;
+      this.placeRowsBeforeAnchor(rows, anchor);
+      this.placeRowsAfterAnchor(list, rows, anchor);
+    }
+
+    // Walks up from the kept row, putting each row directly above the next.
+    placeRowsBeforeAnchor(rows, anchor) {
+      for (let index = anchor - 1; index >= 0; index -= 1) {
+        if (rows[index].nextSibling !== rows[index + 1]) rows[index + 1].before(rows[index]);
       }
-      this.restoreTaskControlFocus(focus, blocked);
+    }
+
+    // Walks down from the kept row (or from the top when no row is kept),
+    // putting each row directly below the previous one.
+    placeRowsAfterAnchor(list, rows, anchor) {
+      for (let index = anchor + 1; index < rows.length; index += 1) {
+        const row = rows[index];
+        const previous = rows[index - 1];
+        if (!previous) {
+          if (list.firstChild !== row) list.prepend(row);
+        } else if (previous.nextSibling !== row) previous.after(row);
+      }
     }
 
     taskSummariesToday() {
@@ -1447,8 +1948,14 @@
         syncState = "loading";
         label = use.tr("sync.checking", {}, "Checking line");
       }
-      elements.syncStatus.dataset.state = syncState;
-      elements.syncStatusText.textContent = label;
+      this.showSyncStatus(syncState, label);
+    }
+
+    // The status is a polite live region: an unchanged state writes nothing.
+    showSyncStatus(syncState, label) {
+      const { syncStatus, syncStatusText } = this.elements;
+      if (syncStatus.dataset.state !== syncState) syncStatus.dataset.state = syncState;
+      setTextOnChange(syncStatusText, label);
     }
 
     renderConflict() {
@@ -1640,6 +2147,14 @@
     }
   }
 
+  // A failure notice of a task change names the task and the intent that
+  // failed on it (`subject`, from app-actions.js); a notice about no stored
+  // task has none. A clear answers a notice only for the same subject.
+  function sameNoticeSubject(shown, cleared) {
+    if (!shown || !cleared) return !shown && !cleared;
+    return shown.intent === cleared.intent && shown.taskId === cleared.taskId;
+  }
+
   // Notice precedence: which notice wins when a new one arrives while another
   // is shown. A "standing" notice names a condition the person must act on
   // (saved data that needs recovery, a sign-out whose cleanup failed). A
@@ -1666,16 +2181,17 @@
 
     // `message` is one localized sentence; raw error text never reaches here
     // from the failure paths that classify. Options: `kind` names the failure
-    // so `clearNotice` can answer it, `retry` puts an action behind Try again,
+    // so `clearNotice` can answer it, `subject` names the task change it is
+    // about (sameNoticeSubject), `retry` puts an action behind Try again,
     // `staleWhen` reports that the failure no longer holds, and `precedence`
     // ranks the notice (see noticeYields).
-    showNotice(message, { kind = null, retry = null, staleWhen = null, precedence = null } = {}) {
+    showNotice(message, { kind = null, subject = null, retry = null, staleWhen = null, precedence = null } = {}) {
       const { elements } = this;
       const text = elements.noticeText || elements.notice;
       if (!elements.notice || !text) return;
       const shown = this.shown?.staleWhen?.() ? null : this.shown;
       if (noticeYields(precedence, shown?.precedence)) return;
-      this.shown = { kind, retry, staleWhen, precedence };
+      this.shown = { kind, subject, retry, staleWhen, precedence };
       text.textContent = message;
       if (elements.noticeRetry) elements.noticeRetry.hidden = typeof retry !== "function";
       elements.notice.hidden = false;
@@ -1701,8 +2217,12 @@
       this.document.querySelector?.("[data-screen-button][aria-selected='true']")?.focus();
     }
 
-    clearNotice(kind) {
-      if (kind && this.shown?.kind === kind) this.dismissNotice();
+    // Answers the shown notice of `kind` about `subject` (none by default),
+    // so a saved change of one task leaves another task's failure on screen.
+    // Dismissing hides the alert region and announces nothing.
+    clearNotice(kind, { subject = null } = {}) {
+      if (!kind || this.shown?.kind !== kind) return;
+      if (sameNoticeSubject(this.shown.subject, subject)) this.dismissNotice();
     }
 
     // Try again replaces the notice with the attempt; a repeated failure
@@ -1800,15 +2320,28 @@
       elements.taskForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const value = elements.taskInput.value;
+        const attempt = view.taskTitleAttempt();
         try {
           await view.flushTaskDeletion();
           if (!await use.addTask(value)) return;
           elements.taskInput.value = "";
+          // Only failures about no stored task (an earlier add, a removed
+          // task): a rename or delete failure names its task and stays.
           view.clearNotice(TASK_NOTICE);
+          view.answerBlankTaskTitle(attempt, true);
         } catch (error) {
-          view.showNotice(this.taskAddFailureNotice(error), { kind: TASK_NOTICE });
+          this.showTaskAddFailure(error);
         }
       });
+    }
+
+    // A blank name is refused with the blank-title notice that a blank rename
+    // draft shows, so a saved title answers both alike (R55-W20). Every other
+    // failure keeps the shared task kind.
+    showTaskAddFailure(error) {
+      const { view } = this;
+      if (error?.name === "TaskTitleError" && error.refusal === "empty") return view.showBlankTaskTitleNotice();
+      view.showNotice(this.taskAddFailureNotice(error), { kind: TASK_NOTICE });
     }
 
     // A task-title refusal carries its own localized sentence. Any other
@@ -1979,7 +2512,8 @@
   function create({ state, external, use }) {
     const notice = new NoticePresenter(state, external, use);
     const timer = new TimerView(state, external, use);
-    const activity = new ActivityView(state, external, use, { notice });
+    const mergeQuestion = new TaskMergeQuestion(state, external, use);
+    const activity = new ActivityView(state, external, use, { notice, mergeQuestion });
     // Leaving the Tasks screen ends the undo window; returning to the Timer
     // screen needs fresh dock geometry.
     const screenObservers = [

@@ -325,6 +325,8 @@ paths:
                 $ref: "#/components/schemas/MeResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -497,6 +499,8 @@ paths:
                 $ref: "#/components/schemas/SyncResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: Deadline materialization requires a revision beyond maximum safe integer.
           content:
@@ -704,6 +708,8 @@ paths:
                 $ref: "#/components/schemas/HistoryResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: Deadline materialization requires a revision beyond maximum safe integer.
           content:
@@ -746,6 +752,8 @@ paths:
 
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: Deadline materialization requires a revision beyond maximum safe integer.
           content:
@@ -825,7 +833,12 @@ components:
           example:
             error: unauthorized
     Forbidden:
-      description: Cookie CSRF validation failed.
+      description: |
+        A cookie-authenticated request was refused before it charged the
+        account rate limit or ran: its CSRF proof was invalid (mutations), or
+        it came from another origin, so `Sec-Fetch-Site` was neither
+        `same-origin` nor `none` or, without that header, `Origin` was not the
+        public origin. Bearer-authenticated requests never get this response.
       content:
         application/json:
           schema:

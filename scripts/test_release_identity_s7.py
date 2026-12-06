@@ -321,6 +321,7 @@ def step_order_errors(workflow: str) -> list[str]:
         "preflight": [
             "Check out repository",
             "Validate tag-bound source identity",
+            "Validate tag-bound web version",
             "Check workflow action pins",
             "Validate draft seal inputs",
         ],

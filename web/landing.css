@@ -577,7 +577,8 @@ footer a {
   }
 }
 
-@media (max-width: 900px) {
+/* R55-W25: a vertical fold uses the narrow layout inside its first segment. */
+@media (max-width: 900px), (horizontal-viewport-segments: 2) {
   .hero {
     min-height: auto;
     grid-template-columns: 1fr;
@@ -604,7 +605,8 @@ footer a {
   }
 }
 
-@media (max-width: 600px) {
+/* R55-W25: a vertical fold uses the narrow layout inside its first segment. */
+@media (max-width: 600px), (horizontal-viewport-segments: 2) {
   .masthead {
     min-height: 6rem;
   }
@@ -666,6 +668,41 @@ footer a {
   footer {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+/* R55-W25: at large text the section heading's two columns and the release
+   note's text column are narrower than their longest words, so the page grew
+   wider than the viewport. Pixel media queries ignore the text size; this
+   section is a container instead, and its narrow layout starts at a width in
+   text units. 33.75rem is the section's content width at the 600px breakpoint
+   at default text size (600px less the 5vw side paddings), so default text
+   keeps today's breakpoint. In narrow containers at 400% text, rem padding and
+   border widths on .release-note can also exceed the container width unless
+   capped proportionally with cqi. */
+.native-section {
+  container-type: inline-size;
+  padding-inline: min(clamp(1rem, 5vw, 5rem), 5vw);
+}
+
+@container (max-width: 33.75rem) {
+  .section-heading {
+    display: block;
+  }
+
+  .section-heading h2 {
+    margin-bottom: 1rem;
+  }
+
+  .release-note {
+    grid-template-columns: minmax(0, 1fr);
+    padding: min(1.25rem, 6cqi) min(1.5rem, 6cqi);
+    border-left-width: min(0.6rem, 3cqi);
+  }
+
+  .section-heading > *,
+  .release-note :is(h3, p) {
+    overflow-wrap: anywhere;
   }
 }
 
@@ -741,11 +778,27 @@ footer a {
     margin-right: auto;
   }
 
-  .landing-shell {
+  /* R55-W25: main, not the privacy page's .landing-shell, so the hero of
+     every public page takes the first segment too, and so does the footer. */
+  main,
+  footer {
     width: env(viewport-segment-width 0 0, 100%);
     max-width: env(viewport-segment-width 0 0, 100%);
     margin-left: env(viewport-segment-left 0 0, 0px);
     margin-right: auto;
+  }
+
+  /* R55-W24: the fixed skip link keeps the base 0.75rem gap from both edges
+     of the first segment; the base left inset already measures from that
+     segment, which starts at the viewport's left edge. Over-constrained, the
+     inset at the end of the reading direction yields, so the link sits at the
+     segment's start edge. fit-content lets the label wrap inside the segment;
+     a word longer than the segment at large text breaks rather than crossing
+     the fold. */
+  .skip-link {
+    right: calc(100% - env(viewport-segment-right 0 0, 100%) + 0.75rem);
+    width: fit-content;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -758,5 +811,171 @@ footer a {
 
   .landing-shell {
     margin-top: env(viewport-segment-top 0 0, 0px);
+  }
+}
+
+/* R55-W25: inside the first segment of a vertical fold the narrow layout
+   above applies, and boxes scale to the segment rather than the viewport.
+   At large text the fixed wordmark symbol and the viewport-sized watermark
+   were wider than the segment; in RTL that overflow runs left of the
+   viewport and widens the page. Both glyphs are decorative (aria-hidden and
+   generated content), so they take a share of their container instead.
+   Every descendant wraps anywhere with a zero minimum; body raises the
+   selector over element rules such as .departure-board h2, which only break
+   words, so text scale stays untouched and no overflow is masked. */
+@media (horizontal-viewport-segments: 2) {
+  .masthead,
+  main,
+  footer {
+    container-type: inline-size;
+  }
+
+  .wordmark-symbol {
+    width: min(3rem, 25cqi);
+    height: auto;
+    aspect-ratio: 1;
+    font-size: min(1.8rem, 15cqi);
+  }
+
+  body :is(.masthead, main, footer) * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .hero::before {
+    font-size: min(58cqi, 44rem);
+  }
+
+  /* R55-W26: the narrow title size follows the segment, not 20vw of the
+     whole viewport; the rem bounds still scale with text. */
+  h1 {
+    font-size: clamp(3.6rem, 20cqi, 5.6rem);
+  }
+}
+
+/* R55-W26: on a narrow screen or a fold segment at 300-400% text, the rem
+   paddings of the masthead, the hero, the departure ticket, its buttons, the
+   route cards and the notes grew with the text while the screen did not
+   (1rem is 64 px at 400%). They left the text no room, words grew wider than
+   their boxes, and in RTL that overflow ran left of the viewport, widened the
+   page and pushed the skip link off screen. Each rem padding below now yields
+   to a share of its containing block, chosen so 100% text keeps its old
+   metrics on every narrow width down to a 300 px segment. Boxes take a zero
+   minimum, so the screen sets their width, and a word breaks only when it is
+   wider than its whole line. Font sizes and the wide layout are untouched. */
+@media (max-width: 600px), (horizontal-viewport-segments: 2) {
+  /* Zero minima let the screen size every box. With those minima,
+     break-word and anywhere give the same layout; break-word states the
+     intent that a word breaks only when it is wider than its line. On a
+     fold, body raises this selector over the fold rule that wraps anywhere. */
+  body :is(.masthead, main, footer) * {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  /* Items that the narrow layout aligns to the start of a column take
+     their content's width, which is now at least their longest word. */
+  .departure-board > *,
+  footer > * {
+    max-width: 100%;
+  }
+
+  /* The name takes the room beside the symbol and drops below it only when
+     not even one of its letters fits there. The brand name is one long word
+     that no narrow screen holds whole at large text, so it alone breaks
+     anywhere: its narrowest piece is one letter. A zero basis keeps the
+     name's one-line width out of the line-breaking decision; its automatic
+     minimum keeps that narrowest piece. */
+  .wordmark {
+    flex-wrap: wrap;
+  }
+
+  .wordmark > span:not(.wordmark-symbol) {
+    flex: 1 1 0;
+    min-width: auto;
+  }
+
+  .wordmark > span:not(.wordmark-symbol) > * {
+    overflow-wrap: anywhere;
+  }
+
+  .masthead {
+    padding-right: max(clamp(min(1rem, 6%), 4.5vw, 5rem), env(safe-area-inset-right, 0px));
+    padding-left: max(clamp(min(1rem, 6%), 4.5vw, 5rem), env(safe-area-inset-left, 0px));
+  }
+
+  footer {
+    padding-right: max(clamp(min(1rem, 6%), 5vw, 5rem), env(safe-area-inset-right, 0px));
+    padding-left: max(clamp(min(1rem, 6%), 5vw, 5rem), env(safe-area-inset-left, 0px));
+  }
+
+  .hero,
+  .native-section {
+    padding-right: clamp(min(1rem, 6%), 5vw, 5rem);
+    padding-left: clamp(min(1rem, 6%), 5vw, 5rem);
+  }
+
+  .departure-board,
+  .primary-actions {
+    padding: clamp(min(1.5rem, 10%), 4vw, 3rem);
+  }
+
+  .departure-header {
+    padding-right: min(1rem, 8%);
+    padding-left: min(1rem, 8%);
+  }
+
+  .recommendation {
+    padding-right: clamp(min(1.5rem, 10%), 4vw, 3rem);
+    padding-left: clamp(min(1.5rem, 10%), 4vw, 3rem);
+  }
+
+  .button {
+    padding-right: min(1rem, 10%);
+    padding-left: min(1rem, 10%);
+  }
+
+  /* A button or footer link lays its text out as an anonymous flex item,
+     which cannot take the zero minimum above and so keeps its longest word.
+     Where one word is wider than the whole button, it spilled past the
+     border. The route code spans the arrow's flexible column, so its longest
+     word became that column's minimum: at large text the arrow's column took
+     free room while the route copy beside it broke words. anywhere lowers
+     both minima to one letter; words still break only when they do not fit
+     their line. */
+  body :is(.button, footer a, .route-code) {
+    overflow-wrap: anywhere;
+  }
+
+  .choice-note,
+  .release-note {
+    padding-right: min(1.5rem, 9%);
+    padding-left: min(1.5rem, 9%);
+  }
+
+  /* The arrow track keeps the decorative arrow's width, so the arrow never
+     spills past the card, and the arrow takes a share of the route list, so
+     the copy beside it keeps room for its text. 13% of the list keeps the
+     1.75rem arrow at 100% text down to a 300 px segment. The list, not main,
+     is the container: containment on main would stop the margins of its last
+     child from collapsing through it and change the privacy page. */
+  .route-grid {
+    container-type: inline-size;
+  }
+
+  .route-card {
+    grid-template-columns: auto minmax(min-content, 1fr) auto;
+    column-gap: min(1rem, 7%);
+    padding: clamp(min(1.25rem, 7%), 3vw, 2.2rem);
+  }
+
+  .route-arrow {
+    font-size: min(1.75rem, 13cqi);
+  }
+
+  /* The fixed skip link keeps its 0.75rem inset from both viewport edges. */
+  .skip-link {
+    max-width: calc(100% - 2 * 0.75rem);
+    overflow-wrap: anywhere;
   }
 }

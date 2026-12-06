@@ -35,6 +35,8 @@ function element(id = "") {
     classList: { add() {}, remove() {}, toggle() {} },
     append(...values) { children.push(...values); },
     replaceChildren(...values) { children.splice(0, children.length, ...values); },
+    // A fake element shows no content to compare, so it equals only itself.
+    isEqualNode(other) { return other === this; },
     setAttribute(key, value) { this.attributes[key] = value; },
     removeAttribute(key) { delete this.attributes[key]; },
     addEventListener(name, callback) {

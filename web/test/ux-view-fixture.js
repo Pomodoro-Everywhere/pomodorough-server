@@ -66,6 +66,17 @@ function spy(use, name, log) {
   return log;
 }
 
+// The runtime hands a module only the actions its manifest requires
+// (dependencyCalls in app-runtime.js). The fixture does the same, so a view
+// call that the manifest does not declare fails here as it does in the
+// browser. Each call reads `use` late, because tests replace actions after the
+// view exists.
+function declaredDependencies(manifest, use) {
+  return Object.freeze(Object.fromEntries(manifest.requires.map(
+    (name) => [name, (...args) => use[name](...args)]
+  )));
+}
+
 // Gives one fixture app its own page: the real view on app.html, with the
 // task and connectivity events wired.
 function attachView(t, app) {
@@ -77,7 +88,8 @@ function attachView(t, app) {
   Object.assign(host, { document, localStorage: dom.window.localStorage,
     addEventListener: dom.window.addEventListener.bind(dom.window) });
   app.external.elements = elements;
-  const view = viewModule.create({ state: app.state, external: app.external, use: app.use });
+  const view = viewModule.create({ state: app.state, external: app.external,
+    use: declaredDependencies(viewModule.manifest, app.use) });
   for (const name of VIEW_RENDERERS) app.use[name] = view[name];
   view.setupTaskEvents();
   view.setupConnectivityEvents();
@@ -114,4 +126,31 @@ function rowFor(elements, taskId) {
   return taskRows(elements).find((row) => row.dataset.taskId === taskId) || null;
 }
 
-module.exports = { viewFixture, secondTab, setVisibility, settle, waitFor, forceDisplayStatus, spy, taskRows, rowFor };
+// R55-W02: a rename onto another task's identity asks before it merges the
+// two tasks. jsdom has no modal dialogs, so this gives the fixture page one
+// and answers each merge question the way a person would, on a later turn:
+// `answer(question)` returns true for Merge and false for Cancel. Returns the
+// questions asked, each as its title, message and detail text.
+function answerMergeQuestions(current, answer = () => true) {
+  const asked = [];
+  const prototype = current.window.HTMLDialogElement.prototype;
+  prototype.showModal = function () {
+    this.open = true;
+    if (this.id !== "taskMergeConfirmation") return;
+    const text = (selector) => this.querySelector(selector).textContent;
+    const question = { title: text("h2"), message: text("#taskMergeConfirmationMessage"),
+      detail: text("#taskMergeConfirmationDetail") };
+    asked.push(question);
+    const merge = answer(question);
+    setImmediate(() => (merge
+      ? this.querySelector("form").requestSubmit()
+      : this.querySelector(".confirmation-cancel").click()));
+  };
+  prototype.close = function () { this.open = false; };
+  return asked;
+}
+
+module.exports = {
+  viewFixture, secondTab, setVisibility, settle, waitFor, forceDisplayStatus, spy, taskRows, rowFor,
+  answerMergeQuestions
+};

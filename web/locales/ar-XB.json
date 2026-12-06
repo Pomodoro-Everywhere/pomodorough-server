@@ -235,6 +235,10 @@
   "tasks.renameNamed": "‏⟦Rënàmë {title}⟧‏",
   "tasks.saveNamed": "‏⟦Sàvë thë nëw nàmë för {title}⟧‏",
   "tasks.cancelRenameNamed": "‏⟦Këëp thë nàmë {title}⟧‏",
+  "tasks.merge.title": "‏⟦Mërgë tàsks?⟧‏",
+  "tasks.merge.question": "‏⟦Å tàsk nàmëd “{existing}” àlrëàdy ëxïsts. Rënàmë “{task}” tö ït?⟧‏",
+  "tasks.merge.detail": "‏⟦Thë twö tàsks bëcömë önë tàsk nàmëd “{existing}”, ànd ït këëps thë fïnïshëd föcûs hïstöry öf böth. Thëy cànnöt bë splït àgàïn.⟧‏",
+  "tasks.merge.confirm": "‏⟦Mërgë⟧‏",
   "tasks.deletedNamed": "‏⟦Dëlëtëd “{title}”⟧‏",
   "tasks.finishedToday": {
     "one": "‏⟦{count} fïnïshëd pömödörö tödày⟧‏",
@@ -251,6 +255,7 @@
   "notice.taskChoiceSaveFailed": "‏⟦Tàsk chöïcë cöûld nöt bë sàvëd.⟧‏",
   "notice.taskRetargetMissing": "‏⟦Föcûs tïmër stïll shöws thë prëvïöûs tàsk. Chöösë ànöthër tàsk, thën chöösë thïs önë àgàïn.⟧‏",
   "notice.taskSaveFailed": "‏⟦Tàsk chàngë cöûld nöt bë sàvëd.⟧‏",
+  "notice.taskRemovedElsewhere": "‏⟦Tàsk “{title}” wàs dëlëtëd ör rënàmëd ëlsëwhërë, för ëxàmplë ön ànöthër dëvïcë, sö thë nëw nàmë wàs nöt sàvëd.⟧‏",
   "notice.taskDeleteFailed": "‏⟦Tàsk cöûld nöt bë dëlëtëd.⟧‏",
   "notice.timerSaveFailed": "‏⟦Tïmër àctïön cöûld nöt bë sàvëd.⟧‏",
   "notice.coreQueued": "‏⟦Chàngë sàvëd. Dïsplày wàïts för sÿnchrönïzàtïön öf rëtàïnëd wörk.⟧‏",

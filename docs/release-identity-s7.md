@@ -11,6 +11,13 @@ checked-out `HEAD` to resolve to one 40-character lowercase Git commit. Tracked
 worktree or index drift fails validation. Untracked job output remains ignored,
 preserving fresh CI checkout behavior without weakening tracked source checks.
 
+The bundled PWA reads its version from the HTML, not from the tag: it shows it
+in the app and reports it as the web Sentry release. The preflight job runs
+`release_identity.py validate-web-version` and fails unless the tag version
+without the `v` prefix equals `package.json` `version`, the
+`pomodorough-version` meta tag in `web/index.html` and `web/app.html`, and the
+static `Version` text in `web/app.html`. Bump all four before tagging.
+
 Each native release binary receives the version without the `v` prefix and the
 source commit through Go linker values. Confirm either installed or extracted
 binary before deployment:
@@ -19,11 +26,11 @@ binary before deployment:
 pomodorough --version
 ```
 
-A `v0.57.1` build from commit
+A `v0.58.0` build from commit
 `0123456789abcdef0123456789abcdef01234567` prints exactly:
 
 ```text
-pomodorough version=0.57.1 commit=0123456789abcdef0123456789abcdef01234567
+pomodorough version=0.58.0 commit=0123456789abcdef0123456789abcdef01234567
 ```
 
 Release automation supports Linux amd64, Linux arm64, macOS amd64, macOS arm64,

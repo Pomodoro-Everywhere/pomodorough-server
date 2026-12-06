@@ -1,24 +1,25 @@
 "use strict";
 
-importScripts("/shared-core-metadata.js?v=8");
+importScripts("/shared-core-metadata.js?v=9");
 
 const CORE_METADATA = self.PomodoroughSharedCoreMetadata;
 if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v78-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v80-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
   "/index.html",
   "/privacy",
-  "/landing.css?v=3",
+  "/landing.css?v=5",
   "/platform-selector.js?v=1",
   "/landing.js?v=2",
+  "/sentry-client.js?v=4",
   "/app",
-  "/app.css?v=24",
-  "/shared-core-metadata.js?v=8",
+  "/app.css?v=25",
+  "/shared-core-metadata.js?v=9",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
   "/sync-core.js?v=30",
@@ -27,18 +28,18 @@ const SHELL = [
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
   "/sync-storage.js?v=37",
-  "/i18n.js?v=8",
-  "/locales/en.json?v=7",
-  "/locales/ar-XB.json?v=7",
+  "/i18n.js?v=9",
+  "/locales/en.json?v=8",
+  "/locales/ar-XB.json?v=8",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
   "/app-state.js?v=12",
   "/app-storage.js?v=16",
-  "/app-actions.js?v=13",
-  "/app-sync.js?v=11",
+  "/app-actions.js?v=14",
+  "/app-sync.js?v=12",
   "/app-bootstrap.js?v=9",
-  "/app-session.js?v=12",
-  "/app-view.js?v=16",
+  "/app-session.js?v=13",
+  "/app-view.js?v=17",
   "/app.js?v=48",
   "/manifest.webmanifest",
   "/icon.svg"
@@ -104,7 +105,10 @@ async function networkFirstNavigation(request) {
     return await fetch(request);
   } catch (error) {
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "/index.html") {
+    // R55-W14: legacy root-scope registrations control the public pages too,
+    // and the offline landing links to /privacy, so every precached public
+    // page is answered from the cache.
+    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/privacy") {
       const landing = await caches.match(url.pathname);
       if (landing) return landing;
       throw error;
