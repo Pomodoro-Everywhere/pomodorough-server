@@ -19,6 +19,7 @@ import (
 const nativeChallengeS4Domain = "google-native-exchange-v1"
 
 func TestS4NativeChallengeDigestDomainBindingIsFrozen(t *testing.T) {
+	t.Parallel()
 	digest := HashNativeChallenge(nativeChallengeS4Domain, "sealed-token")
 	got := hex.EncodeToString(digest[:])
 	want := "f11ab8779587308541b45a9eb8df4de9fe862842d6074d33126ac352a2bcd5fc"
@@ -31,6 +32,7 @@ func TestS4NativeChallengeDigestDomainBindingIsFrozen(t *testing.T) {
 }
 
 func TestS4NativeChallengeRollbackLeavesChallengeRetryable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, t.TempDir(), "rollback")
 	defer db.Close()
@@ -56,6 +58,7 @@ func TestS4NativeChallengeRollbackLeavesChallengeRetryable(t *testing.T) {
 }
 
 func TestS4NativeChallengeRejectsWrongDomainMalformedAndExpired(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, t.TempDir(), "boundaries")
 	defer db.Close()
@@ -89,6 +92,7 @@ func TestS4NativeChallengeRejectsWrongDomainMalformedAndExpired(t *testing.T) {
 }
 
 func TestS4NativeChallengeConcurrentReplayAcrossAccounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, firstDB, firstProfile, now := openNativeChallengeS4Account(t, dataDir, "first-account")
@@ -109,6 +113,7 @@ func TestS4NativeChallengeConcurrentReplayAcrossAccounts(t *testing.T) {
 }
 
 func TestS4NativeChallengeConsumptionSurvivesStoreRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, dataDir, "restart")
@@ -140,6 +145,7 @@ func TestS4NativeChallengeConsumptionSurvivesStoreRestart(t *testing.T) {
 }
 
 func TestS4NativeChallengeConsumptionSurvivesProcessRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, dataDir, "process-restart")
@@ -159,6 +165,7 @@ func TestS4NativeChallengeConsumptionSurvivesProcessRestart(t *testing.T) {
 }
 
 func TestS4NativeChallengeIssuanceSurvivesStoreReopen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, dataDir, "pending-reopen")
@@ -186,6 +193,7 @@ func TestS4NativeChallengeIssuanceSurvivesStoreReopen(t *testing.T) {
 }
 
 func TestS4NativeChallengeConsumptionSurvivesAccountDeletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, dataDir, "deleted-account")
@@ -218,6 +226,7 @@ func TestS4NativeChallengeConsumptionSurvivesAccountDeletion(t *testing.T) {
 }
 
 func TestS4NativeChallengeCrashBoundaryIsAtomicAfterReopen(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"before-commit", "after-commit"} {
 		t.Run(phase, func(t *testing.T) {
 			testNativeChallengeS4CrashBoundary(t, phase)
@@ -226,6 +235,7 @@ func TestS4NativeChallengeCrashBoundaryIsAtomicAfterReopen(t *testing.T) {
 }
 
 func TestS4NativeChallengeStaleBackupFailsClosedAfterRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, db, profile, now := openNativeChallengeS4Account(t, dataDir, "stale-restore")
@@ -261,6 +271,7 @@ func TestS4NativeChallengeStaleBackupFailsClosedAfterRestart(t *testing.T) {
 }
 
 func TestS4NativeChallengeLegacyConsumptionSchemaIsInvalidated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, err := New(dataDir)
@@ -289,6 +300,7 @@ func TestS4NativeChallengeLegacyConsumptionSchemaIsInvalidated(t *testing.T) {
 }
 
 func TestS4NativeChallengeCrashHelper(t *testing.T) {
+	t.Parallel()
 	dataDir := os.Getenv("POMODOROUGH_S4_CRASH_DATA_DIR")
 	if dataDir == "" {
 		t.Skip("subprocess helper")
@@ -306,6 +318,7 @@ func TestS4NativeChallengeCrashHelper(t *testing.T) {
 }
 
 func TestS4NativeChallengeRestoreHelper(t *testing.T) {
+	t.Parallel()
 	dataDir := os.Getenv("POMODOROUGH_S4_RESTORE_DATA_DIR")
 	if dataDir == "" {
 		t.Skip("subprocess helper")

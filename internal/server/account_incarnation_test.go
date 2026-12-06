@@ -77,6 +77,7 @@ func p221Recreate(t *testing.T, fixture serverFixture) serverFixture {
 }
 
 func TestP221RecreationChangesIncarnationNotPublicID(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	publicID, oldIncarnation := p221Profile(t, fixture)
 	p221Populate(t, fixture)
@@ -135,6 +136,7 @@ func p221DuplicateAcknowledgement(t *testing.T, fixture serverFixture, incarnati
 }
 
 func TestP221OptionalFenceRejectsMalformedAndPreservesNativeCompatibility(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	_, incarnation := p221Profile(t, fixture)
 	for _, values := range [][]string{{""}, {"legacy"}, {incarnation, incarnation}} {

@@ -152,6 +152,7 @@ func assertS03NoSessionCookies(t *testing.T, response *httptest.ResponseRecorder
 }
 
 func TestR54S03ReSignInRevokesReplacedWebSession(t *testing.T) {
+	t.Parallel()
 	for _, testCase := range []struct{ name, subject string }{
 		{name: "same account", subject: "test-subject"},
 		{name: "other account", subject: "verified-subject"},
@@ -190,6 +191,7 @@ func TestR54S03ReSignInRevokesReplacedWebSession(t *testing.T) {
 }
 
 func TestR54S03CallbackWithoutLiveWebSessionStillSignsIn(t *testing.T) {
+	t.Parallel()
 	for _, testCase := range []struct {
 		name       string
 		credential func(*testing.T, r54S03Harness) func(*http.Request)
@@ -230,6 +232,7 @@ func TestR54S03CallbackWithoutLiveWebSessionStillSignsIn(t *testing.T) {
 }
 
 func TestR54S03RejectedCallbackKeepsWebSession(t *testing.T) {
+	t.Parallel()
 	for _, testCase := range []struct {
 		name    string
 		nonce   string
@@ -258,6 +261,7 @@ func TestR54S03RejectedCallbackKeepsWebSession(t *testing.T) {
 }
 
 func TestR54S03RevocationFailureKeepsCookieAndCreatesNoSession(t *testing.T) {
+	t.Parallel()
 	h := newR54S03Harness(t)
 	db, err := h.fixture.userStore.OpenExistingUser(context.Background(), h.fixture.userID)
 	if err != nil {
@@ -290,6 +294,7 @@ var r54S03LandingToken = strings.Repeat("0a", 16)
 // The PWA's sign-in landing token rides in the return path, so the callback
 // must send the browser back to exactly the path the start request named.
 func TestR54S03CallbackReturnsToStartReturnPath(t *testing.T) {
+	t.Parallel()
 	h := newR54S03Harness(t)
 	returnTo := "/app/tasks?filter=today&signin=" + r54S03LandingToken
 	start := h.serve(httptest.NewRequest(http.MethodGet, r54S03PublicURL+"/auth/google/start?return="+url.QueryEscape(returnTo), nil))
@@ -315,6 +320,7 @@ func TestR54S03CallbackReturnsToStartReturnPath(t *testing.T) {
 // Rejected paths stay rejected with the token in the query, and an accepted
 // path keeps its query byte for byte.
 func TestR54S03ReturnPathWithLandingTokenStaysSameOrigin(t *testing.T) {
+	t.Parallel()
 	token := r54S03LandingToken
 	for value, want := range map[string]string{
 		"/app?signin=" + token:                     "/app?signin=" + token,

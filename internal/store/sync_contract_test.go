@@ -12,6 +12,7 @@ import (
 )
 
 func TestSyncLWWConvergesAcrossEveryInputArrivalPermutation(t *testing.T) {
+	t.Parallel()
 	permutations := indexPermutations(3)
 	if len(permutations) != 6 {
 		t.Fatalf("permutation count = %d, want 6", len(permutations))
@@ -28,6 +29,7 @@ func TestSyncLWWConvergesAcrossEveryInputArrivalPermutation(t *testing.T) {
 		for permutationIndex, permutation := range permutations {
 			permutationIndex, permutation := permutationIndex, permutation
 			t.Run(fmt.Sprintf("permutation-%02d", permutationIndex), func(t *testing.T) {
+				t.Parallel()
 				userStore, db, userID, _ := openTestUser(t, fmt.Sprintf("task-arrival-%02d", permutationIndex))
 				defer db.Close()
 				for revision, operationIndex := range permutation {
@@ -56,6 +58,7 @@ func TestSyncLWWConvergesAcrossEveryInputArrivalPermutation(t *testing.T) {
 		for permutationIndex, permutation := range permutations {
 			permutationIndex, permutation := permutationIndex, permutation
 			t.Run(fmt.Sprintf("permutation-%02d", permutationIndex), func(t *testing.T) {
+				t.Parallel()
 				userStore, db, userID, _ := openTestUser(t, fmt.Sprintf("duration-arrival-%02d", permutationIndex))
 				defer db.Close()
 				for revision, operationIndex := range permutation {
@@ -84,6 +87,7 @@ func TestSyncLWWConvergesAcrossEveryInputArrivalPermutation(t *testing.T) {
 		for permutationIndex, permutation := range permutations {
 			permutationIndex, permutation := permutationIndex, permutation
 			t.Run(fmt.Sprintf("permutation-%02d", permutationIndex), func(t *testing.T) {
+				t.Parallel()
 				userStore, db, userID, _ := openTestUser(t, fmt.Sprintf("auto-arrival-%02d", permutationIndex))
 				defer db.Close()
 				for revision, operationIndex := range permutation {
@@ -105,6 +109,7 @@ func TestSyncLWWConvergesAcrossEveryInputArrivalPermutation(t *testing.T) {
 }
 
 func TestSyncLWWTupleTieBoundariesAreArrivalIndependent(t *testing.T) {
+	t.Parallel()
 	type clock struct {
 		wall    int64
 		counter int64
@@ -129,6 +134,7 @@ func TestSyncLWWTupleTieBoundariesAreArrivalIndependent(t *testing.T) {
 			for orderIndex, order := range orders {
 				domain, boundary, orderIndex, order := domain, boundary, orderIndex, order
 				t.Run(fmt.Sprintf("%s/%s/order-%d", domain, boundary.name, orderIndex), func(t *testing.T) {
+					t.Parallel()
 					userStore, db, userID, _ := openTestUser(t, fmt.Sprintf("tie-%s-%s-%d", domain, boundary.name, orderIndex))
 					defer db.Close()
 					clocks := []clock{boundary.lower, boundary.higher}
@@ -180,6 +186,7 @@ func TestSyncLWWTupleTieBoundariesAreArrivalIndependent(t *testing.T) {
 }
 
 func TestSyncDeviceSequenceGapsRegressionsRetriesAndReuse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "device-sequence-contract")
 	defer db.Close()
@@ -221,6 +228,7 @@ func TestSyncDeviceSequenceGapsRegressionsRetriesAndReuse(t *testing.T) {
 }
 
 func TestSyncLowerEqualAndHigherLastRevisionAllReconcile(t *testing.T) {
+	t.Parallel()
 	for _, testCase := range []struct {
 		name         string
 		lastRevision int64
@@ -256,6 +264,7 @@ func TestSyncLowerEqualAndHigherLastRevisionAllReconcile(t *testing.T) {
 }
 
 func TestSyncExactLostResponseRetriesAndIgnoredStoredBatchesByDomain(t *testing.T) {
+	t.Parallel()
 	for _, domain := range []string{"timer", "task", "duration", "auto-start"} {
 		domain := domain
 		t.Run(domain, func(t *testing.T) {
@@ -297,6 +306,7 @@ func TestSyncExactLostResponseRetriesAndIgnoredStoredBatchesByDomain(t *testing.
 }
 
 func TestSyncAcknowledgesEveryTerminalOutcomeInEveryDomain(t *testing.T) {
+	t.Parallel()
 	for _, domain := range []string{"timer", "task", "duration", "auto-start"} {
 		domain := domain
 		t.Run(domain, func(t *testing.T) {
@@ -330,6 +340,7 @@ func TestSyncAcknowledgesEveryTerminalOutcomeInEveryDomain(t *testing.T) {
 }
 
 func TestSyncAutoCompletionAdvancesCanonicalRevision(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "equal-revision-auto-completion")
 	defer db.Close()
@@ -362,6 +373,7 @@ func TestSyncAutoCompletionAdvancesCanonicalRevision(t *testing.T) {
 }
 
 func TestSyncOperationAndProjectionChangeAdvanceRevisionOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "operation-projection-revision")
 	defer db.Close()

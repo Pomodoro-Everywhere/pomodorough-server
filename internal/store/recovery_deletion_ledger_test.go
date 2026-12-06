@@ -18,6 +18,7 @@ type recoveryDeletionFixture struct {
 }
 
 func TestRecoveryRejectsEmptyAndStaleDeletionLedgers(t *testing.T) {
+	t.Parallel()
 	fixture := buildRecoveryDeletionFixture(t)
 	for name, ledger := range map[string]map[string][]byte{
 		"empty": {},
@@ -33,6 +34,7 @@ func TestRecoveryRejectsEmptyAndStaleDeletionLedgers(t *testing.T) {
 }
 
 func TestRecoveryWithCurrentLedgerScrubsDeletedDatabase(t *testing.T) {
+	t.Parallel()
 	fixture := buildRecoveryDeletionFixture(t)
 	dataDir, ledgerDir := restoreRecoveryState(t, fixture.generationTwo, fixture.currentLedger)
 	recovered, err := NewWithDeletionLedger(dataDir, ledgerDir)
@@ -46,6 +48,7 @@ func TestRecoveryWithCurrentLedgerScrubsDeletedDatabase(t *testing.T) {
 }
 
 func TestRecoveryRejectsLedgerReplacementAfterStartup(t *testing.T) {
+	t.Parallel()
 	fixture := buildRecoveryDeletionFixture(t)
 	dataDir, ledgerDir := restoreRecoveryState(t, nil, fixture.currentLedger)
 	recovered, err := NewWithDeletionLedger(dataDir, ledgerDir)
@@ -60,6 +63,7 @@ func TestRecoveryRejectsLedgerReplacementAfterStartup(t *testing.T) {
 }
 
 func TestRecoveryHandlesSidecarOnlyAccountStorage(t *testing.T) {
+	t.Parallel()
 	fixture := buildRecoveryDeletionFixture(t)
 	t.Run("empty ledger fails", func(t *testing.T) {
 		dataDir, ledgerDir := restoreRecoveryState(t, nil, nil)
@@ -79,6 +83,7 @@ func TestRecoveryHandlesSidecarOnlyAccountStorage(t *testing.T) {
 }
 
 func TestRecoveryRejectsPhysicalLedgerAliasInsideDataDirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {

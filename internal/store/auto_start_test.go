@@ -10,6 +10,7 @@ import (
 )
 
 func TestSyncAutoStartIsIdempotentLWWAndAcknowledgedExactly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-auto-start-subject")
 	defer db.Close()
@@ -79,6 +80,7 @@ func TestSyncAutoStartIsIdempotentLWWAndAcknowledgedExactly(t *testing.T) {
 }
 
 func TestSyncAutoStartRejectsChangedPayloadDeviceAndBatchDuplicates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-auto-start-immutable-subject")
 	defer db.Close()
@@ -124,6 +126,7 @@ func TestSyncAutoStartRejectsChangedPayloadDeviceAndBatchDuplicates(t *testing.T
 }
 
 func TestBootstrapAutoStartOmissionEmptyReplaceMergeKeepAndIdempotency(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-auto-start-subject")
 	defer db.Close()
@@ -198,6 +201,7 @@ func TestBootstrapAutoStartOmissionEmptyReplaceMergeKeepAndIdempotency(t *testin
 }
 
 func TestBootstrapLegacyOmittedAutoStartHashReplaysStoredResponse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-legacy-auto-start-hash-subject")
 	defer db.Close()
@@ -232,6 +236,7 @@ func TestBootstrapLegacyOmittedAutoStartHashReplaysStoredResponse(t *testing.T) 
 }
 
 func TestBootstrapLegacyReplayNormalizesZeroServerHLC(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-legacy-zero-hlc-subject")
 	defer db.Close()
@@ -260,6 +265,7 @@ func TestBootstrapLegacyReplayNormalizesZeroServerHLC(t *testing.T) {
 }
 
 func TestBootstrapAutoStartReplacementRollbackRestoresRowsAndGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-auto-start-rollback-subject")
 	defer db.Close()

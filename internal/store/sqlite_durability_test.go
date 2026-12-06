@@ -24,6 +24,7 @@ const (
 )
 
 func TestUserDatabaseConnectionsUseFullSynchronousWAL(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {
@@ -53,6 +54,7 @@ func TestUserDatabaseConnectionsUseFullSynchronousWAL(t *testing.T) {
 }
 
 func TestDatabaseDurabilityVerificationFailsClosed(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		pragma    string
@@ -80,6 +82,7 @@ func TestDatabaseDurabilityVerificationFailsClosed(t *testing.T) {
 }
 
 func TestAcknowledgedWriteSurvivesAbruptProcessTermination(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	userID := durabilityUserID("abrupt-process-termination")
 	command := startDurabilityChild(t, dataDir, userID)
@@ -112,6 +115,7 @@ func TestAcknowledgedWriteSurvivesAbruptProcessTermination(t *testing.T) {
 }
 
 func TestSQLiteDurabilityChild(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(durabilityChildFlag) != "1" {
 		t.Skip("child-process helper")
 	}

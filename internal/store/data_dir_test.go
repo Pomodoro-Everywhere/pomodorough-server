@@ -17,6 +17,7 @@ import (
 const dataDirLockHelperEnvironment = "POMODOROUGH_DATA_DIR_LOCK_HELPER"
 
 func TestDataDirLockExcludesConcurrentOwnerAndReleases(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	first, err := AcquireDataDirLock(dataDir)
 	if err != nil {
@@ -38,6 +39,7 @@ func TestDataDirLockExcludesConcurrentOwnerAndReleases(t *testing.T) {
 }
 
 func TestDataDirLockExcludesOtherProcessAndReleases(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	command, input, stderr := startDataDirLockHelper(t, dataDir)
 	if _, err := AcquireDataDirLock(dataDir); !errors.Is(err, ErrDataDirInUse) {
@@ -59,6 +61,7 @@ func TestDataDirLockExcludesOtherProcessAndReleases(t *testing.T) {
 }
 
 func TestDataDirLockHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(dataDirLockHelperEnvironment) != "1" {
 		t.Skip("subprocess helper")
 	}
@@ -107,6 +110,7 @@ func startDataDirLockHelper(t *testing.T, dataDir string) (*exec.Cmd, io.WriteCl
 }
 
 func TestVerifyDataDirSchemaVersionIsReadOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	usersDir := filepath.Join(dataDir, "users")

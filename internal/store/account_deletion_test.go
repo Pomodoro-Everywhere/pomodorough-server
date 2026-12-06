@@ -9,6 +9,7 @@ import (
 )
 
 func TestDeleteUserRemovesDatabaseAndSidecars(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, err := New(dataDir)
@@ -50,6 +51,7 @@ func TestDeleteUserRemovesDatabaseAndSidecars(t *testing.T) {
 }
 
 func TestDeleteUserIsIdempotent(t *testing.T) {
+	t.Parallel()
 	userStore, err := New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

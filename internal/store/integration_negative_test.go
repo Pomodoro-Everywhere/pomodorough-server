@@ -13,6 +13,7 @@ import (
 )
 
 func TestRefreshReuseRevokesSessionFamily(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {
@@ -63,6 +64,7 @@ func TestRefreshReuseRevokesSessionFamily(t *testing.T) {
 }
 
 func TestSyncRejectsReusedDeviceSequenceWithoutMutatingProjection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-conflict-subject")
 	defer db.Close()
@@ -112,6 +114,7 @@ func TestSyncRejectsReusedDeviceSequenceWithoutMutatingProjection(t *testing.T) 
 }
 
 func TestSyncRejectsDuplicateDurationIDsWithinBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-duration-duplicate-batch-subject")
 	defer db.Close()
@@ -132,6 +135,7 @@ func TestSyncRejectsDuplicateDurationIDsWithinBatch(t *testing.T) {
 }
 
 func TestAuthenticateRejectsWrongKindAndExpirationBoundaries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "authentication-boundary-subject")
 	defer db.Close()
@@ -170,6 +174,7 @@ func TestAuthenticateRejectsWrongKindAndExpirationBoundaries(t *testing.T) {
 }
 
 func TestRevocationAndCSRFUpdatesRejectInvalidSessions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "revocation-subject")
 	defer db.Close()

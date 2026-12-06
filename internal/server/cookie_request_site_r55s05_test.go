@@ -109,9 +109,11 @@ func assertForbiddenR55S05(t *testing.T, response *httptest.ResponseRecorder) {
 // them charges the account, and the signed-in PWA can still use both a read
 // route and a mutation route afterwards.
 func TestR55S05ForeignSiteCookieRequestsDoNotChargeTheAccount(t *testing.T) {
+	t.Parallel()
 	for _, page := range []fetchContextR55S05{siblingPageR55S05, crossSitePageR55S05} {
 		for _, route := range []accountRouteR55S05{getMeR55S05, postSyncR55S05} {
 			t.Run(page.name()+" "+route.method, func(t *testing.T) {
+				t.Parallel()
 				fixture := newServerFixture(t)
 				useLongWindowAccountLimiterR55S04(t, fixture.application)
 				for index := 0; index < fixture.application.accountLimiter.limit; index++ {
@@ -143,6 +145,7 @@ func TestR55S05ForeignSiteCookieRequestsDoNotChargeTheAccount(t *testing.T) {
 // not know: the Fetch Metadata header decides, ahead of the CSRF check that
 // runs later, so the refusal comes before the charge on read routes too.
 func TestR55S05SecFetchSiteAloneRefusesTheCookieRequest(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	for _, site := range []string{"same-site", "cross-site", "same-origin-in-future"} {
 		forged := fetchContextR55S05{site: site, origin: fixture.application.cfg.PublicURL}
@@ -159,8 +162,10 @@ func TestR55S05SecFetchSiteAloneRefusesTheCookieRequest(t *testing.T) {
 // is spent across the read and the mutation route, and the next request on
 // either gets the usual 429.
 func TestR55S05SameOriginCookieRequestsStillCharge(t *testing.T) {
+	t.Parallel()
 	for _, context := range []fetchContextR55S05{sameOriginR55S05, {site: "none"}} {
 		t.Run(context.name(), func(t *testing.T) {
+			t.Parallel()
 			fixture := newServerFixture(t)
 			fixture.application.accountLimiter = newWindowRateLimiter(2, r55S01TestWindow)
 			if response := sendR55S05(t, fixture, postSyncR55S05, cookieWithCSRFR55S05, context); response.Code != http.StatusOK {
@@ -181,8 +186,10 @@ func TestR55S05SameOriginCookieRequestsStillCharge(t *testing.T) {
 // Bearer requests carry no ambient credential, so where they claim to come
 // from does not matter: native clients keep their answers and charges.
 func TestR55S05BearerRequestsIgnoreFetchMetadata(t *testing.T) {
+	t.Parallel()
 	for _, context := range []fetchContextR55S05{siblingPageR55S05, crossSitePageR55S05, noFetchMetadataR55S05} {
 		t.Run(context.name(), func(t *testing.T) {
+			t.Parallel()
 			fixture := newServerFixture(t)
 			fixture.application.accountLimiter = newWindowRateLimiter(2, r55S01TestWindow)
 			for _, route := range []accountRouteR55S05{getMeR55S05, postSyncR55S05} {
@@ -199,6 +206,7 @@ func TestR55S05BearerRequestsIgnoreFetchMetadata(t *testing.T) {
 // served and charged as before when it names no origin or this origin; a
 // different Origin shows it came from another page, so it is refused uncharged.
 func TestR55S05RequestsWithoutFetchMetadataFallBackToOrigin(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	if response := sendR55S05(t, fixture, postSyncR55S05, cookieWithCSRFR55S05, noFetchMetadataR55S05); response.Code != http.StatusOK {
 		t.Fatalf("sync without Fetch Metadata: status = %d body=%s", response.Code, response.Body.String())
@@ -222,6 +230,7 @@ func TestR55S05RequestsWithoutFetchMetadataFallBackToOrigin(t *testing.T) {
 // The verified deletion-receipt lookup charges the account too, so a cookie
 // lookup from a sibling page is refused before that charge.
 func TestR55S05ForeignSiteDeletionReceiptLookupDoesNotCharge(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request, response := webDeletionRequest(t, fixture)
 	fixture.handler.ServeHTTP(response, request)
@@ -242,6 +251,7 @@ func TestR55S05ForeignSiteDeletionReceiptLookupDoesNotCharge(t *testing.T) {
 // Browsers preflight a cross-origin DELETE, so a sibling page cannot send it
 // today; the same refusal still runs before that charge.
 func TestR55S05ForeignSiteDeletionReplayDoesNotCharge(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request, response := webDeletionRequest(t, fixture)
 	fixture.handler.ServeHTTP(response, request)

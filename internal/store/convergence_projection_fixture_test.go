@@ -58,6 +58,7 @@ type projectionConvergenceExpected struct {
 }
 
 func TestOperationProjectionConvergenceFixture(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../timer/testdata/convergence-v1.json")
 	if err != nil {
 		t.Fatal(err)

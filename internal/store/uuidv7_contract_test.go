@@ -27,6 +27,7 @@ type uuidv7Fixture struct {
 }
 
 func TestSharedUUIDv7FixtureMixedIDsAndImmutableCollisionContract(t *testing.T) {
+	t.Parallel()
 	fixture := loadUUIDv7Fixture(t)
 	for _, domain := range []string{"timer", "task", "duration", "auto-start"} {
 		domain := domain
@@ -87,6 +88,7 @@ func TestSharedUUIDv7FixtureMixedIDsAndImmutableCollisionContract(t *testing.T) 
 }
 
 func TestUUIDv7TimestampCannotOverrideHybridClockOrRevision(t *testing.T) {
+	t.Parallel()
 	fixture := loadUUIDv7Fixture(t)
 	base := time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
 	for _, domain := range []string{"task", "duration", "auto-start"} {

@@ -7,6 +7,7 @@ import (
 )
 
 func TestCurrentSchemaVersionMatchesNewAccountAndReadOnlyVerifier(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
 	userStore, err := New(dataDir)

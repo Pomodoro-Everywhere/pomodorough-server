@@ -79,9 +79,11 @@ func deleteFixtureAccountR55S08(t *testing.T, fixture serverFixture) {
 // none of them charges the account, and the account can still use the route
 // with a valid proof afterwards, which charges it once.
 func TestR55S08ForgedCSRFRequestsDoNotChargeTheAccount(t *testing.T) {
+	t.Parallel()
 	for _, route := range csrfRoutesR55S08 {
 		for _, forged := range forgedProofsR55S08 {
 			t.Run(route.name+" "+forged.name, func(t *testing.T) {
+				t.Parallel()
 				assertForgedCSRFLeavesAccountUnchargedR55S08(t, route, forged)
 			})
 		}
@@ -119,6 +121,7 @@ func assertForgedCSRFLeavesAccountUnchargedR55S08(t *testing.T, route csrfRouteR
 // A forged mutation also leaves read routes usable: after a full allowance of
 // forged syncs, a signed-in PWA can still read its profile.
 func TestR55S08ForgedMutationsLeaveReadRoutesUsable(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	useLongWindowAccountLimiterR55S04(t, fixture.application)
 	for index := 0; index <= fixture.application.accountLimiter.limit; index++ {
@@ -133,8 +136,10 @@ func TestR55S08ForgedMutationsLeaveReadRoutesUsable(t *testing.T) {
 // of one, the first valid request on each route passes and the next one gets
 // 429, not 403.
 func TestR55S08ValidCSRFRequestsStillCharge(t *testing.T) {
+	t.Parallel()
 	for _, route := range csrfRoutesR55S08 {
 		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newServerFixture(t)
 			if route.needsReceipt {
 				deleteFixtureAccountR55S08(t, fixture)
@@ -152,6 +157,7 @@ func TestR55S08ValidCSRFRequestsStillCharge(t *testing.T) {
 // spoiled proof beside a bearer token changes nothing: the request is served
 // and charged.
 func TestR55S08BearerRequestsIgnoreCSRFAndStillCharge(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.accountLimiter = newWindowRateLimiter(1, r55S01TestWindow)
 	send := func() *httptest.ResponseRecorder {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestBootstrapWithoutDeadlineReturnsCanonicalSnapshotWithoutMutation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-preview-subject")
 	defer db.Close()
@@ -54,6 +55,7 @@ func TestBootstrapWithoutDeadlineReturnsCanonicalSnapshotWithoutMutation(t *test
 }
 
 func TestBootstrapAndHistoryMaterializeDeadlineOnce(t *testing.T) {
+	t.Parallel()
 	for _, endpoint := range []string{"bootstrap", "history"} {
 		endpoint := endpoint
 		t.Run(endpoint, func(t *testing.T) {
@@ -99,6 +101,7 @@ func TestBootstrapAndHistoryMaterializeDeadlineOnce(t *testing.T) {
 }
 
 func TestBootstrapKeepRemoteIsRecordedWithoutRevisionChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-keep-subject")
 	defer db.Close()
@@ -135,6 +138,7 @@ func TestBootstrapKeepRemoteIsRecordedWithoutRevisionChange(t *testing.T) {
 }
 
 func TestBootstrapMergeAppliesTimerTaskAndDurationOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-merge-subject")
 	defer db.Close()
@@ -155,6 +159,7 @@ func TestBootstrapMergeAppliesTimerTaskAndDurationOnce(t *testing.T) {
 }
 
 func TestBootstrapStrategiesReturnExactHistoryTaskAndDurationState(t *testing.T) {
+	t.Parallel()
 	strategies := []struct {
 		name          string
 		strategy      string
@@ -249,6 +254,7 @@ func TestBootstrapStrategiesReturnExactHistoryTaskAndDurationState(t *testing.T)
 }
 
 func TestBootstrapMergeDeduplicatesExistingHistoryOperations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-duplicate-history-subject")
 	defer db.Close()
@@ -285,6 +291,7 @@ func TestBootstrapMergeDeduplicatesExistingHistoryOperations(t *testing.T) {
 }
 
 func TestBootstrapReplaceClearsRemoteStateAndEmptyReplacementCountsChanged(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-replace-subject")
 	defer db.Close()
@@ -335,6 +342,7 @@ func TestBootstrapReplaceClearsRemoteStateAndEmptyReplacementCountsChanged(t *te
 }
 
 func TestBootstrapResolutionCASRejectsWithoutMutation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-cas-subject")
 	defer db.Close()
@@ -359,6 +367,7 @@ func TestBootstrapResolutionCASRejectsWithoutMutation(t *testing.T) {
 }
 
 func TestConcurrentBootstrapResolutionsAtSameRevisionAllowOneMutation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-concurrent-subject")
 	defer db.Close()
@@ -405,6 +414,7 @@ func TestConcurrentBootstrapResolutionsAtSameRevisionAllowOneMutation(t *testing
 }
 
 func TestBootstrapRequestIDRetryAndPayloadConflict(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-request-id-subject")
 	defer db.Close()
@@ -441,6 +451,7 @@ func TestBootstrapRequestIDRetryAndPayloadConflict(t *testing.T) {
 }
 
 func TestBootstrapReplaceRollsBackAndRestoresTriggerSafety(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-rollback-subject")
 	defer db.Close()
@@ -483,6 +494,7 @@ func TestBootstrapReplaceRollsBackAndRestoresTriggerSafety(t *testing.T) {
 }
 
 func TestSyncRejectsChangedTimerAndTaskIDsAndBatchDuplicates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-immutable-id-subject")
 	defer db.Close()

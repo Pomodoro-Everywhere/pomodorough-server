@@ -12,6 +12,7 @@ import (
 // reduces to applied with the session taskId updated (assign), and a
 // null-taskId retarget clears the assignment (unassign).
 func TestS56RetargetAssignApplies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	start := timer.Command{
@@ -51,6 +52,7 @@ func TestS56RetargetAssignApplies(t *testing.T) {
 }
 
 func TestS56RetargetNullUnassignApplies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	start := timer.Command{
@@ -90,6 +92,7 @@ func TestS56RetargetNullUnassignApplies(t *testing.T) {
 }
 
 func TestS56RetargetSyncAcksApplied(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "s56-applied-ack")
 	defer db.Close()
@@ -115,6 +118,7 @@ func TestS56RetargetSyncAcksApplied(t *testing.T) {
 // S57: Core 0.35.0 ships timer.replay.page.v1. Histories over 256 commands
 // page live through the real paged endpoint with no direct-reduce fallback.
 func TestS57LargeHistoryPagesLive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "s57-paging-live")
 	defer db.Close()
@@ -163,6 +167,7 @@ func TestS57LargeHistoryPagesLive(t *testing.T) {
 }
 
 func TestS57RetargetMixedLargeBatchPagesLive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	const total = 300
@@ -213,6 +218,7 @@ func findSession(sessions []timer.Session, timerID string) *timer.Session {
 // misorder. The sort falls back to deterministic raw order; validation
 // still rejects malformed timestamps fail-closed.
 func TestS63MalformedHistoryEndSortsDeterministically(t *testing.T) {
+	t.Parallel()
 	history := map[string]timer.HistoryItem{
 		"timer-aaa": {ID: "history-aaa", TimerID: "timer-aaa", EndedAt: "bad-a"},
 		"timer-zzz": {ID: "history-zzz", TimerID: "timer-zzz", EndedAt: "bad-b"},

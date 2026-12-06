@@ -10,6 +10,7 @@ import (
 )
 
 func TestProvisionProfileAndSessionsReplacesNativeFamilyButPreservesWebSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "provision-auth-boundary")
 	defer db.Close()
@@ -54,6 +55,7 @@ func TestProvisionProfileAndSessionsReplacesNativeFamilyButPreservesWebSession(t
 }
 
 func TestGenerationScopedCSRFUpdateMutatesOnlyCurrentSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "generation-csrf-boundary")
 	tokenHash := testTokenHash(t, userID)
@@ -84,6 +86,7 @@ func TestGenerationScopedCSRFUpdateMutatesOnlyCurrentSession(t *testing.T) {
 }
 
 func TestGenerationScopedRevocationsInvalidateOnlyTheirTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "generation-revocation-boundary")
 	sessionHash := testTokenHash(t, userID)

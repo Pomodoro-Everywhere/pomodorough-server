@@ -12,6 +12,7 @@ import (
 )
 
 func TestSyncDuplicateCommandIsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {
@@ -66,6 +67,7 @@ func TestSyncDuplicateCommandIsIdempotent(t *testing.T) {
 }
 
 func TestSyncBatchRevisionAndHistoryPersist(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-history-subject")
 	deviceID := "device-0001"
@@ -118,6 +120,7 @@ func TestSyncBatchRevisionAndHistoryPersist(t *testing.T) {
 }
 
 func TestSyncTasksAreIdempotentLWWAndRetainHistoryAssociation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-task-subject")
 	defer db.Close()
@@ -190,6 +193,7 @@ func TestSyncTasksAreIdempotentLWWAndRetainHistoryAssociation(t *testing.T) {
 }
 
 func TestSyncTaskLWWUsesCounterDeviceAndOperationIDBoundaries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-task-order-subject")
 	defer db.Close()
@@ -238,6 +242,7 @@ func TestSyncTaskLWWUsesCounterDeviceAndOperationIDBoundaries(t *testing.T) {
 }
 
 func TestSyncDurationsMergeIndependentlyAndRetryDeterministically(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-duration-subject")
 	defer db.Close()
@@ -309,6 +314,7 @@ func TestSyncDurationsMergeIndependentlyAndRetryDeterministically(t *testing.T) 
 }
 
 func TestSyncDurationsUseFullPhaseScopedOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-duration-order-subject")
 	defer db.Close()
@@ -350,6 +356,7 @@ func TestSyncDurationsUseFullPhaseScopedOrder(t *testing.T) {
 }
 
 func TestSyncDurationDuplicateIDRequiresIdenticalImmutablePayload(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-duration-idempotency-subject")
 	defer db.Close()
@@ -394,6 +401,7 @@ func TestSyncDurationDuplicateIDRequiresIdenticalImmutablePayload(t *testing.T) 
 }
 
 func TestSyncReturnsFutureAccountHLCForNextClientEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-account-hlc-subject")
 	defer db.Close()
@@ -436,6 +444,7 @@ func TestSyncReturnsFutureAccountHLCForNextClientEdit(t *testing.T) {
 }
 
 func TestSyncLegacyDurationSentinelCannotSupersedeRealEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-duration-sentinel-subject")
 	defer db.Close()
@@ -464,6 +473,7 @@ func TestSyncLegacyDurationSentinelCannotSupersedeRealEdit(t *testing.T) {
 }
 
 func TestAuthenticateAndUpdateCSRF(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "authenticate-subject")
 	defer db.Close()

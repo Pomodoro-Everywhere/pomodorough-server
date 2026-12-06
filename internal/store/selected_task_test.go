@@ -16,6 +16,7 @@ func selectedTaskPointer(value string) *string {
 }
 
 func TestSyncSelectedTaskNullableLWWLiveProjectionAndExactAcknowledgements(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-selected-task-subject")
 	defer db.Close()
@@ -115,6 +116,7 @@ func TestSyncSelectedTaskNullableLWWLiveProjectionAndExactAcknowledgements(t *te
 }
 
 func TestSyncSelectedTaskUsesHLCDeviceIDOrderAndRejectsImmutableCollisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-selected-task-order-subject")
 	defer db.Close()
@@ -176,6 +178,7 @@ func TestSyncSelectedTaskUsesHLCDeviceIDOrderAndRejectsImmutableCollisions(t *te
 }
 
 func TestSyncSelectedTaskConvergesAcrossEveryArrivalPermutation(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	taskID := task.ID("Permutation winner")
 	operations := []SelectedTaskOperation{
@@ -211,6 +214,7 @@ func TestSyncSelectedTaskConvergesAcrossEveryArrivalPermutation(t *testing.T) {
 }
 
 func TestBootstrapSelectedTaskPresenceMergeHashesAndReplacementRollback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-selected-task-subject")
 	defer db.Close()
@@ -300,6 +304,7 @@ func TestBootstrapSelectedTaskPresenceMergeHashesAndReplacementRollback(t *testi
 }
 
 func TestBootstrapPreviousHashReplaysWhenSelectedTaskFieldWasOmitted(t *testing.T) {
+	t.Parallel()
 	for _, autoStartPresent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("auto-start-present-%t", autoStartPresent), func(t *testing.T) {
 			ctx := context.Background()

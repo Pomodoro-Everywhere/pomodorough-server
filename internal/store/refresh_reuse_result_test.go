@@ -10,6 +10,7 @@ import (
 )
 
 func TestRefreshReuseReturnsCommittedSessionGeneration(t *testing.T) {
+	t.Parallel()
 	db, oldHash, access, refresh, now := refreshReuseResultFixture(t)
 	err := RotateRefresh(t.Context(), db, oldHash, access, refresh, now.Add(time.Minute))
 	var revoked *RefreshReuseError
@@ -38,6 +39,7 @@ func TestRefreshReuseReturnsCommittedSessionGeneration(t *testing.T) {
 }
 
 func TestRefreshReuseFailuresDoNotReturnCommittedSession(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct{ name, statement string }{
 		{"session write", `CREATE TRIGGER reject_reuse BEFORE UPDATE OF revoked_at_ms ON auth_sessions
 			BEGIN SELECT RAISE(ABORT, 'session denied'); END`},

@@ -104,6 +104,7 @@ func s68AssertSameProjection(t *testing.T, ingested, seeded SyncResult) {
 }
 
 func TestS68SeedMatchesSyncIngestionRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ingestStore, ingestDB, ingestUser, now := openTestUser(t, "s68-ingest")
 	defer ingestDB.Close()
@@ -161,6 +162,7 @@ func s68AssertRetargetApplied(t *testing.T, result SyncResult, commandID, timerI
 }
 
 func TestS68RetargetAfterPagedHistoryViaSync(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "s68-paged-retarget")
 	defer db.Close()

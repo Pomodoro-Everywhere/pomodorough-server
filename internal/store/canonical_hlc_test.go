@@ -25,6 +25,7 @@ func serverPair(result SyncResult) coreHLC {
 }
 
 func TestCanonicalHeadExcludesServerClockOnEveryResponsePath(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "canonical-head-paths-subject")
 	defer db.Close()
@@ -69,6 +70,7 @@ func TestCanonicalHeadExcludesServerClockOnEveryResponsePath(t *testing.T) {
 }
 
 func TestCanonicalHeadIsUnchangedAtUnchangedRevision(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "canonical-head-unchanged-subject")
 	defer db.Close()
@@ -98,6 +100,7 @@ func TestCanonicalHeadIsUnchangedAtUnchangedRevision(t *testing.T) {
 }
 
 func TestCanonicalHeadNeverMovesBackwardsAcrossReplaceRemote(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "canonical-head-replace-subject")
 	defer db.Close()
@@ -148,6 +151,7 @@ func TestCanonicalHeadNeverMovesBackwardsAcrossReplaceRemote(t *testing.T) {
 // The resolve path persists the head itself: a second replace_remote with no
 // sync between them must keep the head the first replacement installed.
 func TestCanonicalHeadSurvivesConsecutiveReplaceRemoteResolutions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "canonical-head-double-replace-subject")
 	defer db.Close()
@@ -177,6 +181,7 @@ func TestCanonicalHeadSurvivesConsecutiveReplaceRemoteResolutions(t *testing.T) 
 }
 
 func TestPersistCanonicalHeadRefusesToMoveBackwards(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, _, _ := openTestUser(t, "canonical-head-guard-subject")
 	defer db.Close()
@@ -226,6 +231,7 @@ func withCanonicalTestTransaction(t *testing.T, db *sql.DB, body func(*sql.Tx) e
 }
 
 func TestStoredCanonicalHeadNormalization(t *testing.T) {
+	t.Parallel()
 	stored := SyncResult{ServerHLCWallMs: 100, ServerHLCCounter: 5}
 	cases := []struct {
 		name    string
@@ -263,6 +269,7 @@ func TestStoredCanonicalHeadNormalization(t *testing.T) {
 }
 
 func TestStoredBootstrapReplayWithoutCanonicalHeadUsesServerPair(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "canonical-head-legacy-replay-subject")
 	defer db.Close()
@@ -293,6 +300,7 @@ func TestStoredBootstrapReplayWithoutCanonicalHeadUsesServerPair(t *testing.T) {
 }
 
 func TestMigrationBackfillsCanonicalHeadFromRetainedOperations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openVersionSevenDatabase(t)
 	if err := migrate(ctx, db); err != nil {

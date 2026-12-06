@@ -12,6 +12,7 @@ import (
 )
 
 func TestHLCStreamExactPageBoundariesPreserveEarlyMaximum(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		count int
 		pages []int
@@ -22,6 +23,7 @@ func TestHLCStreamExactPageBoundariesPreserveEarlyMaximum(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(fmt.Sprint(test.count), func(t *testing.T) {
+			t.Parallel()
 			var pages []int
 			call := func(ctx context.Context, name string, input, output any) error {
 				pages = append(pages, len(input.(coreHLCHeadInput).Observed))
@@ -51,8 +53,10 @@ func TestHLCStreamExactPageBoundariesPreserveEarlyMaximum(t *testing.T) {
 }
 
 func TestHLCStreamIncludesMaximumFromEveryDomainAndRequest(t *testing.T) {
+	t.Parallel()
 	for domain := 0; domain < 10; domain++ {
 		t.Run(fmt.Sprint(domain), func(t *testing.T) {
+			t.Parallel()
 			reduction, request := completeHLCInputs()
 			padding := make([]timer.Command, 10000)
 			for index := range padding {
@@ -94,6 +98,7 @@ func domainClockPointers(r *accountReduction, q *SyncRequest) [][2]*int64 {
 }
 
 func TestHLCStreamIntermediateFailureStopsConsumptionAndDiscardsPartialHead(t *testing.T) {
+	t.Parallel()
 	injected := errors.New("intermediate Core failure")
 	calls, consumed := 0, 0
 	call := func(ctx context.Context, name string, input, output any) error {

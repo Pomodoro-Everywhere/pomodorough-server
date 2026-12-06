@@ -46,6 +46,7 @@ func seedTimerCommands(t *testing.T, db *sql.DB, deviceID string, commands []tim
 }
 
 func TestImmutableRetargetRetryAndConflict(t *testing.T) {
+	t.Parallel()
 	userStore, db, userID, now := openTestUser(t, "lifetime-retarget")
 	defer db.Close()
 	ctx := context.Background()
@@ -133,6 +134,7 @@ func TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession(t 
 }
 
 func TestStreamingHLCBoundsEveryCoreCallAndValidatesEveryClock(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	call := func(ctx context.Context, operation string, input, output any) error {
 		count := len(input.(coreHLCHeadInput).Observed)

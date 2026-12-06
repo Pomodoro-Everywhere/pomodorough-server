@@ -14,6 +14,7 @@ import (
 )
 
 func TestAuthenticatedRequestsRejectRecreatedAccountGeneration(t *testing.T) {
+	t.Parallel()
 	actions := []struct {
 		name string
 		run  func(*testing.T, serverFixture, principal) *httptest.ResponseRecorder
@@ -117,6 +118,7 @@ func TestAuthenticatedRequestsRejectRecreatedAccountGeneration(t *testing.T) {
 }
 
 func TestLateOldGenerationSyncPublishCannotReachRecreatedAccountStream(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	identity := authenticateFixturePrincipal(t, fixture)
 	fresh, unsubscribeFresh := fixture.application.hub.subscribe(fixture.userID, 2)
@@ -152,6 +154,7 @@ func TestLateOldGenerationSyncPublishCannotReachRecreatedAccountStream(t *testin
 }
 
 func TestLateOldGenerationAccountDisconnectCannotCloseRecreatedAccountStream(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	identity := authenticateFixturePrincipal(t, fixture)
 	old, unsubscribeOld := fixture.application.hub.subscribe(fixture.userID, 1)

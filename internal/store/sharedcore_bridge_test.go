@@ -13,6 +13,7 @@ import (
 )
 
 func TestSharedCoreEnvelopeFailsClosed(t *testing.T) {
+	t.Parallel()
 	invalid := []string{
 		`{}`,
 		`{"ok":true}`,
@@ -39,6 +40,7 @@ func TestSharedCoreEnvelopeFailsClosed(t *testing.T) {
 }
 
 func TestSharedCoreReducersSatisfyCompatibilityFixtures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 21, 12, 30, 0, 0, time.UTC)
 	commands := []timer.Command{
@@ -109,6 +111,7 @@ func TestSharedCoreReducersSatisfyCompatibilityFixtures(t *testing.T) {
 // S62: explicit null is scoped to retarget unassign; other empty tasks
 // omit taskId so the wire matches the OpenAPI contract.
 func TestS62CoreTimerCommandsScopeExplicitNullToRetarget(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	commands := []timer.Command{
 		{ID: "s62-start", DeviceID: "device-a", DeviceSequence: 1,

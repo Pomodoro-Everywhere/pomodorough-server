@@ -12,6 +12,7 @@ import (
 )
 
 func TestProfileLookupWithoutProvisionedProfileIsUnauthorized(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, _, _ := openTestUser(t, "missing-profile")
 	defer db.Close()
@@ -24,6 +25,7 @@ func TestProfileLookupWithoutProvisionedProfileIsUnauthorized(t *testing.T) {
 }
 
 func TestProvisioningRollsBackWhenNativeSessionRevocationFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "provision-revocation-rollback")
 	defer db.Close()
@@ -48,6 +50,7 @@ func TestProvisioningRollsBackWhenNativeSessionRevocationFails(t *testing.T) {
 }
 
 func TestSessionRevocationRollsBackWhenTokenRevocationFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "session-revocation-rollback")
 	defer db.Close()
@@ -67,6 +70,7 @@ func TestSessionRevocationRollsBackWhenTokenRevocationFails(t *testing.T) {
 }
 
 func TestDeviceRevocationRollsBackAcrossSessionAndTokenFailures(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name, trigger, statement, want string
 	}{
@@ -97,6 +101,7 @@ func TestDeviceRevocationRollsBackAcrossSessionAndTokenFailures(t *testing.T) {
 }
 
 func TestRefreshReuseRevocationRollsBackWhenFamilyWriteFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "reuse-revocation-rollback")
 	defer db.Close()
@@ -126,6 +131,7 @@ func TestRefreshReuseRevocationRollsBackWhenFamilyWriteFails(t *testing.T) {
 }
 
 func TestRefreshRotationRollsBackWhenSessionExtensionFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "refresh-extension-rollback")
 	defer db.Close()
@@ -160,6 +166,7 @@ func installSQLAbortTrigger(t *testing.T, db *sql.DB, name, statement string) {
 }
 
 func TestAuthenticationTransactionFirstWritesFailClosedWithoutPartialMutation(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name, trigger, statement, want string
 		operation                      func(context.Context, *sql.DB, string, time.Time) error
@@ -211,6 +218,7 @@ func TestAuthenticationTransactionFirstWritesFailClosedWithoutPartialMutation(t 
 }
 
 func TestRefreshSecurityWritesRollBackAtConsumptionAndReuseSessionBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name, trigger, statement, want string
 		reused                         bool
@@ -245,6 +253,7 @@ func TestRefreshSecurityWritesRollBackAtConsumptionAndReuseSessionBoundaries(t *
 }
 
 func TestDeletionLedgerGenerationBoundariesPreserveTheStrongestObligation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	store, err := NewWithDeletionLedger(filepath.Join(root, "data"), filepath.Join(root, "ledger"))
@@ -274,6 +283,7 @@ func TestDeletionLedgerGenerationBoundariesPreserveTheStrongestObligation(t *tes
 }
 
 func TestDeletionObligationScanSkipsUnrelatedFilesAndRemovesOnlyDeletedGenerations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")

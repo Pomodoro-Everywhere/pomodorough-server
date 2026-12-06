@@ -13,6 +13,7 @@ import (
 // UX round 2 batch C: history rows carry the time a session really ran.
 
 func TestEarlyFinishHistoryRecordsElapsedAcrossReopen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "history-elapsed-subject")
 	deviceID := "device-0001"
@@ -66,6 +67,7 @@ func elapsedHistoryFixture(elapsed *int64) (timer.HistoryItem, map[string]coreTi
 }
 
 func TestHistoryElapsedWithinPlanMatchingSessionIsAccepted(t *testing.T) {
+	t.Parallel()
 	elapsed := int64(7 * 60_000)
 	item, sessions := elapsedHistoryFixture(&elapsed)
 	if _, err := validateCoreHistoryItem(item, sessions, nil); err != nil {
@@ -74,6 +76,7 @@ func TestHistoryElapsedWithinPlanMatchingSessionIsAccepted(t *testing.T) {
 }
 
 func TestHistoryElapsedOutsidePlanFailsClosed(t *testing.T) {
+	t.Parallel()
 	for _, elapsed := range []int64{-1, 25*60_000 + 1} {
 		item, sessions := elapsedHistoryFixture(&elapsed)
 		// The session agrees with the row, so only the range check can reject it.
@@ -87,6 +90,7 @@ func TestHistoryElapsedOutsidePlanFailsClosed(t *testing.T) {
 }
 
 func TestHistoryElapsedDifferentFromSessionFailsClosed(t *testing.T) {
+	t.Parallel()
 	elapsed := int64(8 * 60_000)
 	item, sessions := elapsedHistoryFixture(&elapsed)
 	if _, err := validateCoreHistoryItem(item, sessions, nil); err == nil {
@@ -95,6 +99,7 @@ func TestHistoryElapsedDifferentFromSessionFailsClosed(t *testing.T) {
 }
 
 func TestHistoryRowWithoutElapsedLoadsAndGetsNoDefault(t *testing.T) {
+	t.Parallel()
 	item, sessions := elapsedHistoryFixture(nil)
 	if _, err := validateCoreHistoryItem(item, sessions, nil); err != nil {
 		t.Fatalf("row without elapsedMs: %v, want accepted", err)

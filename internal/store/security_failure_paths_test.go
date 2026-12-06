@@ -9,6 +9,7 @@ import (
 )
 
 func TestAuthenticationMutationsFailClosedWhenDatabaseIsUnavailable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "closed-auth-database")
 	tokenHash := testTokenHash(t, userID)
@@ -56,6 +57,7 @@ func TestAuthenticationMutationsFailClosedWhenDatabaseIsUnavailable(t *testing.T
 }
 
 func TestCreateSessionRollsBackDeviceAndSessionWhenTokenInsertFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "session-token-rollback")
 	defer db.Close()
@@ -93,6 +95,7 @@ func TestCreateSessionRollsBackDeviceAndSessionWhenTokenInsertFails(t *testing.T
 }
 
 func TestRefreshRotationInsertionFailureLeavesOldRefreshUsable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "refresh-write-rollback")
 	defer db.Close()

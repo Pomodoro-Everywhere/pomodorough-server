@@ -24,6 +24,7 @@ type storeReadinessPathState struct {
 }
 
 func TestStoreReadinessValidatesHealthyDatabaseAndLifecycle(t *testing.T) {
+	t.Parallel()
 	userStore, databasePath := newReadinessStore(t)
 	before := storeReadinessSnapshot(t, userStore.usersDir, userStore.deletionLedgerDir)
 	if err := userStore.Ready(context.Background()); err != nil {
@@ -42,6 +43,7 @@ func TestStoreReadinessValidatesHealthyDatabaseAndLifecycle(t *testing.T) {
 }
 
 func TestStoreReadinessReadsDatabaseWithLiveWAL(t *testing.T) {
+	t.Parallel()
 	userStore, databasePath := newReadinessStore(t)
 	db, err := userStore.OpenExistingUser(context.Background(), readinessTestUserID)
 	if err != nil {
@@ -64,6 +66,7 @@ func TestStoreReadinessReadsDatabaseWithLiveWAL(t *testing.T) {
 }
 
 func TestS6StoreReadinessScansEveryAccountDatabase(t *testing.T) {
+	t.Parallel()
 	userStore, _ := newReadinessStore(t)
 	secondUserID := "abcdef0123456789abcdef0123456789"
 	database, err := userStore.OpenUser(context.Background(), secondUserID)
@@ -81,6 +84,7 @@ func TestS6StoreReadinessScansEveryAccountDatabase(t *testing.T) {
 }
 
 func TestS6StoreReadinessRejectsStorageDatabaseAndLedgerFailures(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		code   string
 		mutate func(*testing.T, *Store, string)
@@ -123,6 +127,7 @@ func TestS6StoreReadinessRejectsStorageDatabaseAndLedgerFailures(t *testing.T) {
 }
 
 func TestS6StoreReadinessRejectsSchemaWithoutMigrating(t *testing.T) {
+	t.Parallel()
 	userStore, databasePath := newReadinessStore(t)
 	database, err := userStore.OpenExistingUser(context.Background(), readinessTestUserID)
 	if err != nil {
@@ -146,6 +151,7 @@ func TestS6StoreReadinessRejectsSchemaWithoutMigrating(t *testing.T) {
 }
 
 func TestS6StoreReadinessSupportsConcurrentChecksOnOpenDatabase(t *testing.T) {
+	t.Parallel()
 	userStore, _ := newReadinessStore(t)
 	database, err := userStore.OpenExistingUser(context.Background(), readinessTestUserID)
 	if err != nil {
@@ -177,6 +183,7 @@ func TestS6StoreReadinessSupportsConcurrentChecksOnOpenDatabase(t *testing.T) {
 }
 
 func TestReadinessDatabaseRejectsClosedHandle(t *testing.T) {
+	t.Parallel()
 	_, databasePath := newReadinessStore(t)
 	db, err := openReadinessDatabase(databasePath)
 	if err != nil {
@@ -191,6 +198,7 @@ func TestReadinessDatabaseRejectsClosedHandle(t *testing.T) {
 }
 
 func TestReadinessInventoryIsBounded(t *testing.T) {
+	t.Parallel()
 	directory := t.TempDir()
 	for index := 0; index <= readinessInventoryLimit; index++ {
 		path := filepath.Join(directory, fmt.Sprintf("entry-%04d", index))
@@ -204,6 +212,7 @@ func TestReadinessInventoryIsBounded(t *testing.T) {
 }
 
 func TestStoreReadinessHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	userStore, _ := newReadinessStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

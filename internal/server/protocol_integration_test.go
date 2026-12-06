@@ -567,6 +567,7 @@ func selectedTaskAcknowledgementIDs(values []store.SelectedTaskAcknowledgement) 
 }
 
 func TestLogicalProtocolClientsConvergeSelectedTaskPreference(t *testing.T) {
+	t.Parallel()
 	fixture := newProtocolFixture(t)
 	initiator := fixture.clients[0]
 	taskTitle := "Protocol selected task"
@@ -631,6 +632,7 @@ type protocolTransition struct {
 }
 
 func TestLogicalProtocolClientsConvergeAcrossTimerTransitionTable(t *testing.T) {
+	t.Parallel()
 	clientNames := []string{"pwa", "ios", "linux", "android"}
 	transitions := []protocolTransition{
 		{name: "none-to-running", from: "none", action: "start", wantStatus: "running"},
@@ -744,6 +746,7 @@ func (f *protocolFixture) clearCanonicalTimer(t *testing.T, client *protocolClie
 }
 
 func TestLogicalProtocolClientsConvergeTasksDurationsAndAutoStart(t *testing.T) {
+	t.Parallel()
 	fixture := newProtocolFixture(t)
 	clients := fixture.clients
 	title := "Protocol integration task"
@@ -844,6 +847,7 @@ func TestLogicalProtocolClientsConvergeTasksDurationsAndAutoStart(t *testing.T) 
 }
 
 func TestIndependentNativeStoresConvergeAcrossBothDeliveryOrders(t *testing.T) {
+	t.Parallel()
 	at := time.Now().UTC().Truncate(time.Millisecond)
 	taskID := task.ID("Shared conflict")
 	var snapshots [2]string
@@ -925,6 +929,7 @@ func TestIndependentNativeStoresConvergeAcrossBothDeliveryOrders(t *testing.T) {
 }
 
 func TestLogicalProtocolClientsDeduplicateCompletedHistoryAfterLostResponseRetry(t *testing.T) {
+	t.Parallel()
 	fixture := newProtocolFixture(t)
 	client := fixture.clients[0]
 	timerID := fixture.nextID("timer")
@@ -953,6 +958,7 @@ func TestLogicalProtocolClientsDeduplicateCompletedHistoryAfterLostResponseRetry
 }
 
 func TestLogicalProtocolClientsCompleteFocusBreakCycle(t *testing.T) {
+	t.Parallel()
 	fixture := newProtocolFixture(t)
 	clients := fixture.clients
 	title := "Cycle task"
@@ -1066,6 +1072,7 @@ func logicalAutoStartedBreak(state store.SyncResult) (string, int64, int, bool) 
 }
 
 func TestLogicalProtocolConcurrentStartsAndFinishCancelConvergeDeterministically(t *testing.T) {
+	t.Parallel()
 	fixture := newProtocolFixture(t)
 	ios, linux := fixture.clients[1], fixture.clients[2]
 	at := fixture.nextTime()
@@ -1133,6 +1140,7 @@ func TestLogicalProtocolConcurrentStartsAndFinishCancelConvergeDeterministically
 }
 
 func TestLogicalProtocolSSECoalescingOfflineReconnectAndDuplicateHints(t *testing.T) {
+	t.Parallel()
 	fixture := newStreamingProtocolFixture(t)
 	mutator, offline := fixture.clients[0], fixture.clients[3]
 	offline.stream.close(t)
@@ -1176,6 +1184,7 @@ func TestLogicalProtocolSSECoalescingOfflineReconnectAndDuplicateHints(t *testin
 }
 
 func TestLogicalProtocolRejectsMalformedBatchDeviceMismatchAndRevokedToken(t *testing.T) {
+	t.Parallel()
 	fixture := newProtocolFixture(t)
 	pwa, android := fixture.clients[0], fixture.clients[3]
 	timerID := fixture.nextID("timer")

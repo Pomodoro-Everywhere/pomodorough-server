@@ -13,6 +13,7 @@ import (
 )
 
 func TestDeletionReceiptIsPrivateAndPreservesVersionOneTombstone(t *testing.T) {
+	t.Parallel()
 	userStore, credential := deletionReceiptFixture(t)
 	if err := userStore.DeleteUserWithReceipt(context.Background(), deletionLedgerTestUserID, 1, credential, nil); err != nil {
 		t.Fatal(err)
@@ -47,6 +48,7 @@ func TestDeletionReceiptIsPrivateAndPreservesVersionOneTombstone(t *testing.T) {
 }
 
 func TestPreparedDeletionReceiptDoesNotConfirmFailedTombstonePersistence(t *testing.T) {
+	t.Parallel()
 	userStore, credential := deletionReceiptFixture(t)
 	prepared := DeletionReceipt{Version: 1, Generation: 1}
 	if err := userStore.writeDeletionReceipt(deletionLedgerTestUserID, credential, prepared); err != nil {
@@ -78,6 +80,7 @@ func TestPreparedDeletionReceiptDoesNotConfirmFailedTombstonePersistence(t *test
 }
 
 func TestDeletionReceiptRejectsMalformedRecordsAndUnsafeMetadata(t *testing.T) {
+	t.Parallel()
 	for _, contents := range []string{
 		`{}`, `{"version":2,"generation":1}`, `{"version":1,"generation":0}`,
 		`{"version":1,"generation":9007199254740992}`, `{"version":1,"generation":1} {}`,
@@ -124,6 +127,7 @@ func TestDeletionReceiptRejectsMalformedRecordsAndUnsafeMetadata(t *testing.T) {
 }
 
 func TestDeletionReceiptPurgeChecksGenerationAndDurableObligation(t *testing.T) {
+	t.Parallel()
 	userStore, credential := deletionReceiptFixture(t)
 	ctx := context.Background()
 	path, _ := userStore.userPath(deletionLedgerTestUserID)
@@ -162,6 +166,7 @@ func TestDeletionReceiptPurgeChecksGenerationAndDurableObligation(t *testing.T) 
 }
 
 func TestDeletionReceiptIsNotCreatedForStaleGeneration(t *testing.T) {
+	t.Parallel()
 	userStore, credential := deletionReceiptFixture(t)
 	if err := userStore.DeleteUserWithReceipt(context.Background(), deletionLedgerTestUserID, 2, credential, nil); !errors.Is(err, ErrAccountGenerationChanged) {
 		t.Fatalf("stale generation error: %v", err)
@@ -173,6 +178,7 @@ func TestDeletionReceiptIsNotCreatedForStaleGeneration(t *testing.T) {
 }
 
 func TestOldDeletionReceiptSurvivesLaterGenerationDeletion(t *testing.T) {
+	t.Parallel()
 	userStore, first := deletionReceiptFixture(t)
 	ctx := context.Background()
 	second := DeletionCredential{TokenHash: sha256.Sum256([]byte("second-credential")), Method: "bearer"}

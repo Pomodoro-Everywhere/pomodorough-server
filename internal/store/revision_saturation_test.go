@@ -14,6 +14,7 @@ import (
 )
 
 func TestSafeRevisionIncrementBoundaries(t *testing.T) {
+	t.Parallel()
 	if revision, err := safeRevisionIncrement(MaxSafeRevision - 1); err != nil || revision != MaxSafeRevision {
 		t.Fatalf("last safe increment = %d, %v", revision, err)
 	}
@@ -25,6 +26,7 @@ func TestSafeRevisionIncrementBoundaries(t *testing.T) {
 }
 
 func TestSyncRevisionSaturationRollsBackEntireOperation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "sync-revision-saturation")
 	defer db.Close()
@@ -42,6 +44,7 @@ func TestSyncRevisionSaturationRollsBackEntireOperation(t *testing.T) {
 }
 
 func TestCanonicalRevisionAboveMaximumIsNeverReturned(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "invalid-canonical-revision")
 	defer db.Close()
@@ -55,6 +58,7 @@ func TestCanonicalRevisionAboveMaximumIsNeverReturned(t *testing.T) {
 }
 
 func TestProjectionMaterializationRevisionSaturationLeavesProjectionUsable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "projection-revision-saturation")
 	defer db.Close()
@@ -85,6 +89,7 @@ func TestProjectionMaterializationRevisionSaturationLeavesProjectionUsable(t *te
 }
 
 func TestBootstrapResolutionRevisionSaturationRollsBackEntireResolution(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-revision-saturation")
 	defer db.Close()
@@ -117,6 +122,7 @@ func TestBootstrapResolutionRevisionSaturationRollsBackEntireResolution(t *testi
 }
 
 func TestBootstrapReplacementRevisionSaturationPreservesRemoteState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-replace-revision-saturation")
 	defer db.Close()
@@ -140,6 +146,7 @@ func TestBootstrapReplacementRevisionSaturationPreservesRemoteState(t *testing.T
 }
 
 func TestCachedBootstrapReplayRejectsUnsafeRevision(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "bootstrap-cached-unsafe-revision")
 	defer db.Close()

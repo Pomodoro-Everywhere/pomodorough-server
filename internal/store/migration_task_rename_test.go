@@ -139,6 +139,7 @@ func freshDatabaseSchema(t *testing.T) map[string]string {
 }
 
 func TestMigrateVersionSevenWidensTaskOperationTypes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openVersionSevenDatabase(t)
 	before := readTaskOperationRows(t, db)
@@ -196,6 +197,7 @@ func assertTaskOperationsImmutable(t *testing.T, db *sql.DB) {
 }
 
 func TestFreshAndUpgradedTaskOperationsSchemaMatch(t *testing.T) {
+	t.Parallel()
 	db := openVersionSevenDatabase(t)
 	if err := migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
@@ -216,6 +218,7 @@ func TestFreshAndUpgradedTaskOperationsSchemaMatch(t *testing.T) {
 }
 
 func TestMigrateVersionSevenRollsBackOnRebuildConflict(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openVersionSevenDatabase(t)
 	if _, err := db.ExecContext(ctx, `CREATE TABLE task_operations_v8 (id TEXT PRIMARY KEY) STRICT`); err != nil {

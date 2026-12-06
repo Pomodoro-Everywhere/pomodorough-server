@@ -96,6 +96,7 @@ func assertForgedRequestsLeftAccountUnchargedR55S04(t *testing.T, fixture server
 // own address so that the IP limiter does not stop them first, must neither
 // change their answer nor lock the named account out of its own routes.
 func TestR55S04ForgedDeletionReceiptTokensDoNotChargeTheNamedAccount(t *testing.T) {
+	t.Parallel()
 	for _, method := range credentialMethodsR55S04 {
 		t.Run(method, func(t *testing.T) {
 			fixture := newServerFixture(t)
@@ -117,6 +118,7 @@ func TestR55S04ForgedDeletionReceiptTokensDoNotChargeTheNamedAccount(t *testing.
 // to live deletion, fails authentication there, and leaves the account's
 // allowance untouched.
 func TestR55S04ForgedAccountDeletionTokensDoNotChargeTheNamedAccount(t *testing.T) {
+	t.Parallel()
 	for _, method := range credentialMethodsR55S04 {
 		t.Run(method, func(t *testing.T) {
 			fixture := newServerFixture(t)
@@ -136,6 +138,7 @@ func TestR55S04ForgedAccountDeletionTokensDoNotChargeTheNamedAccount(t *testing.
 // charges the account bucket of the user ID it names: the same bucket that the
 // receipt replay of DELETE /api/v1/account charges.
 func TestR55S04VerifiedDeletionReceiptLookupChargesTheAccount(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request, response := webDeletionRequest(t, fixture)
 	fixture.handler.ServeHTTP(response, request)
@@ -156,6 +159,7 @@ func TestR55S04VerifiedDeletionReceiptLookupChargesTheAccount(t *testing.T) {
 // request from a /64 passes and every later request to any of these routes
 // from the same /64 is refused.
 func TestR55S04SignInAndDeletionReceiptRoutesShareOneIPBucket(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.authIPLimiter = newWindowRateLimiter(1, r55S01TestWindow)
 	routes := []struct{ method, path string }{
@@ -185,6 +189,7 @@ func TestR55S04SignInAndDeletionReceiptRoutesShareOneIPBucket(t *testing.T) {
 // token as well, so it charges the account bucket that the bearer receipt
 // replay of DELETE /api/v1/account also charges.
 func TestR55S04VerifiedBearerDeletionReceiptLookupChargesTheAccount(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	deleteWithBearer(t, fixture, fixture.accessToken, http.StatusNoContent)
 	fixture.application.accountLimiter = newWindowRateLimiter(1, r55S01TestWindow)
@@ -201,6 +206,7 @@ func TestR55S04VerifiedBearerDeletionReceiptLookupChargesTheAccount(t *testing.T
 // spends the allowance, and the next one gets 429 instead of that check's own
 // answer. A failed CSRF proof is refused before the charge (R55-S08).
 func TestR55S04DeletionReceiptLookupChargesBeforeLaterChecks(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	request, response := webDeletionRequest(t, fixture)

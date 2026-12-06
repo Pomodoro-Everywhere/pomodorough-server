@@ -10,6 +10,7 @@ import (
 )
 
 func TestTimerSharedCorePolicyDriftIsAccepted(t *testing.T) {
+	t.Parallel()
 	command := authorityTimerCommand()
 	output := coreTimerResult{
 		Canonical: coreNullable[timer.CanonicalTimer]{present: true},
@@ -30,6 +31,7 @@ func TestTimerSharedCorePolicyDriftIsAccepted(t *testing.T) {
 }
 
 func TestTimerEquivalentTimestampRepresentationsAreAccepted(t *testing.T) {
+	t.Parallel()
 	command := authorityTimerCommand()
 	output := validAuthorityTimerOutput(command)
 	alternateAnchor := command.OccurredAt.Format("2006-01-02T15:04:05") + "+00:00"
@@ -44,6 +46,7 @@ func TestTimerEquivalentTimestampRepresentationsAreAccepted(t *testing.T) {
 }
 
 func TestTaskSharedCorePolicyDriftIsAccepted(t *testing.T) {
+	t.Parallel()
 	operations := []task.Operation{{ID: "task-op", TaskID: "task-a", Type: "upsert", Title: "A"}}
 	legacyTasks, _ := reduceTasks(operations)
 	output := coreTaskResult{
@@ -60,6 +63,7 @@ func TestTaskSharedCorePolicyDriftIsAccepted(t *testing.T) {
 }
 
 func TestDurationSharedCorePolicyDriftIsAccepted(t *testing.T) {
+	t.Parallel()
 	operations := []DurationOperation{{ID: "duration-op", Phase: "focus", DurationMs: 1_800_000}}
 	legacy, _ := reduceDurations(operations)
 	output := coreDurationResult{
@@ -78,6 +82,7 @@ func TestDurationSharedCorePolicyDriftIsAccepted(t *testing.T) {
 }
 
 func TestAutoStartSharedCorePolicyDriftIsAccepted(t *testing.T) {
+	t.Parallel()
 	operations := []AutoStartOperation{{ID: "auto-op", Enabled: true}}
 	legacy, _ := reduceAutoStart(operations)
 	value, winner := false, "auto-op"
@@ -95,6 +100,7 @@ func TestAutoStartSharedCorePolicyDriftIsAccepted(t *testing.T) {
 }
 
 func TestSelectedTaskSharedCorePolicyDriftIsAccepted(t *testing.T) {
+	t.Parallel()
 	selected, winner := "task-a", "selected-op"
 	tasks := []task.Task{{ID: selected, Title: "A"}}
 	operations := []SelectedTaskOperation{{ID: winner, TaskID: &selected}}
@@ -113,6 +119,7 @@ func TestSelectedTaskSharedCorePolicyDriftIsAccepted(t *testing.T) {
 }
 
 func TestMalformedSharedCoreOutputsFailClosed(t *testing.T) {
+	t.Parallel()
 	command := authorityTimerCommand()
 	invalidTimer := validAuthorityTimerOutput(command)
 	invalidTimer.Canonical.value.Status = "paused"
@@ -136,6 +143,7 @@ func TestMalformedSharedCoreOutputsFailClosed(t *testing.T) {
 }
 
 func TestInconsistentSharedCoreReferencesFailClosed(t *testing.T) {
+	t.Parallel()
 	value, unknown := true, "unknown-op"
 	autoOutput := coreAutoStartResult{
 		AutoStartBreaks:    &value,
@@ -154,6 +162,7 @@ func TestInconsistentSharedCoreReferencesFailClosed(t *testing.T) {
 }
 
 func TestSharedCoreOutputSchemaFailsClosed(t *testing.T) {
+	t.Parallel()
 	var output coreTaskResult
 	encoded := []byte(`{"ok":true,"value":{"tasks":[],"winningOperationIds":{},"extra":1}}`)
 	if err := decodeCoreEnvelope("task.reduce.v1", encoded, &output); err == nil {

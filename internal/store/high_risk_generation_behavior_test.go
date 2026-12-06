@@ -11,6 +11,7 @@ import (
 )
 
 func TestSchemaVerificationRejectsNonRegularAccountDatabase(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	usersDir := filepath.Join(dataDir, "users")
 	if err := os.MkdirAll(usersDir, 0o700); err != nil {
@@ -29,6 +30,7 @@ func TestSchemaVerificationRejectsNonRegularAccountDatabase(t *testing.T) {
 }
 
 func TestAccountCreationRejectsExhaustedGeneration(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "account.sqlite")
 	db, err := createAccountDatabase(context.Background(), path, MaxSafeRevision)
 	if db != nil {
@@ -40,6 +42,7 @@ func TestAccountCreationRejectsExhaustedGeneration(t *testing.T) {
 }
 
 func TestGenerationScopedBootstrapResolutionSucceedsForCurrentAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, db, userID, now := openTestUser(t, "generation-bootstrap-positive")
 	if err := db.Close(); err != nil {

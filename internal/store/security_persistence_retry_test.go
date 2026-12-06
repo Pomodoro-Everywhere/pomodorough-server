@@ -10,6 +10,7 @@ import (
 )
 
 func TestOpenUserReusesLiveAccountAndReplacesRestoredDeletedGeneration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -76,6 +77,7 @@ func TestOpenUserReusesLiveAccountAndReplacesRestoredDeletedGeneration(t *testin
 }
 
 func TestRefreshRotationRejectsMissingWrongKindAndExpiredTokensWithoutMutation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "refresh-rejection-boundaries")
 	defer db.Close()
@@ -111,6 +113,7 @@ func TestRefreshRotationRejectsMissingWrongKindAndExpiredTokensWithoutMutation(t
 }
 
 func TestProvisioningFailureRollsBackProfileAndNativeFamilyReplacement(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, db, userID, now := openTestUser(t, "provision-rollback-boundary")
 	defer db.Close()

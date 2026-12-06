@@ -97,6 +97,7 @@ func currentTimerID(t *testing.T, db *sql.DB) string {
 }
 
 func TestRenameCarriesReturnedHistoryAndTerminalTimer(t *testing.T) {
+	t.Parallel()
 	userStore, db, userID, now := openTestUser(t, "carry-rename-subject")
 	defer db.Close()
 	alpha, beta := canonicalTaskID(t, "Alpha"), canonicalTaskID(t, "Beta")
@@ -141,6 +142,7 @@ func TestRenameCarriesReturnedHistoryAndTerminalTimer(t *testing.T) {
 // A chain A -> B -> C moves A's row once, to C, and every read recomputes the
 // carry from the raw sessions instead of carrying a carried row again.
 func TestRenameChainCarriesOnceAcrossReads(t *testing.T) {
+	t.Parallel()
 	userStore, db, userID, now := openTestUser(t, "carry-chain-subject")
 	defer db.Close()
 	alpha, beta, gamma := canonicalTaskID(t, "Alpha"), canonicalTaskID(t, "Beta"), canonicalTaskID(t, "Gamma")
@@ -180,6 +182,7 @@ func TestRenameChainCarriesOnceAcrossReads(t *testing.T) {
 // A run that starts after the rename keeps its task: the rename moves only
 // history that started at or before it.
 func TestRenameLeavesLaterRunsOnTheirTask(t *testing.T) {
+	t.Parallel()
 	userStore, db, userID, now := openTestUser(t, "carry-bound-subject")
 	defer db.Close()
 	alpha, beta := canonicalTaskID(t, "Alpha"), canonicalTaskID(t, "Beta")
@@ -203,6 +206,7 @@ func TestRenameLeavesLaterRunsOnTheirTask(t *testing.T) {
 // Above 256 commands the timer reduction runs through timer.replay.page.v1;
 // its history is carried the same way.
 func TestRenameCarriesReplayPagedHistory(t *testing.T) {
+	t.Parallel()
 	userStore, db, userID, now := openTestUser(t, "carry-paged-subject")
 	defer db.Close()
 	alpha, beta := canonicalTaskID(t, "Alpha"), canonicalTaskID(t, "Beta")
@@ -272,6 +276,7 @@ func (fake *carryCall) call(ctx context.Context, operation string, input, output
 }
 
 func TestCarryRunsWithoutRenameAndKeepsHistory(t *testing.T) {
+	t.Parallel()
 	reduction := carryFixture(t)
 	withoutRename := reduction.taskOperations[:0:0]
 	for _, operation := range reduction.taskOperations {
@@ -294,6 +299,7 @@ func TestCarryRunsWithoutRenameAndKeepsHistory(t *testing.T) {
 }
 
 func TestCarryMovesOnlyTaskRowsOfTheRenamedTask(t *testing.T) {
+	t.Parallel()
 	reduction := carryFixture(t)
 	alpha, beta := canonicalTaskID(t, "Alpha"), canonicalTaskID(t, "Beta")
 	if err := carryReturnedHistory(context.Background(), callAccountSharedCore, &reduction); err != nil {
@@ -319,6 +325,7 @@ func TestCarryMovesOnlyTaskRowsOfTheRenamedTask(t *testing.T) {
 }
 
 func TestCarryFailsClosedOnChangedOutput(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*coreCarryHistoryOutput){
 		"row id changed": func(output *coreCarryHistoryOutput) { output.History[0].ID = "timer-999999" },
 		"row dropped":    func(output *coreCarryHistoryOutput) { output.History = output.History[1:] },
@@ -335,6 +342,7 @@ func TestCarryFailsClosedOnChangedOutput(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			reduction := carryFixture(t)
 			fake := &carryCall{mutate: mutate}
 			err := carryReturnedHistory(context.Background(), fake.call, &reduction)

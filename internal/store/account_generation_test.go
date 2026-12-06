@@ -13,6 +13,7 @@ import (
 const accountGenerationTestUserID = "abcdef0123456789abcdef0123456789"
 
 func TestWithAccountGenerationHoldsUserLockThroughOperation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {
@@ -85,6 +86,7 @@ func TestWithAccountGenerationHoldsUserLockThroughOperation(t *testing.T) {
 }
 
 func TestValidateAccountGenerationAcceptsOnlyTheCurrentLiveAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {
@@ -113,6 +115,7 @@ func TestValidateAccountGenerationAcceptsOnlyTheCurrentLiveAccount(t *testing.T)
 }
 
 func TestWithAccountGenerationReturnsTypedResultAndPreservesOperationError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {
@@ -143,6 +146,7 @@ func TestWithAccountGenerationReturnsTypedResultAndPreservesOperationError(t *te
 }
 
 func TestGenerationScopedDataOperationsRejectAStaleAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	userStore, err := New(t.TempDir())
 	if err != nil {

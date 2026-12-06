@@ -12,6 +12,7 @@ import (
 const deletionLedgerTestUserID = "0123456789abcdef0123456789abcdef"
 
 func TestDeletionLedgerRejectsRestoredGenerationsAndAllowsFreshRecreation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -109,6 +110,7 @@ func TestDeletionLedgerRejectsRestoredGenerationsAndAllowsFreshRecreation(t *tes
 }
 
 func TestDeletionLedgerFailurePreservesLiveAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -140,6 +142,7 @@ func TestDeletionLedgerFailurePreservesLiveAccount(t *testing.T) {
 }
 
 func TestDeletionLedgerFailsClosedOnCorruptOrUnsafeRecord(t *testing.T) {
+	t.Parallel()
 	for name, record := range map[string]struct {
 		contents string
 		mode     os.FileMode
@@ -196,6 +199,7 @@ func TestDeletionLedgerFailsClosedOnCorruptOrUnsafeRecord(t *testing.T) {
 }
 
 func TestDeletionLedgerRejectsSymbolicLinks(t *testing.T) {
+	t.Parallel()
 	t.Run("ledger directory", func(t *testing.T) {
 		root := t.TempDir()
 		actualLedger := filepath.Join(root, "actual-ledger")
@@ -245,6 +249,7 @@ func TestDeletionLedgerRejectsSymbolicLinks(t *testing.T) {
 }
 
 func TestDeletionLedgerMustBeOutsideAccountBackupDirectory(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	for _, ledgerDir := range []string{dataDir, filepath.Join(dataDir, "deletions")} {
 		if _, err := NewWithDeletionLedger(dataDir, ledgerDir); err == nil {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestDeletionSessionValidationWaitsForAccountLock(t *testing.T) {
+	t.Parallel()
 	for _, mutation := range []string{"token", "session", "ownership"} {
 		t.Run(mutation, func(t *testing.T) {
 			userStore, userID, credential := deletionSessionFixture(t, "bearer", "access")
@@ -35,6 +36,7 @@ func TestDeletionSessionValidationWaitsForAccountLock(t *testing.T) {
 }
 
 func TestDeletionSessionRejectsInvalidCredentialOwnership(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, method, tokenKind, session, mutation string
 	}{
@@ -76,6 +78,7 @@ func TestDeletionSessionRejectsInvalidCredentialOwnership(t *testing.T) {
 }
 
 func TestDeletionSessionAcceptsMatchingLiveCredential(t *testing.T) {
+	t.Parallel()
 	for method, kind := range map[string]string{"cookie": "web", "bearer": "access"} {
 		t.Run(method, func(t *testing.T) {
 			userStore, userID, credential := deletionSessionFixture(t, method, kind)

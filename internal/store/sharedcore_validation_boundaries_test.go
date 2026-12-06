@@ -11,6 +11,7 @@ import (
 )
 
 func TestSharedCoreTimerOutputRejectsMalformedSecurityBoundaries(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		edit func(*coreTimerResult, *[]timer.Command)
@@ -61,6 +62,7 @@ func TestSharedCoreTimerOutputRejectsMalformedSecurityBoundaries(t *testing.T) {
 }
 
 func TestSharedCoreSessionRelationshipsRejectMalformedGraphs(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		edit func(*coreTimerResult, timer.Command)
@@ -94,6 +96,7 @@ func TestSharedCoreSessionRelationshipsRejectMalformedGraphs(t *testing.T) {
 }
 
 func TestSharedCoreTerminalSessionFieldsFailClosed(t *testing.T) {
+	t.Parallel()
 	at := time.Now().UTC().Format(time.RFC3339Nano)
 	cases := []struct {
 		name, status, ended, supersededBy, terminalID, want string
@@ -117,6 +120,7 @@ func TestSharedCoreTerminalSessionFieldsFailClosed(t *testing.T) {
 }
 
 func TestSharedCoreCanonicalTimerRejectsMalformedProjection(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		edit func(*timer.CanonicalTimer)
@@ -142,6 +146,7 @@ func TestSharedCoreCanonicalTimerRejectsMalformedProjection(t *testing.T) {
 }
 
 func TestSharedCoreTaskAndDurationOutputsRejectInvalidAuthorityData(t *testing.T) {
+	t.Parallel()
 	taskOperations := []task.Operation{{ID: "op-a", TaskID: "task-a", Title: "Alpha"}, {ID: "op-b", TaskID: "task-b", Title: "Beta"}}
 	taskCases := []struct {
 		name   string
@@ -183,6 +188,7 @@ func TestSharedCoreTaskAndDurationOutputsRejectInvalidAuthorityData(t *testing.T
 // The task list order is SharedCore's decision. The server must accept the order
 // SharedCore returns and pass it on unchanged, whatever rule produced it.
 func TestSharedCoreTaskOutputKeepsCoreTaskListOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		titles []string
@@ -226,6 +232,7 @@ func taskTitles(tasks []task.Task) []string {
 }
 
 func TestStoredSyncNormalizationRejectsUntrustedLegacyClock(t *testing.T) {
+	t.Parallel()
 	result := normalizeSyncResult(SyncResult{})
 	if result.Acknowledgements == nil || result.TaskAcknowledgements == nil || result.DurationAcknowledgements == nil ||
 		result.AutoStartAcknowledgements == nil || result.SelectedTaskAcknowledgements == nil || result.History == nil || result.Tasks == nil {

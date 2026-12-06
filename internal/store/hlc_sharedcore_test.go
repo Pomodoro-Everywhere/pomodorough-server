@@ -12,6 +12,7 @@ import (
 )
 
 func TestServerHLCDelegatesAllObservationsToSharedCore(t *testing.T) {
+	t.Parallel()
 	now := time.UnixMilli(100).UTC()
 	reduction, request := completeHLCInputs()
 	reduction.canonicalFloor = coreHLC{WallMs: 90, Counter: 4}
@@ -45,6 +46,7 @@ func TestServerHLCDelegatesAllObservationsToSharedCore(t *testing.T) {
 }
 
 func TestServerHLCAcceptsReferentialSharedCorePolicyDrift(t *testing.T) {
+	t.Parallel()
 	now := time.UnixMilli(50).UTC()
 	reduction := accountReduction{commands: []timer.Command{
 		{HLCWallMs: 200, HLCCounter: 1},
@@ -62,6 +64,7 @@ func TestServerHLCAcceptsReferentialSharedCorePolicyDrift(t *testing.T) {
 }
 
 func TestMalformedSharedCoreHLCFailsBeforeResultConstruction(t *testing.T) {
+	t.Parallel()
 	now := time.UnixMilli(100).UTC()
 	reduction := accountReduction{commands: []timer.Command{{HLCWallMs: 101, HLCCounter: 2}}}
 	cases := []string{
@@ -116,6 +119,7 @@ func expectedHLCObservations() []coreHLC {
 }
 
 func TestHLCHeadWireInputJSON(t *testing.T) {
+	t.Parallel()
 	encoded, err := json.Marshal(coreHLCHeadInput{PhysicalNowMs: 1, Observed: []coreHLC{}})
 	if err != nil || string(encoded) != `{"physicalNowMs":1,"observed":[]}` {
 		t.Fatalf("wire input = %s, %v", encoded, err)

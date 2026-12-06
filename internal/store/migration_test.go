@@ -24,6 +24,7 @@ const (
 )
 
 func TestMigrateVersionOneAddsTaskSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -80,6 +81,7 @@ const legacyTaskOperationsTable = `CREATE TABLE task_operations (
 ) STRICT`
 
 func TestMigrateVersionTwoAddsDurationSchemaWithoutRecreatingTasks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -133,6 +135,7 @@ func TestMigrateVersionTwoAddsDurationSchemaWithoutRecreatingTasks(t *testing.T)
 }
 
 func TestMigrateVersionThreeAddsBootstrapSchemaAndScopedDeleteBypass(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -206,6 +209,7 @@ func TestMigrateVersionThreeAddsBootstrapSchemaAndScopedDeleteBypass(t *testing.
 }
 
 func TestMigrateVersionFourAddsImmutableAutoStartSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -273,6 +277,7 @@ func TestMigrateVersionFourAddsImmutableAutoStartSchema(t *testing.T) {
 }
 
 func TestMigrateVersionFourRollsBackPartialAutoStartSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -305,6 +310,7 @@ func TestMigrateVersionFourRollsBackPartialAutoStartSchema(t *testing.T) {
 }
 
 func TestMigrateVersionFiveAddsImmutableNullableSelectedTaskSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -373,6 +379,7 @@ func TestMigrateVersionFiveAddsImmutableNullableSelectedTaskSchema(t *testing.T)
 }
 
 func TestMigrateVersionFiveRollsBackPartialSelectedTaskSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/legacy.sqlite")
 	if err != nil {
@@ -405,6 +412,7 @@ func TestMigrateVersionFiveRollsBackPartialSelectedTaskSchema(t *testing.T) {
 }
 
 func TestConcurrentMigrationsSerializeSchemaOwnership(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := t.TempDir() + "/legacy.sqlite"
 	setup, err := sql.Open("sqlite", "file:"+path)
