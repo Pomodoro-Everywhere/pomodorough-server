@@ -1487,8 +1487,10 @@ main {
   display: none;
 }
 
-/* Leave space above the phase name when labels wrap at larger text sizes. */
-@container (max-width: 18rem) {
+/* R56-S06: hide the sky illustration below the 16rem mobile dial floor so
+   default 100% phone layouts keep it visible while enlarged text or cramped
+   containers leave room above the phase label. */
+@container (max-width: 15.5rem) {
   .phase-sky {
     display: none;
   }
