@@ -40,7 +40,25 @@ func (s *Store) CommittedDeletionReceipt(userID string, credential DeletionCrede
 	if err != nil {
 		return DeletionReceipt{}, err
 	}
-	receipt, err := readDeletionReceipt(path, credential.Method)
+	if receipt, ok, err := s.committedDeletionReceiptReadOnly(userID, path, credential.Method); ok || err != nil {
+		return receipt, err
+	}
+	unlock := s.LockUser(userID)
+	defer unlock()
+	return s.committedDeletionReceiptAtPathLocked(userID, path, credential.Method)
+}
+
+// committedDeletionReceiptLocked requires the caller to hold LockUser(userID).
+func (s *Store) committedDeletionReceiptLocked(userID string, credential DeletionCredential) (DeletionReceipt, error) {
+	path, err := s.deletionReceiptPath(userID, credential)
+	if err != nil {
+		return DeletionReceipt{}, err
+	}
+	return s.committedDeletionReceiptAtPathLocked(userID, path, credential.Method)
+}
+
+func (s *Store) committedDeletionReceiptAtPathLocked(userID, path, method string) (DeletionReceipt, error) {
+	receipt, err := readDeletionReceipt(path, method)
 	if err != nil || receipt.Generation == 0 {
 		return DeletionReceipt{}, err
 	}
@@ -49,6 +67,23 @@ func (s *Store) CommittedDeletionReceipt(userID string, credential DeletionCrede
 		return DeletionReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func (s *Store) committedDeletionReceiptReadOnly(userID, path, method string) (DeletionReceipt, bool, error) {
+	unlock := s.rlockUser(userID)
+	defer unlock()
+	receipt, err := readDeletionReceipt(path, method)
+	if err != nil || receipt.Generation == 0 {
+		return DeletionReceipt{}, true, err
+	}
+	generation, ok, err := s.deletedGenerationReadOnly(userID)
+	if err != nil || !ok {
+		return DeletionReceipt{}, ok, err
+	}
+	if generation < receipt.Generation {
+		return DeletionReceipt{}, true, nil
+	}
+	return receipt, true, nil
 }
 
 func readDeletionReceipt(path, method string) (DeletionReceipt, error) {
@@ -123,7 +158,7 @@ func (s *Store) deleteUserWithReceipt(ctx context.Context, userID string, genera
 	}
 	unlock := s.LockUser(userID)
 	defer unlock()
-	receipt, err := s.CommittedDeletionReceipt(userID, credential)
+	receipt, err := s.committedDeletionReceiptLocked(userID, credential)
 	if err != nil {
 		return err
 	}

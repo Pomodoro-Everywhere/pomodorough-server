@@ -244,6 +244,8 @@ func validAccountLifecycle(record accountLifecycleRecord) bool {
 		(record.State == accountStateActive || record.State == accountStateDeleted)
 }
 
+// deletedGeneration validates the ledger against any stored account database.
+// Callers must hold LockUser(userID) or run exclusively during store startup.
 func (s *Store) deletedGeneration(userID string) (int64, error) {
 	generation, err := s.readDeletedGenerationRecord(userID)
 	if err != nil {
@@ -253,6 +255,21 @@ func (s *Store) deletedGeneration(userID string) (int64, error) {
 		return 0, err
 	}
 	return generation, nil
+}
+
+// deletedGenerationReadOnly validates the ledger under rlockUser(userID) without
+// opening a live account database read-write. It reports ok=false when the
+// database requires an exclusive read-write open under LockUser(userID).
+func (s *Store) deletedGenerationReadOnly(userID string) (int64, bool, error) {
+	generation, err := s.readDeletedGenerationRecord(userID)
+	if err != nil {
+		return 0, true, err
+	}
+	ok, err := s.validateStoredAccountLifecycleReadOnly(context.Background(), userID, generation)
+	if err != nil || !ok {
+		return 0, ok, err
+	}
+	return generation, true, nil
 }
 
 func (s *Store) readDeletedGenerationRecord(userID string) (int64, error) {
@@ -268,14 +285,21 @@ func (s *Store) deletedGenerationForAccount(userID string, generation int64) (in
 	if err != nil || generation <= deletedGen {
 		return deletedGen, err
 	}
-	lifecycle, err := s.accountLifecycle(userID)
-	if err != nil {
+	if err := s.requireActiveAccountLifecycle(userID, generation); err != nil {
 		return 0, err
 	}
-	if lifecycle.State != accountStateActive || lifecycle.Generation != generation {
-		return 0, errors.New("account database is not bound to current ledger lifecycle")
-	}
 	return deletedGen, nil
+}
+
+func (s *Store) requireActiveAccountLifecycle(userID string, generation int64) error {
+	lifecycle, err := s.accountLifecycle(userID)
+	if err != nil {
+		return err
+	}
+	if lifecycle.State != accountStateActive || lifecycle.Generation != generation {
+		return errors.New("account database is not bound to current ledger lifecycle")
+	}
+	return nil
 }
 
 func (s *Store) validateStoredAccountLifecycle(ctx context.Context, userID string, deletedGeneration int64) error {
@@ -292,14 +316,32 @@ func (s *Store) validateStoredAccountLifecycle(ctx context.Context, userID strin
 	if err != nil || generation <= deletedGeneration {
 		return err
 	}
-	lifecycle, err := s.accountLifecycle(userID)
+	return s.requireActiveAccountLifecycle(userID, generation)
+}
+
+func (s *Store) validateStoredAccountLifecycleReadOnly(ctx context.Context, userID string, deletedGeneration int64) (bool, error) {
+	path, err := s.userPath(userID)
 	if err != nil {
-		return err
+		return true, err
 	}
-	if lifecycle.State != accountStateActive || lifecycle.Generation != generation {
-		return errors.New("account database is not bound to current ledger lifecycle")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
 	}
-	return nil
+	if err != nil {
+		return true, fmt.Errorf("inspect account lifecycle binding: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	generation, ok := readStoredAccountGenerationReadOnly(ctx, path)
+	if !ok {
+		return false, nil
+	}
+	if generation <= deletedGeneration {
+		return true, nil
+	}
+	return true, s.requireActiveAccountLifecycle(userID, generation)
 }
 
 func readDeletionRecord(path string) (int64, error) {
@@ -647,6 +689,17 @@ func removeDeferredUserFiles(path string) error {
 		return &deferredDeletionCleanupError{err: err}
 	}
 	return nil
+}
+
+func readStoredAccountGenerationReadOnly(ctx context.Context, path string) (int64, bool) {
+	db, generation, ok := openAccountReadOnly(ctx, path)
+	if !ok {
+		return 0, false
+	}
+	if err := db.Close(); err != nil {
+		return 0, false
+	}
+	return generation, true
 }
 
 func readStoredAccountGeneration(ctx context.Context, path string) (int64, error) {
