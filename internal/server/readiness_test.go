@@ -22,6 +22,7 @@ import (
 	"pomodorough/internal/config"
 	"pomodorough/internal/sharedcore"
 	"pomodorough/internal/store"
+	"pomodorough/internal/timer"
 )
 
 type readinessTestFixture struct {
@@ -278,6 +279,64 @@ func TestS6ReadinessSupportsConcurrentProbes(t *testing.T) {
 	close(errors)
 	for failure := range errors {
 		t.Fatalf("concurrent readiness failed: %s", failure)
+	}
+}
+
+func TestReadinessConcurrentWithSyncAndDelete(t *testing.T) {
+	t.Parallel()
+	fixture := newReadinessTestFixture(t)
+	fixture.application.readinessTimeout = 15 * time.Second
+	start := make(chan struct{})
+	failures := make(chan string, 32)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		runReadinessSyncThenDelete(fixture, failures)
+	}()
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for range 4 {
+				response := requestReadiness(fixture.handler)
+				if response.Code != http.StatusOK {
+					failures <- fmt.Sprintf("status=%d body=%s", response.Code, strings.TrimSpace(response.Body.String()))
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(failures)
+	for failure := range failures {
+		t.Fatalf("concurrent /readyz failed: %s", failure)
+	}
+}
+
+func runReadinessSyncThenDelete(fixture readinessTestFixture, failures chan<- string) {
+	ctx := context.Background()
+	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
+	for i := range 4 {
+		at := now.Add(time.Duration(i+1) * time.Minute)
+		cmd := timer.Command{
+			ID: fmt.Sprintf("readyz-cmd-%03d", i), DeviceID: "readyz-device",
+			DeviceSequence: int64(i + 1), TimerID: fmt.Sprintf("readyz-t-%03d", i),
+			Type: "start", Phase: "focus", PlannedDurationMs: 25 * 60_000,
+			OccurredAt: at, HLCWallMs: at.UnixMilli(),
+		}
+		if _, err := fixture.application.store.SyncForGeneration(ctx, fixture.userID, 1, store.SyncRequest{
+			DeviceID: "readyz-device", Commands: []timer.Command{cmd},
+		}, at.Add(time.Second)); err != nil {
+			failures <- fmt.Sprintf("sync %d failed: %v", i, err)
+			return
+		}
+	}
+	if err := fixture.application.store.DeleteUser(ctx, fixture.userID); err != nil {
+		failures <- fmt.Sprintf("delete failed: %v", err)
 	}
 }
 
