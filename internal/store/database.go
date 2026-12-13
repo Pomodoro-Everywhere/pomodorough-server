@@ -157,20 +157,8 @@ func (s *Store) openExistingUserReadOnly(ctx context.Context, userID string) (*s
 	if err != nil {
 		return nil, 0, false, err
 	}
-	query := readOnlyDatabasePragmaQuery
-	if _, statErr := os.Stat(path + "-wal"); errors.Is(statErr, os.ErrNotExist) {
-		query += "&immutable=1"
-	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+query)
-	if err != nil {
-		return nil, 0, false, nil
-	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxLifetime(0)
-	generation, ok := verifyReadOnlyAccountConn(ctx, db)
+	db, generation, ok := openAccountReadOnly(ctx, path)
 	if !ok {
-		_ = db.Close()
 		return nil, 0, false, nil
 	}
 	deletedGeneration, err := s.deletedGenerationForAccount(userID, generation)
@@ -183,6 +171,26 @@ func (s *Store) openExistingUserReadOnly(ctx context.Context, userID string) (*s
 		return nil, 0, false, nil
 	}
 	return db, generation, true, nil
+}
+
+func openAccountReadOnly(ctx context.Context, path string) (*sql.DB, int64, bool) {
+	query := readOnlyDatabasePragmaQuery
+	if _, statErr := os.Stat(path + "-wal"); errors.Is(statErr, os.ErrNotExist) {
+		query += "&immutable=1"
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+query)
+	if err != nil {
+		return nil, 0, false
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+	generation, ok := verifyReadOnlyAccountConn(ctx, db)
+	if !ok {
+		_ = db.Close()
+		return nil, 0, false
+	}
+	return db, generation, true
 }
 
 func verifyReadOnlyAccountConn(ctx context.Context, db *sql.DB) (int64, bool) {
