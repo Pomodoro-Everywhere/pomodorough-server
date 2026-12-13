@@ -70,6 +70,12 @@ func reportInternalErrorToErrorMonitoring(err error, request *http.Request, oper
 	if err == nil {
 		return
 	}
+	cause := monitoringCause(err)
+	key := internalErrorKey(operation, request, cause)
+	if repeats, sampled := sampleInternalError(key); !sampled {
+		noteInternalErrorRepeat(sentry.CurrentHub(), operation, repeats)
+		return
+	}
 	hub := sentry.CurrentHub().Clone()
 	if request != nil {
 		setRoutePatternTags(hub, request)
@@ -77,13 +83,7 @@ func reportInternalErrorToErrorMonitoring(err error, request *http.Request, oper
 	if operation != "" {
 		hub.Scope().SetTag("error.operation", operation)
 	}
-	cause := monitoringCause(err)
 	hub.Scope().SetTag("error.cause", cause)
-	key := internalErrorKey(operation, request, cause)
-	if repeats, sampled := sampleInternalError(key); !sampled {
-		noteInternalErrorRepeat(hub, operation, repeats)
-		return
-	}
 	hub.CaptureException(SanitizedMonitoringError(operation, err))
 }
 
@@ -145,11 +145,15 @@ func internalErrorBackoff(repeats int) time.Duration {
 // noteInternalErrorRepeat records one breadcrumb for a suppressed repeat.
 // The breadcrumb carries only the static operation and the repeat count.
 func noteInternalErrorRepeat(hub *sentry.Hub, operation string, repeats int) {
-	if hub == nil {
+	if hub == nil || hub.Client() == nil {
 		return
 	}
+	message := "suppressed repeat"
+	if operation != "" {
+		message += " " + operation
+	}
 	hub.AddBreadcrumb(&sentry.Breadcrumb{
-		Message:  "suppressed repeat " + operation,
+		Message:  message,
 		Level:    sentry.LevelWarning,
 		Category: "error.repeat",
 		Data:     map[string]interface{}{"repeats": repeats},
@@ -160,6 +164,9 @@ func resetInternalErrorSamplerForTest() {
 	errorSampleMu.Lock()
 	defer errorSampleMu.Unlock()
 	errorSampleState = map[string]errorSampleEntry{}
+	if scope := sentry.CurrentHub().Scope(); scope != nil {
+		scope.ClearBreadcrumbs()
+	}
 }
 
 func setRoutePatternTags(hub *sentry.Hub, request *http.Request) {
