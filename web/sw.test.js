@@ -103,8 +103,8 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 
 test("shell entry assets use cache-busting version URLs", () => {
   for (const asset of ["app.css"]) {
-    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=29`));
-    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=29`));
+    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=30`));
+    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=30`));
   }
   assert.match(appSource, /\/app\.js\?v=49/);
   assert.match(workerSource, /\/app\.js\?v=49/);
@@ -138,7 +138,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v84-/);
+  assert.match(workerSource, /pomodorough-shell-v85-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);
