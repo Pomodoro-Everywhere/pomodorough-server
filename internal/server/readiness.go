@@ -50,8 +50,8 @@ var readinessAssets = []readinessAsset{
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
 	{"sentry-client.js", "3b2de4b44e019ebb8e623dc6f42f9c450fb05820446f36182bb0e02bb79a0c30", false},
-	{"app.html", "5961ac520e37db7bb47d848acdd5c56eac964b027e009c93026023853cb32032", false},
-	{"app.css", "1dc744d986c9b76c7bdc31d32bc5803df2c206f7f71681f3c37fd06d58975d58", false},
+	{"app.html", "de6f92628b691827372eec2584d2454543f428700054839d4d4ea51e69db308d", false},
+	{"app.css", "c9149269f1fe1e483a0e9081959b744429999f0e66e48cf3d8852a969aedcb0b", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
 	{"pomodorough_core.wasm", "9b5241e700f24ffb2c9f547753d37197865ec1469de36e5f2e0054520cbdc19f", true},
@@ -76,7 +76,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "5baf48fcae2c76b80c1e8d4bef0c30c32a09005d759ffc9d6bb7d04c16b28d22", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "3966c57135d0cd26aae3c832418dcc7d808d4c054d662b07efffdd0a80fcc333", false},
+	{"sw.js", "52e37106b69a54c3211e730e756c52cd7ad3eaec1369552aad0c2a7fc649f573", false},
 	{"openapi.yaml", "c6f03a70b6545665c9b91d8b48b81e0ce187786c77a0b891bc912526983e2dd9", false},
 }
 
