@@ -6,6 +6,9 @@ dist/
 *.tsbuildinfo
 coverage/
 test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 __pycache__/
 *.py[cod]
 
@@ -70,6 +73,7 @@ vendor/
 # Editor and OS artifacts.
 ._*
 *.swp
+*.orig
 *~
 Thumbs.db
 
