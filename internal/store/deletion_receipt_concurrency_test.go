@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -130,6 +133,141 @@ func TestR56S02CommittedDeletionReceiptReadOnlyPathAndFallback(t *testing.T) {
 	setUserSchemaVersionForTest(t, fixture.store, fixture.userID, path, 99)
 	if _, err := fixture.store.CommittedDeletionReceipt(fixture.userID, fixture.gen1Cred); err == nil || !strings.Contains(err.Error(), "newer than supported schema") {
 		t.Fatalf("fallback CommittedDeletionReceipt error = %v, want unsupported schema error", err)
+	}
+}
+
+func TestR56S02CommittedDeletionReceiptFallbackAcquiresWriteLockOnMigration(t *testing.T) {
+	t.Parallel()
+	fixture := newRecreatedReceiptFixture(t, "r56-s02-fallback-migration-lock")
+	replaceRecreatedAccountWithVersionEight(t, fixture)
+
+	result := runReceiptLookupBlockedByReadLock(t, fixture)
+	if result.err != nil || result.receipt.Generation != 1 {
+		t.Fatalf("CommittedDeletionReceipt fallback = %+v, %v; want generation 1", result.receipt, result.err)
+	}
+	path, err := fixture.store.deletionReceiptPath(fixture.userID, fixture.gen1Cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, ok, err := fixture.store.committedDeletionReceiptReadOnly(fixture.userID, path, fixture.gen1Cred.Method)
+	if err != nil || !ok || receipt.Generation != 1 {
+		t.Fatalf("post-migration read-only receipt = %+v, ok=%v, err=%v; want ok=true, generation 1", receipt, ok, err)
+	}
+}
+
+func TestR56S02CommittedDeletionReceiptFallbackAcquiresWriteLockOnUnsupportedSchema(t *testing.T) {
+	t.Parallel()
+	fixture := newRecreatedReceiptFixture(t, "r56-s02-fallback-schema-lock")
+	path, err := fixture.store.userPath(fixture.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setUserSchemaVersionForTest(t, fixture.store, fixture.userID, path, 99)
+
+	result := runReceiptLookupBlockedByReadLock(t, fixture)
+	if result.err == nil || !strings.Contains(result.err.Error(), "newer than supported schema") {
+		t.Fatalf("CommittedDeletionReceipt fallback error = %v, want unsupported schema error", result.err)
+	}
+}
+
+type receiptLookupResult struct {
+	receipt DeletionReceipt
+	err     error
+}
+
+func runReceiptLookupBlockedByReadLock(t *testing.T, fixture recreatedReceiptFixture) receiptLookupResult {
+	t.Helper()
+	unlockRead := fixture.store.rlockUser(fixture.userID)
+	var once sync.Once
+	release := func() { once.Do(unlockRead) }
+	t.Cleanup(release)
+
+	done := make(chan receiptLookupResult, 1)
+	go func() {
+		receipt, err := fixture.store.CommittedDeletionReceipt(fixture.userID, fixture.gen1Cred)
+		done <- receiptLookupResult{receipt: receipt, err: err}
+	}()
+	waitForUserLockReferences(t, fixture.store, fixture.userID, 2)
+	waitForWriteLockWaiter(t, fixture.store, fixture.userID, done)
+	select {
+	case result := <-done:
+		t.Fatalf("CommittedDeletionReceipt fallback bypassed held read lock: %+v", result)
+	default:
+	}
+	release()
+	select {
+	case result := <-done:
+		return result
+	case <-time.After(5 * time.Second):
+		t.Fatal("CommittedDeletionReceipt fallback did not finish after read lock release")
+		return receiptLookupResult{}
+	}
+}
+
+func waitForWriteLockWaiter(t *testing.T, userStore *Store, userID string, done <-chan receiptLookupResult) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		select {
+		case result := <-done:
+			t.Fatalf("CommittedDeletionReceipt fallback bypassed held read lock: %+v", result)
+		default:
+		}
+		userStore.locksMu.Lock()
+		lock := userStore.locks[userID]
+		refs := 0
+		if lock != nil {
+			refs = lock.refs
+		}
+		userStore.locksMu.Unlock()
+		if lock != nil && refs == 2 {
+			if !lock.mutex.TryRLock() {
+				return
+			}
+			lock.mutex.RUnlock()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("CommittedDeletionReceipt did not block on exclusive write lock (refs=%d)", refs)
+		}
+		runtime.Gosched()
+	}
+}
+
+func replaceRecreatedAccountWithVersionEight(t *testing.T, fixture recreatedReceiptFixture) {
+	t.Helper()
+	ctx := context.Background()
+	path, err := fixture.store.userPath(fixture.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock := fixture.store.LockUser(fixture.userID)
+	defer unlock()
+	if err := removeUserFiles(path); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+userDatabasePragmaQuery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close version-8 account database: %v", err)
+		}
+	}()
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeVersionEightSchema(ctx, conn); err != nil {
+		_ = conn.Close()
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAccountGeneration(ctx, db, 2); err != nil {
+		t.Fatal(err)
 	}
 }
 
