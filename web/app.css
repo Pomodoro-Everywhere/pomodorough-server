@@ -2608,6 +2608,13 @@ main {
     padding: 0.3em min(0.6em, 2cqi);
   }
 
+  /* R56-S09: above fixed mobile tabs, .screen-nav already clears the home
+     indicator and --bottom-tabs includes its full height; omitting
+     safe-area-inset-bottom prevents dead space and inflated dock height. */
+  .timer-dock {
+    padding-bottom: 0.6rem;
+  }
+
   .conflict-panel {
     align-items: flex-start;
   }
@@ -3027,6 +3034,10 @@ main {
     position: static;
     margin-bottom: 0.7em;
     border-radius: 1rem;
+  }
+
+  .timer-dock:not(.timer-dock-inline) {
+    padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
