@@ -12,7 +12,7 @@
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=36">
+  <link rel="stylesheet" href="/app.css?v=37">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=9" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -27,11 +27,11 @@
   <script src="/account-operation.js?v=1" defer></script>
   <script src="/app-state.js?v=12" defer></script>
   <script src="/app-storage.js?v=16" defer></script>
-  <script src="/app-actions.js?v=14" defer></script>
+  <script src="/app-actions.js?v=15" defer></script>
   <script src="/app-sync.js?v=12" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
   <script src="/app-session.js?v=13" defer></script>
-  <script src="/app-view.js?v=21" defer></script>
+  <script src="/app-view.js?v=22" defer></script>
   <script src="/app.js?v=49" defer></script>
 </head>
 <body>
@@ -244,6 +244,7 @@
           <span class="dial-pointer" aria-hidden="true"></span>
         </div>
 
+        <strong id="runningTask" dir="auto"></strong>
         <p id="timerInstruction" class="timer-instruction"></p>
 
         <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
@@ -267,7 +268,7 @@
           </select>
         </label>
 
-        <details class="durations" open>
+        <details class="durations">
           <summary class="rail-heading">
             <strong data-i18n="pattern.durations">Timer durations</strong>
             <span class="duration-preview" dir="ltr"></span>
@@ -383,6 +384,7 @@
           <span data-i18n="tasks.column.time">Time</span>
           <span data-i18n="tasks.column.action">Action</span>
         </div>
+        <button type="button" id="completedTasks" aria-expanded="false" hidden></button>
         <div id="taskList" class="task-list">
           <p class="task-empty"><strong data-i18n="tasks.empty">No tasks yet</strong><span data-i18n="tasks.empty.detail">Add a task, then assign it before starting focus.</span></p>
         </div>

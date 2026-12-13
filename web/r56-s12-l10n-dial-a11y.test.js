@@ -117,7 +117,7 @@ test("R56-S12 #dial stays a non-interactive container preserving timer and progr
 });
 
 test("R56-S12 clicking #dial does not mutate durations while native <summary> controls disclosure", (t) => {
-  const { elements, state, view, panel } = dialPanelFixture(t);
+  const { document, elements, state, view, panel } = dialPanelFixture(t);
   const summary = panel.querySelector("summary.rail-heading");
   assert.ok(summary, "native <summary> disclosure exists inside .durations");
   assert.match(appCss, /summary:focus-visible/);
@@ -127,9 +127,13 @@ test("R56-S12 clicking #dial does not mutate durations while native <summary> co
     view.renderDurations();
     return panel.open;
   };
-  assert.equal(render("idle"), true);
+  assert.equal(render("idle"), false);
+  summary.click();
+  assert.equal(panel.open, true, "native <summary> opens .durations while idle");
   assert.equal(render("running"), false);
+  assert.equal(document.body.classList.contains("immersive"), true);
   elements.dial.click();
+  assert.equal(document.body.classList.contains("immersive"), false, "exiting immersive mode reveals the rail");
   assert.equal(panel.open, false, "clicking #dial must not perform a pointer-only disclosure toggle");
   assert.equal(render("running"), false);
 
