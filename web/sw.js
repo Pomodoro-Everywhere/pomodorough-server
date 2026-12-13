@@ -1,13 +1,13 @@
 "use strict";
 
-importScripts("/shared-core-metadata.js?v=9");
+importScripts("/shared-core-metadata.js?v=10");
 
 const CORE_METADATA = self.PomodoroughSharedCoreMetadata;
 if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v94-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v95-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -19,7 +19,7 @@ const SHELL = [
   "/sentry-client.js?v=5",
   "/app",
   "/app.css?v=37",
-  "/shared-core-metadata.js?v=9",
+  "/shared-core-metadata.js?v=10",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
   "/sync-core.js?v=30",
