@@ -64,7 +64,9 @@ async function runPhases(phases, runNode, stopSignal = () => null) {
 // `go test`, `server.test` and the browser scripts (R55-S06 LA).
 function runNode(root, args, onSpawn = () => {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd: root, stdio: "inherit", detached: true });
+    const env = { ...process.env };
+    delete env.POMODOROUGH_WEB_TEST_PHASE;
+    const child = spawn(process.execPath, args, { cwd: root, env, stdio: "inherit", detached: true });
     onSpawn(child);
     child.once("error", reject);
     // A phase killed by a signal has no exit status; it still fails the run.
@@ -119,11 +121,18 @@ function relayStopSignals(target = process, signalPhase = signalPhaseGroup) {
   return { received: () => received, track };
 }
 
+function selectPhases(phases, phaseFilter = process.env.POMODOROUGH_WEB_TEST_PHASE || "") {
+  if (!phaseFilter) return phases;
+  if (phaseFilter === "parallel") return [phases[0]];
+  if (phaseFilter === "browser") return [phases[1]];
+  throw new Error(`unknown POMODOROUGH_WEB_TEST_PHASE: ${phaseFilter}`);
+}
+
 // After a stop signal the run exits with the shell's status for that signal
 // (130 for SIGINT, 143 for SIGTERM, 129 for SIGHUP), even if the phase passed.
 async function runSuite(root, extraArgs) {
   const stop = relayStopSignals();
-  const phases = planPhases(webTestFiles(root), extraArgs);
+  const phases = selectPhases(planPhases(webTestFiles(root), extraArgs));
   const status = await runPhases(phases, (args) => runNode(root, args, stop.track), stop.received);
   const signal = stop.received();
   if (signal === null) return status;
@@ -141,4 +150,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { BROWSER_LEGS, STOP_SIGNALS, webTestFiles, planPhases, runPhases, runNode, relayStopSignals, signalPhaseGroup };
+module.exports = { BROWSER_LEGS, STOP_SIGNALS, webTestFiles, planPhases, selectPhases, runPhases, runNode, relayStopSignals, signalPhaseGroup };

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSyncRejectsNonJSONBodyWithoutPersistingCommands(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	payload := validSyncRequestJSON(time.Now().UTC())
 	payload.DeviceID = fixture.deviceID

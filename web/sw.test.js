@@ -103,11 +103,11 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 
 test("shell entry assets use cache-busting version URLs", () => {
   for (const asset of ["app.css"]) {
-    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=25`));
-    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=25`));
+    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=28`));
+    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=28`));
   }
-  assert.match(appSource, /\/app\.js\?v=48/);
-  assert.match(workerSource, /\/app\.js\?v=48/);
+  assert.match(appSource, /\/app\.js\?v=49/);
+  assert.match(workerSource, /\/app\.js\?v=49/);
   assert.match(appSource, /\/shared-core-metadata\.js\?v=9/);
   assert.match(appSource, /\/shared-core\.js\?v=7/);
   assert.match(workerSource, /\/shared-core-metadata\.js\?v=9/);
@@ -131,14 +131,14 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   const scriptVersions = {
     "app-state.js": 12, "app-storage.js": 16, "app-actions.js": 14, "app-sync.js": 12,
-    "app-bootstrap.js": 9, "app-session.js": 13, "app-view.js": 17
+    "app-bootstrap.js": 9, "app-session.js": 13, "app-view.js": 19
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v80-/);
+  assert.match(workerSource, /pomodorough-shell-v83-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

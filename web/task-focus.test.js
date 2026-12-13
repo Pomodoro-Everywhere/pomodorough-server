@@ -24,8 +24,7 @@ function fixture(t) {
   };
   const view = viewModule.create({ state, external: { host: dom.window, elements }, use });
   view.renderTasks();
-  // Each row has Rename and then Delete. These tests move focus between the
-  // rows' Delete buttons.
+  // The deletion tests move focus between the rows' Delete buttons.
   const buttons = () => [...elements.taskList.querySelectorAll("button.task-delete")];
   return { document, elements, state, deleted, use, view, buttons, block: () => { blocked = true; } };
 }
@@ -144,4 +143,29 @@ test("R43-S06 history filters and accessible task summaries survive focus restor
     ["1 finished pomodoros today", "25 min spent today"]);
   assert.deepEqual(stats.map((el) => el.getAttribute("aria-label")), [null, null]);
   assert.deepEqual(stats.map((el) => el.querySelector(".task-stat-value").getAttribute("aria-hidden")), ["true", "true"]);
+});
+
+test("Focus selects the timer task and retains keyboard focus after projection", (t) => {
+  const f = fixture(t);
+  const requests = [];
+  f.use.issueSelectedTaskOperation = (id) => requests.push(id);
+  const focus = (id) => f.elements.taskList.querySelector(`[data-task-id="${id}"] .task-focus`);
+  f.state.selectedTaskId = "a";
+  f.view.renderTasks();
+  assert.equal(focus("a").getAttribute("aria-pressed"), "true");
+  assert.equal(focus("b").getAttribute("aria-label"), "Focus task, b");
+  focus("a").click();
+  focus("b").focus();
+  focus("b").click();
+  assert.deepEqual(requests, ["b"]);
+  f.state.selectedTaskId = "b";
+  f.view.renderTasks();
+  assert.equal(f.document.activeElement, focus("b"));
+  assert.equal(focus("a").getAttribute("aria-pressed"), "false");
+  assert.equal(focus("b").getAttribute("aria-pressed"), "true");
+  f.block();
+  focus("a").click();
+  f.view.renderTasks();
+  assert.equal(focus("a").disabled, true);
+  assert.deepEqual(requests, ["b"]);
 });

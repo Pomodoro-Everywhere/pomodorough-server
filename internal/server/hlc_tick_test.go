@@ -18,16 +18,19 @@ func assertTick(t *testing.T, name string, wall, counter int64, err error, wantW
 }
 
 func TestCorrectHLCTickBackwardCorrectedNotRejected(t *testing.T) {
+	t.Parallel()
 	wall, counter, err := correctHLCTick(tickPointer(100), tickPointer(2), tickPointer(99), nil, nil)
 	assertTick(t, "backward physical", wall, counter, err, 100, 3)
 }
 
 func TestCorrectHLCTickEqualBumpsLogical(t *testing.T) {
+	t.Parallel()
 	wall, counter, err := correctHLCTick(tickPointer(100), tickPointer(2), tickPointer(100), nil, nil)
 	assertTick(t, "equal physical", wall, counter, err, 100, 3)
 }
 
 func TestCorrectHLCTickMatchesCorePolicy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name                              string
 		localWall, localCounter, physical int64
@@ -47,6 +50,7 @@ func TestCorrectHLCTickMatchesCorePolicy(t *testing.T) {
 }
 
 func TestCorrectHLCTickPreservesOrdering(t *testing.T) {
+	t.Parallel()
 	wall, counter, err := correctHLCTick(tickPointer(100), tickPointer(2), tickPointer(99), tickPointer(100), tickPointer(7))
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +64,7 @@ func TestCorrectHLCTickPreservesOrdering(t *testing.T) {
 }
 
 func TestCorrectHLCTickMalformedStillInvalid(t *testing.T) {
+	t.Parallel()
 	good := int64(100)
 	badNegative := int64(-1)
 	badUnsafe := maxSafeInteger + 1

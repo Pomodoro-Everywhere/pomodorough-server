@@ -22,6 +22,7 @@ type invalidObservedElapsedCase struct {
 }
 
 func TestObservedElapsedSafeIntegerBoundariesAcceptedBySyncAndBootstrap(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	for _, requestCase := range observedElapsedRequestCases(now) {
 		for _, observedElapsedMs := range []int64{-maxSafeInteger, maxSafeInteger} {
@@ -41,6 +42,7 @@ func TestObservedElapsedSafeIntegerBoundariesAcceptedBySyncAndBootstrap(t *testi
 }
 
 func TestObservedElapsedUnsafeIntegersAndNullRejectedBySyncAndBootstrap(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	for _, requestCase := range observedElapsedRequestCases(now) {
 		for _, invalid := range invalidObservedElapsedCases() {
@@ -56,6 +58,7 @@ func TestObservedElapsedUnsafeIntegersAndNullRejectedBySyncAndBootstrap(t *testi
 }
 
 func TestHTTPRejectsUnsafeObservedElapsedBeforePersistence(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	for _, requestCase := range observedElapsedRequestCases(now) {
 		for _, invalid := range invalidObservedElapsedCases() {
@@ -76,6 +79,7 @@ func TestHTTPRejectsUnsafeObservedElapsedBeforePersistence(t *testing.T) {
 }
 
 func TestOpenAPIObservedElapsedExposesSafeIntegerBounds(t *testing.T) {
+	t.Parallel()
 	document := loadOpenAPIDocument(t)
 	schemas := openAPIMap(t, openAPIMap(t, document, "components"), "schemas")
 	command := openAPIMap(t, schemas, "TimerCommand")

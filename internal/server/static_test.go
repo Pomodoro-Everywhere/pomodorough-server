@@ -10,6 +10,7 @@ import (
 )
 
 func TestLandingAndAssetsArePublic(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	writeFixtureWebFile(t, fixture, "landing.css", "body { color: navy; }")
 	writeFixtureWebFile(t, fixture, "platform-selector.js", "globalThis.selectorLoaded = true;")
@@ -57,6 +58,7 @@ func TestLandingAndAssetsArePublic(t *testing.T) {
 }
 
 func TestUnsupportedStaticMethodsReturnBeforeAuthentication(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	for _, requestPath := range []string{"/", "/index.html", "/app", "/app.css"} {
 		t.Run(requestPath, func(t *testing.T) {
@@ -77,6 +79,7 @@ func TestUnsupportedStaticMethodsReturnBeforeAuthentication(t *testing.T) {
 }
 
 func TestAppRouteAuthenticationAndStaticBehavior(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	writeFixtureWebFile(t, fixture, "app.css", "body { color: navy; }")
 	writeFixtureWebFile(t, fixture, "sw.js", "// service worker")

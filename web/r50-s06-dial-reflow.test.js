@@ -48,10 +48,7 @@ test("R50-S06 machine keeps decoration clip while descendants reflow", () => {
   assert.match(machine, /overflow:\s*hidden/);
   assert.match(machine, /max-width:\s*100%/);
   assert.match(machine, /min-width:\s*0/);
-  const plate = blockOf(".machine-plate {", appCss.indexOf("R50-S06"));
-  assert.match(plate, /flex-wrap:\s*wrap/);
-  assert.match(plate, /min-width:\s*0/);
-  assert.match(plate, /max-width:\s*100%/);
+  assert.doesNotMatch(appCss, /\.machine-plate|\.board-kicker/);
 });
 
 test("R50-S06 dial and board use intrinsic widths, never clip time", () => {

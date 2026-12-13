@@ -12,6 +12,7 @@ The local seal is trusted runner state, not a signature against a compromised ru
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -87,17 +88,26 @@ def asset_state(asset):
             ("id", "name", "size", "state", "created_at", "updated_at", "digest")}
 
 
+def verify_asset_bytes(bound, asset, expected_hash):
+    contents = gh_api(f"repos/{bound['repository']}/releases/assets/{asset['id']}",
+                      "-H", "Accept: application/octet-stream", binary=True)
+    digest = sha256_bytes(contents)
+    if digest != expected_hash or len(contents) != asset["size"]:
+        raise ValueError("release asset bytes changed")
+    if asset["digest"] not in (None, f"sha256:{digest}"):
+        raise ValueError("release asset digest mismatch")
+
+
 def verify_bytes(bound, state, hashes):
     if [a["name"] for a in state["assets"]] != sorted(hashes):
         raise ValueError("release asset set changed")
-    for asset in state["assets"]:
-        contents = gh_api(f"repos/{bound['repository']}/releases/assets/{asset['id']}",
-                          "-H", "Accept: application/octet-stream", binary=True)
-        digest = sha256_bytes(contents)
-        if digest != hashes[asset["name"]] or len(contents) != asset["size"]:
-            raise ValueError("release asset bytes changed")
-        if asset["digest"] not in (None, f"sha256:{digest}"):
-            raise ValueError("release asset digest mismatch")
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [
+            executor.submit(verify_asset_bytes, bound, asset, hashes[asset["name"]])
+            for asset in state["assets"]
+        ]
+        for future in futures:
+            future.result()
 
 
 def require_draft(state):

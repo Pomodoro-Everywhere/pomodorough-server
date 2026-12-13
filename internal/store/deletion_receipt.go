@@ -158,6 +158,7 @@ func (s *Store) deleteUserWithReceipt(ctx context.Context, userID string, genera
 	if err := s.recordDeletion(userID, generation, time.Now()); err != nil {
 		return err
 	}
+	s.invalidateAccountCache(userID)
 	return s.finishReceiptedDeletion(ctx, userID, generation)
 }
 

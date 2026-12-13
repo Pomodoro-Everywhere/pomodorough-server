@@ -22,6 +22,7 @@ import (
 )
 
 func TestGoogleStartBindsReturnPathNonceAndPKCEToStateCookie(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.cfg.GoogleWebClientID = "web-client"
 	fixture.application.cfg.GoogleWebClientSecret = "web-secret"
@@ -57,6 +58,7 @@ func TestGoogleStartBindsReturnPathNonceAndPKCEToStateCookie(t *testing.T) {
 }
 
 func TestGoogleCallbackCreatesWebSessionOnlyAfterBoundTokenVerification(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.cfg.GoogleWebClientID = "web-client"
 	fixture.application.cfg.GoogleWebClientSecret = "web-secret"
@@ -116,6 +118,7 @@ func TestGoogleCallbackCreatesWebSessionOnlyAfterBoundTokenVerification(t *testi
 }
 
 func TestNativeExchangeRejectsMalformedChallengeAndIdentityBeforePersistence(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.cfg.GoogleNativeClientIDs = []string{"native-client"}
 	fixture.application.cfg.GoogleNativeClientIDSet = map[string]struct{}{"native-client": {}}
@@ -168,6 +171,7 @@ func TestNativeExchangeRejectsMalformedChallengeAndIdentityBeforePersistence(t *
 }
 
 func TestNativeChallengeExchangeCreatesDeviceBoundSession(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.cfg.GoogleNativeClientIDs = []string{"native-client"}
 	fixture.application.cfg.GoogleNativeClientIDSet = map[string]struct{}{"native-client": {}}
@@ -229,6 +233,7 @@ func TestNativeChallengeExchangeCreatesDeviceBoundSession(t *testing.T) {
 }
 
 func TestGoogleIDTokenVerificationFailsClosedAtClaimBoundaries(t *testing.T) {
+	t.Parallel()
 	server := &Server{}
 	verifier, sign := testGoogleVerifier(t)
 	now := time.Now()

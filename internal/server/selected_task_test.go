@@ -41,6 +41,7 @@ func selectedTaskOperationsRaw(t *testing.T, operations []syncSelectedTaskOperat
 }
 
 func TestParseSyncSelectedTaskNullableBoundaryAndLimit(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	payload.Commands = []syncCommandJSON{}
@@ -82,6 +83,7 @@ func TestParseSyncSelectedTaskNullableBoundaryAndLimit(t *testing.T) {
 }
 
 func TestParseBootstrapSelectedTaskDetectsOmittedEmptyAndLimits(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := emptyBootstrapResolutionJSON("resolution-selected-omitted", "device-0001", 0, store.BootstrapReplaceRemote)
 	request, response := newJSONRequest(t, http.MethodPost, "/api/v1/bootstrap/resolve", payload)
@@ -127,6 +129,7 @@ func TestParseBootstrapSelectedTaskDetectsOmittedEmptyAndLimits(t *testing.T) {
 }
 
 func TestParseSelectedTaskRejectsInvalidMissingDuplicateNullArrayAndKeepRemote(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	taskID := task.ID("Parser task")
 	tests := []struct {
@@ -181,6 +184,7 @@ func TestParseSelectedTaskRejectsInvalidMissingDuplicateNullArrayAndKeepRemote(t
 }
 
 func TestHTTPSelectedTaskResponseAndOldClientCompatibility(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	taskTitle := "HTTP selected task"

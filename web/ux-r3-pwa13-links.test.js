@@ -1,7 +1,7 @@
 "use strict";
 
 // PWA-13 and PWA-14: the app's wordmark stays inside the service worker's
-// /app scope so it works offline, both app privacy links open the serving
+// /app scope so it works offline, the footer privacy link opens the serving
 // origin's page in a new tab so the installed app keeps running, and no
 // wordmark carries an aria-label that hides its visible text.
 
@@ -22,9 +22,10 @@ test("PWA-13 app wordmark links inside the service worker scope", () => {
   assert.match(worker, /serviceWorker\.register\("\/sw\.js", \{ scope: "\/app" \}\)/);
 });
 
-test("PWA-13 both app privacy links open the local page in a new tab", () => {
+test("PWA-13 the footer privacy link opens the local page in a new tab", () => {
   const links = [...page("app.html").querySelectorAll('a[href*="privacy"]')];
-  assert.equal(links.length, 2);
+  assert.equal(links.length, 1);
+  assert.ok(links[0].closest("footer"));
   for (const link of links) {
     assert.equal(link.getAttribute("href"), "/privacy");
     assert.equal(link.getAttribute("target"), "_blank");
@@ -38,7 +39,7 @@ test("PWA-14 wordmarks are named by their visible text", () => {
   for (const name of ["app.html", "index.html"]) {
     const wordmark = page(name).querySelector(".wordmark");
     assert.equal(wordmark.getAttribute("aria-label"), null, name);
-    assert.match(wordmark.textContent.replace(/\s+/g, " "), /Pomodorough Time, in transit/, name);
+    assert.equal(wordmark.textContent.trim(), "Pomodorough", name);
   }
   const departure = page("index.html").getElementById("departure");
   assert.equal(departure.tagName, "SECTION");

@@ -9,6 +9,7 @@ import (
 )
 
 func TestMetricsExposeBoundedRequestCountsAndLatencyWithoutRequestData(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 
 	healthRequest := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/healthz?user=secret", nil)

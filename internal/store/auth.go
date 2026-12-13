@@ -405,6 +405,33 @@ func insertSession(ctx context.Context, target contextExecer, session Session, t
 	return nil
 }
 
+func (s *Store) AuthenticateUser(ctx context.Context, userID string, tokenHash [sha256.Size]byte, expectedKind string, now time.Time) (AuthInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return AuthInfo{}, err
+	}
+	if info, ok, err := s.authenticateUserReadOnly(ctx, userID, tokenHash, expectedKind, now); ok || err != nil {
+		return info, err
+	}
+	db, err := s.OpenExistingUser(ctx, userID)
+	if err != nil {
+		return AuthInfo{}, err
+	}
+	defer db.Close()
+	return Authenticate(ctx, db, tokenHash, expectedKind, now)
+}
+
+func (s *Store) authenticateUserReadOnly(ctx context.Context, userID string, tokenHash [sha256.Size]byte, expectedKind string, now time.Time) (AuthInfo, bool, error) {
+	unlock := s.rlockUser(userID)
+	defer unlock()
+	db, _, ok, err := s.openExistingUserReadOnly(ctx, userID)
+	if err != nil || !ok {
+		return AuthInfo{}, false, err
+	}
+	defer db.Close()
+	info, err := Authenticate(ctx, db, tokenHash, expectedKind, now)
+	return info, true, err
+}
+
 func Authenticate(ctx context.Context, db *sql.DB, tokenHash [sha256.Size]byte, expectedKind string, now time.Time) (AuthInfo, error) {
 	var (
 		storedHash                                  []byte

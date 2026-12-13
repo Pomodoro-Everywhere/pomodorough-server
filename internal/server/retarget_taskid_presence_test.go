@@ -11,6 +11,7 @@ import (
 // S66: present-but-empty taskId must reject for every command type.
 // Explicit "" is not omission; omission omits the key entirely.
 func TestS66PresentEmptyTaskIDRejectedForAllTypes(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	for _, commandType := range []string{"start", "pause", "resume", "finish", "cancel", "clear", "retarget"} {
 		t.Run(commandType, func(t *testing.T) {
@@ -29,6 +30,7 @@ func TestS66PresentEmptyTaskIDRejectedForAllTypes(t *testing.T) {
 }
 
 func TestS66OmittedTaskIDStillAcceptedForNonRetarget(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	body := fmt.Sprintf(`{"deviceId":"device-0001","lastRevision":0,"commands":[{`+
 		`"id":"command-0001","deviceSequence":1,"timerId":"timer-000001",`+
@@ -45,6 +47,7 @@ func TestS66OmittedTaskIDStillAcceptedForNonRetarget(t *testing.T) {
 // S66 wire: explicit null taskId decodes as present-but-null, so it stays
 // rejected for non-retarget types and accepted for retarget unassign.
 func TestS66WireExplicitNullNonRetargetRejected(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	for _, commandType := range []string{"start", "pause", "resume", "finish", "cancel", "clear"} {
 		t.Run(commandType, func(t *testing.T) {
@@ -63,6 +66,7 @@ func TestS66WireExplicitNullNonRetargetRejected(t *testing.T) {
 }
 
 func TestS66WireRetargetNullAccepted(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	body := fmt.Sprintf(`{"deviceId":"device-0001","lastRevision":0,"commands":[{`+
 		`"id":"command-0001","deviceSequence":1,"timerId":"timer-000001",`+

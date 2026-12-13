@@ -14,6 +14,7 @@ import (
 )
 
 func TestHTTPDeletionRetryAfterLostResponseRestartAndRecreation(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	deleteWithBearer(t, fixture, fixture.accessToken, http.StatusNoContent)
@@ -29,6 +30,7 @@ func TestHTTPDeletionRetryAfterLostResponseRestartAndRecreation(t *testing.T) {
 }
 
 func TestHTTPDeletionRetryRejectsUncommittedCredentialsAndOtherEndpoints(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	wrongToken, _, err := authn.NewOpaqueToken(fixture.userID)
 	if err != nil {
@@ -61,6 +63,7 @@ func TestHTTPDeletionRetryRejectsUncommittedCredentialsAndOtherEndpoints(t *test
 }
 
 func TestHTTPDeletionReceiptSurvivesExpiredRestoredCredentials(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	request, response := newJSONRequest(t, http.MethodDelete, fixture.application.cfg.PublicURL+"/api/v1/account", map[string]string{"confirmation": "DELETE"})
@@ -102,6 +105,7 @@ func TestHTTPDeletionReceiptSurvivesExpiredRestoredCredentials(t *testing.T) {
 }
 
 func TestHTTPExpiredCredentialCannotStartDeletion(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	db, err := fixture.userStore.OpenExistingUser(context.Background(), fixture.userID)
 	if err != nil {
@@ -120,6 +124,7 @@ func TestHTTPExpiredCredentialCannotStartDeletion(t *testing.T) {
 }
 
 func TestHTTPWebDeletionRetryRequiresOriginalMethodCSRFAndConfirmation(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	request, response := webDeletionRequest(t, fixture)
@@ -162,6 +167,7 @@ func TestHTTPWebDeletionRetryRequiresOriginalMethodCSRFAndConfirmation(t *testin
 }
 
 func TestHTTPDeletionRetryWaitsForPurgeAndRejectsReceiptWriteFailure(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	ledgerDir := dataDir + "-deletion-ledger"

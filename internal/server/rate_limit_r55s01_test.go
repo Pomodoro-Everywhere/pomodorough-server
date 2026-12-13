@@ -40,6 +40,7 @@ func assertLimiterKeysR55S01(t *testing.T, limiter *windowRateLimiter, wantCount
 }
 
 func TestR55S01FullTableAdmitsNewKeyAndEvictsOldestLiveKey(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	fillLimiterR55S01(t, limiter, windowRateLimiterCapacity)
 	allowed, retryAfter := limiter.allow("new-client", r55S01Start.Add(10*time.Second))
@@ -57,6 +58,7 @@ func TestR55S01FullTableAdmitsNewKeyAndEvictsOldestLiveKey(t *testing.T) {
 }
 
 func TestR55S01EvictionKeepsKeysAtTheLimitLimited(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	// The key at the limit owns the oldest window, so an age-only policy would evict it first.
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -80,6 +82,7 @@ func TestR55S01EvictionKeepsKeysAtTheLimitLimited(t *testing.T) {
 }
 
 func TestR55S01TableOfKeysAtTheLimitStillAdmitsNewKey(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(1, time.Minute)
 	fillLimiterR55S01(t, limiter, windowRateLimiterCapacity)
 	allowed, retryAfter := limiter.allow("new-client", r55S01Start.Add(10*time.Second))
@@ -95,6 +98,7 @@ func TestR55S01TableOfKeysAtTheLimitStillAdmitsNewKey(t *testing.T) {
 }
 
 func TestR55S01EvictionTieBreaksOnKey(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	for index := 0; index < windowRateLimiterCapacity; index++ {
 		limiter.allow(fmt.Sprintf("key-%04d", index), r55S01Start)
@@ -105,6 +109,7 @@ func TestR55S01EvictionTieBreaksOnKey(t *testing.T) {
 }
 
 func TestR55S01KnownKeyInFullTableKeepsItsCountAndEvictsNothing(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	fillLimiterR55S01(t, limiter, windowRateLimiterCapacity)
 	at := r55S01Start.Add(10 * time.Second)
@@ -118,6 +123,7 @@ func TestR55S01KnownKeyInFullTableKeepsItsCountAndEvictsNothing(t *testing.T) {
 }
 
 func TestR55S01TableBelowCapacityEvictsNothing(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	fillLimiterR55S01(t, limiter, windowRateLimiterCapacity-1)
 	if allowed, _ := limiter.allow("new-client", r55S01Start.Add(10*time.Second)); !allowed {
@@ -127,6 +133,7 @@ func TestR55S01TableBelowCapacityEvictsNothing(t *testing.T) {
 }
 
 func TestR55S01FullTableDropsExpiredKeysBeforeEvictingLiveKeys(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	half := windowRateLimiterCapacity / 2
 	for index := 0; index < windowRateLimiterCapacity; index++ {
@@ -144,6 +151,7 @@ func TestR55S01FullTableDropsExpiredKeysBeforeEvictingLiveKeys(t *testing.T) {
 }
 
 func TestR55S01ConcurrentNewKeysKeepTheTableBoundedAndAdmitted(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	var workers sync.WaitGroup
 	var refused atomic.Int64
@@ -169,6 +177,7 @@ func TestR55S01ConcurrentNewKeysKeepTheTableBoundedAndAdmitted(t *testing.T) {
 }
 
 func TestR55S01IPRateLimitKey(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ clientAddress, want string }{
 		{"198.51.100.7", "198.51.100.7"},
 		{"198.51.100.8", "198.51.100.8"},

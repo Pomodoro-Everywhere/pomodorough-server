@@ -26,7 +26,10 @@ func TestBrowserR54S03ReSignIn(t *testing.T) {
 		t.Skip("set POMODOROUGH_R54_S03_BROWSER=1 to run Chromium re-sign-in after a deferred sign-out")
 	}
 	for _, scenario := range []string{"resignin", "field", "held"} {
-		t.Run(scenario, func(t *testing.T) { runR54S03Browser(t, scenario) })
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			runR54S03Browser(t, scenario)
+		})
 	}
 }
 

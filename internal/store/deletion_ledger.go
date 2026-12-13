@@ -245,11 +245,7 @@ func validAccountLifecycle(record accountLifecycleRecord) bool {
 }
 
 func (s *Store) deletedGeneration(userID string) (int64, error) {
-	path, err := s.ledgerPath(userID)
-	if err != nil {
-		return 0, err
-	}
-	generation, err := readDeletionRecord(path)
+	generation, err := s.readDeletedGenerationRecord(userID)
 	if err != nil {
 		return 0, err
 	}
@@ -257,6 +253,29 @@ func (s *Store) deletedGeneration(userID string) (int64, error) {
 		return 0, err
 	}
 	return generation, nil
+}
+
+func (s *Store) readDeletedGenerationRecord(userID string) (int64, error) {
+	path, err := s.ledgerPath(userID)
+	if err != nil {
+		return 0, err
+	}
+	return readDeletionRecord(path)
+}
+
+func (s *Store) deletedGenerationForAccount(userID string, generation int64) (int64, error) {
+	deletedGen, err := s.readDeletedGenerationRecord(userID)
+	if err != nil || generation <= deletedGen {
+		return deletedGen, err
+	}
+	lifecycle, err := s.accountLifecycle(userID)
+	if err != nil {
+		return 0, err
+	}
+	if lifecycle.State != accountStateActive || lifecycle.Generation != generation {
+		return 0, errors.New("account database is not bound to current ledger lifecycle")
+	}
+	return deletedGen, nil
 }
 
 func (s *Store) validateStoredAccountLifecycle(ctx context.Context, userID string, deletedGeneration int64) error {

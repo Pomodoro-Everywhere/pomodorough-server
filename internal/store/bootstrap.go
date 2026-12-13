@@ -40,22 +40,29 @@ func (s *Store) Bootstrap(ctx context.Context, db *sql.DB, userID string, now ti
 }
 
 func (s *Store) BootstrapForGeneration(ctx context.Context, userID string, generation int64, now time.Time) (SyncResult, error) {
+	if result, ok, err := s.bootstrapReadOnlyFast(ctx, userID, generation, now); err != nil || ok {
+		return result, err
+	}
 	return s.materializeProjectionForGeneration(ctx, userID, generation, now)
 }
 
 func (s *Store) ResolveBootstrap(ctx context.Context, db *sql.DB, userID string, request BootstrapResolutionRequest, now time.Time) (SyncResult, error) {
 	unlock := s.LockUser(userID)
 	defer unlock()
-	return s.resolveBootstrapLocked(ctx, db, request, now)
+	return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncResult, error) {
+		return s.resolveBootstrapLocked(sessionCtx, db, userID, request, now)
+	})
 }
 
 func (s *Store) ResolveBootstrapForGeneration(ctx context.Context, userID string, generation int64, request BootstrapResolutionRequest, now time.Time) (SyncResult, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (SyncResult, error) {
-		return s.resolveBootstrapLocked(ctx, db, request, now)
+		return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncResult, error) {
+			return s.resolveBootstrapLocked(sessionCtx, db, userID, request, now)
+		})
 	})
 }
 
-func (s *Store) resolveBootstrapLocked(ctx context.Context, db *sql.DB, request BootstrapResolutionRequest, now time.Time) (SyncResult, error) {
+func (s *Store) resolveBootstrapLocked(ctx context.Context, db *sql.DB, userID string, request BootstrapResolutionRequest, now time.Time) (SyncResult, error) {
 	syncRequest, payloadHash, err := validateBootstrapResolutionRequest(request)
 	if err != nil {
 		return SyncResult{}, err
@@ -85,7 +92,14 @@ func (s *Store) resolveBootstrapLocked(ctx context.Context, db *sql.DB, request 
 	if err != nil {
 		return SyncResult{}, err
 	}
-	return recordBootstrapResponse(ctx, tx, request, syncRequest, application, revision, changed, payloadHash, now)
+	result, err := recordBootstrapResponse(ctx, tx, request, syncRequest, application, revision, changed, payloadHash, now)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	if changed || request.Strategy == BootstrapReplaceRemote {
+		s.invalidateAccountCache(userID)
+	}
+	return result, nil
 }
 
 func validateBootstrapResolutionRequest(request BootstrapResolutionRequest) (SyncRequest, [sha256.Size]byte, error) {

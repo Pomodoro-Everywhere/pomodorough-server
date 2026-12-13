@@ -77,7 +77,7 @@
 
   // The controls of a task row, by class. A render rebuilds the row, so a
   // control is known by its class and its row's task, not by its node.
-  const TASK_CONTROLS = Object.freeze(["task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
+  const TASK_CONTROLS = Object.freeze(["task-focus", "task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
 
   // Whether two task controls (taskControlAt) are the same control of the
   // same task; null is no control.
@@ -95,11 +95,11 @@
 
   // Sticky bars overlay the scrolling page, so the scroller reserves their
   // measured height: focus and anchor scrolling then stop clear of them.
-  function reserveScrollEdge(document, edge, bar) {
+  function reserveScrollEdge(document, edge, bar, inset = 0) {
     const root = document?.documentElement;
     if (!root?.style) return;
     const height = bar && !bar.hidden ? bar.getBoundingClientRect?.().height || 0 : 0;
-    root.style[edge] = height > 0 ? `${height}px` : "";
+    root.style[edge] = height > 0 ? `${height + inset}px` : "";
   }
 
   function setTextOnChange(element, text) {
@@ -121,14 +121,21 @@
   function renderDialTickMarks(document, elements, count = 60) {
     if (!elements?.dialTicks) return;
     const total = Math.max(1, Math.min(240, Math.round(count) || 0));
+    const existingCount = elements.dialTicks.childElementCount ?? elements.dialTicks.children?.length ?? 0;
+    if (elements.dialTicks._pomodoroughTickCount === total && existingCount === total) {
+      if (elements.dialProgress?.style && elements.dialProgress.style.strokeDasharray !== String(DIAL_CIRCUMFERENCE)) {
+        elements.dialProgress.style.strokeDasharray = String(DIAL_CIRCUMFERENCE);
+      }
+      return;
+    }
     elements.dialTicks.replaceChildren();
     const namespace = "http://www.w3.org/2000/svg";
     const fragment = document.createDocumentFragment();
     for (let index = 0; index < total; index += 1) {
       const angle = (index * 360 / total - 90) * (Math.PI / 180);
       const major = index % 5 === 0;
-      const innerRadius = major ? 117 : 122;
-      const outerRadius = 128;
+      const innerRadius = major ? 110 : 115;
+      const outerRadius = 120;
       const line = document.createElementNS(namespace, "line");
       line.setAttribute("x1", String(140 + Math.cos(angle) * innerRadius));
       line.setAttribute("y1", String(140 + Math.sin(angle) * innerRadius));
@@ -138,6 +145,7 @@
       fragment.append(line);
     }
     elements.dialTicks.append(fragment);
+    elements.dialTicks._pomodoroughTickCount = total;
     if (elements.dialProgress?.style) {
       elements.dialProgress.style.strokeDasharray = String(DIAL_CIRCUMFERENCE);
       elements.dialProgress.style.strokeDashoffset = String(DIAL_CIRCUMFERENCE);
@@ -204,6 +212,12 @@
       super(state, external, use);
       this.notice = notice;
       this.screenObservers = screenObservers;
+      this.durations = this.elements.durationForm?.querySelector?.(".durations");
+      this.durationPreview = this.durations?.querySelector(".duration-preview");
+      this.durations?.querySelector("summary")?.addEventListener("click", () => { this.restoreDurations = false; });
+      this.elements.dial?.addEventListener?.("click", () => {
+        if (this.running && this.durations) this.durations.open = true;
+      });
     }
 
     actions() {
@@ -251,6 +265,10 @@
       this.renderScreens();
       for (const observer of this.screenObservers) observer(state.activeScreen);
       if (focus) button.focus();
+      const tabs = button.closest?.(".screen-nav");
+      if (tabs && this.host.getComputedStyle?.(tabs)?.position === "fixed") {
+        this.host.scrollTo?.({ top: 0, behavior: "instant" });
+      }
     }
 
     handleScreenKeydown(event) {
@@ -278,6 +296,7 @@
       const status = state.ready ? use.getWorkspaceReadModel().canonical.status : state.timer.status;
       const active = ["running", "paused"].includes(status);
       const blocked = use.controlsBlocked();
+      this.renderDurationPanel(status);
       for (const button of elements.phaseButtons) {
         const selected = button.dataset.phase === state.selectedPhase;
         button.setAttribute("aria-pressed", String(selected));
@@ -291,6 +310,23 @@
       elements.autoStartBreaks.checked = state.autoStartBreaks;
       elements.autoStartBreaks.disabled = blocked;
       this.renderVersion();
+    }
+
+    renderDurationPanel(status) {
+      if (!this.durations) return;
+      const minutes = this.elements.durationInputs.map((input) => this.state.durationsMs[input.name] / 60_000);
+      setTextOnChange(this.durationPreview, minutes.join(" / "));
+      const running = status === "running";
+      if (this.running === running) return;
+      this.running = running;
+      // Leave an open editor alone when a different device starts a session.
+      if (running) {
+        this.restoreDurations = this.durations.open && !this.durations.contains(this.document.activeElement);
+        if (this.restoreDurations) this.durations.open = false;
+      } else if (this.restoreDurations) {
+        this.durations.open = true;
+        this.restoreDurations = false;
+      }
     }
 
     appVersion() {
@@ -311,24 +347,25 @@
       const { state, use, elements, document } = this;
       const selectedTaskId = state.selectedTaskId || "";
       const selectedTaskAvailable = state.tasks.some((task) => task.id === selectedTaskId);
-      elements.taskSelector.replaceChildren();
+      const options = [];
       const noTask = document.createElement("option");
       noTask.value = "";
       noTask.textContent = use.tr("pattern.noTask", {}, "No task");
-      elements.taskSelector.append(noTask);
+      options.push(noTask);
       if (selectedTaskId && !selectedTaskAvailable) {
         const unavailable = document.createElement("option");
         unavailable.value = selectedTaskId;
         unavailable.textContent = use.tr("pattern.taskUnavailable", {}, "Selected task unavailable");
         unavailable.disabled = true;
-        elements.taskSelector.append(unavailable);
+        options.push(unavailable);
       }
       for (const task of state.tasks) {
         const option = document.createElement("option");
         option.value = task.id;
         option.textContent = task.title;
-        elements.taskSelector.append(option);
+        options.push(option);
       }
+      elements.taskSelector.replaceChildren(...options);
       elements.taskSelector.value = selectedTaskId;
       elements.taskSelector.disabled = use.controlsBlocked();
     }
@@ -421,6 +458,13 @@
   class TimerView extends ViewPart {
     constructor(state, external, use) {
       super(state, external, use);
+      const dial = this.elements.dial;
+      this.watchDialLabels(dial);
+      this.phaseSky = dial?.querySelector?.(".phase-sky");
+      this.daylight = dial?.querySelector?.(".daylight");
+      this.radiance = dial?.querySelector?.(".radiance");
+      this.stars = dial?.querySelector?.(".stars");
+      this.reducedMotion = this.host.matchMedia?.("(prefers-reduced-motion: reduce)");
       this.originalDocumentTitle = String(this.document?.title ?? "");
       this.wakeLockSentinel = null;
       this.wakeLockRequest = null;
@@ -429,6 +473,7 @@
       this.timerDockObserver = null;
       this.timerDockOnScreen = new Map();
       this.timerDockRoomWatched = false;
+      this.bottomTabsHeight = 0;
       this.timerDockWaiting = false;
       this.timerDockReserves = null;
       this.timerDockInline = false;
@@ -455,6 +500,7 @@
       this.timerDockOnScreen.clear();
       this.timerDockMeasureDue = true;
       this.watchTimerDockRoom();
+      this.measureBottomTabs();
       if (typeof host.IntersectionObserver !== "function") {
         // No geometry reports: keep the dock up on the Timer screen.
         for (const original of originals) this.timerDockOnScreen.set(original, false);
@@ -462,13 +508,30 @@
         return;
       }
       this.timerDockObserver ??= new host.IntersectionObserver(
-        (entries) => this.recordTimerDockGeometry(entries), { threshold: TIMER_DOCK_ON_SCREEN_RATIO }
+        (entries) => this.recordTimerDockGeometry(entries), {
+          threshold: TIMER_DOCK_ON_SCREEN_RATIO,
+          rootMargin: `0px 0px -${this.bottomTabsHeight}px 0px`
+        }
       );
       for (const original of originals) {
         this.timerDockObserver.unobserve(original);
         this.timerDockObserver.observe(original);
       }
       this.renderTimerDock();
+    }
+
+    // Fixed tabs reduce the usable viewport. Both the observer and keyboard
+    // scrolling must exclude the bar, including its safe-area padding.
+    measureBottomTabs() {
+      const tabs = this.document.querySelector?.(".screen-nav");
+      const fixed = tabs && this.host.getComputedStyle?.(tabs)?.position === "fixed";
+      const height = fixed ? Math.ceil(tabs.getBoundingClientRect().height) : 0;
+      if (height === this.bottomTabsHeight) return false;
+      this.bottomTabsHeight = height;
+      this.document.documentElement.style.setProperty("--bottom-tabs", `${height}px`);
+      this.timerDockObserver?.disconnect();
+      this.timerDockObserver = null;
+      return true;
     }
 
     // Scrolling and resizing move the Timer panel against the bottom edge.
@@ -479,17 +542,19 @@
     watchTimerDockRoom() {
       if (this.timerDockRoomWatched) return;
       this.timerDockRoomWatched = true;
+      const resize = () => {
+        this.timerDockMeasureDue = true;
+        if (this.measureBottomTabs()) this.watchTimerDock();
+        else this.renderTimerDock();
+      };
       if (typeof this.host.ResizeObserver === "function") {
-        new this.host.ResizeObserver(() => {
-          this.timerDockMeasureDue = true;
-          this.renderTimerDock();
-        }).observe(this.elements.timerDock);
+        const observer = new this.host.ResizeObserver(resize);
+        observer.observe(this.elements.timerDock);
+        const tabs = this.document.querySelector?.(".screen-nav");
+        if (tabs) observer.observe(tabs);
       }
       this.host.addEventListener?.("scroll", () => this.renderTimerDock(), { passive: true });
-      this.host.addEventListener?.("resize", () => {
-        this.timerDockMeasureDue = true;
-        this.renderTimerDock();
-      }, { passive: true });
+      this.host.addEventListener?.("resize", resize, { passive: true });
     }
 
     recordTimerDockGeometry(entries) {
@@ -507,7 +572,7 @@
       const dockHeight = dock.getBoundingClientRect?.().height;
       const viewportHeight = this.document.documentElement?.clientHeight;
       if (![panelTop, dockHeight, viewportHeight].every(Number.isFinite)) return false;
-      return panelTop > viewportHeight - dockHeight;
+      return panelTop > viewportHeight - dockHeight - this.bottomTabsHeight;
     }
 
     // The dock's height at the bottom edge decides its place. The inline
@@ -575,14 +640,14 @@
     renderTimerDockEdge(dock, { atEdge, focused }) {
       const waits = atEdge && this.timerDockWaits(dock);
       const reserves = atEdge && !waits;
-      const reserved = reserves ? this.timerDockEdgeHeight : null;
+      const reserved = reserves ? this.timerDockEdgeHeight + this.bottomTabsHeight : null;
       if (this.timerDockReserves === reserved && this.timerDockWaiting === waits) return;
       // A dock that is not shown cannot keep focus; the original control takes it over.
       if (focused && (dock.hidden || waits)) this.elements.timerToggle.focus?.({ preventScroll: true });
       dock.classList?.toggle("timer-dock-waiting", waits);
       this.timerDockWaiting = waits;
       this.timerDockReserves = reserved;
-      reserveScrollEdge(this.document, "scrollPaddingBottom", reserves ? dock : null);
+      reserveScrollEdge(this.document, "scrollPaddingBottom", reserves ? dock : null, this.bottomTabsHeight);
     }
 
     // The 250 ms render loop calls this, so the dock changes only on a difference.
@@ -627,20 +692,75 @@
 
     renderTimerClock(timer, view) {
       const { state, use, elements } = this;
-      elements.timerDisplay.textContent = view.timeText;
-      elements.timerDisplay.dateTime = `PT${Math.floor(view.totalSeconds / 60)}M${view.seconds}S`;
+      if (elements.timerDisplay.textContent !== view.timeText) elements.timerDisplay.textContent = view.timeText;
+      const dateTime = `PT${Math.floor(view.totalSeconds / 60)}M${view.seconds}S`;
+      if (elements.timerDisplay.dateTime !== dateTime) elements.timerDisplay.dateTime = dateTime;
       elements.timerDisplay.setAttribute("aria-label", this.timerClockLabel(timer, view));
-      elements.phaseLabel.textContent = use.phaseLabel(timer.phase).toUpperCase();
-      elements.timerDetail.textContent = this.timerDetailText(timer, view.status);
+      const phaseText = use.phaseLabel(timer.phase).toUpperCase();
+      if (elements.phaseLabel.textContent !== phaseText) elements.phaseLabel.textContent = phaseText;
+      setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
       const breakProgress = state.readModel?.cadence.longBreakProgress ?? 0;
-      elements.longBreakProgress.textContent = `${"●".repeat(breakProgress)}${"○".repeat(4 - breakProgress)}`;
+      setTextOnChange(elements.longBreakProgress, `${"●".repeat(breakProgress)}${"○".repeat(4 - breakProgress)}`);
       elements.longBreakProgress.setAttribute("aria-label", use.tr(
         "timer.pomodoroProgress", { count: breakProgress, total: 4 },
         `Pomodoro progress: ${breakProgress} of 4 today`
       ));
-      elements.dial.dataset.status = view.status;
-      elements.dialProgress.style.strokeDashoffset = String(DIAL_CIRCUMFERENCE * (1 - view.progress));
+      if (elements.dial.dataset.status !== view.status) elements.dial.dataset.status = view.status;
+      if (elements.dial.dataset.phase !== timer.phase) elements.dial.dataset.phase = timer.phase;
+      const offset = String(DIAL_CIRCUMFERENCE * (1 - view.progress));
+      if (elements.dialProgress.style.strokeDashoffset !== offset) {
+        elements.dialProgress.style.strokeDashoffset = offset;
+      }
+      this.renderSky(view, timer.phase);
       this.renderDocumentTitle(timer, view);
+    }
+
+    // Only the center stays clear of stars, snow and dark ridges. Use a backing
+    // wherever a wrapped translation or large text reaches beyond that area.
+    watchDialLabels(dial) {
+      const board = dial?.querySelector?.(".dial-center");
+      if (!board || typeof this.host.ResizeObserver !== "function") return;
+      const labels = Array.from(board.children);
+      const observer = new this.host.ResizeObserver(() => {
+        const diameter = dial.clientWidth * 264 / 280;
+        if (!diameter) return;
+        const top = (dial.clientHeight - diameter) / 2;
+        for (const label of labels) {
+          const y = (board.offsetTop + board.clientTop + label.offsetTop - top) / diameter;
+          const bottom = y + label.offsetHeight / diameter;
+          const width = label.offsetWidth / diameter;
+          const limit = bottom <= 0.54 ? 0.76 : bottom <= 0.62 ? 0.55 : bottom <= 0.66 ? 0.42 : 0.22;
+          label.classList.toggle("clear-sky", y >= 0.26 && bottom <= 0.75 && width <= limit);
+        }
+      });
+      for (const item of [dial, board, ...labels]) observer.observe(item);
+    }
+
+    renderSky({ progress, status }, phase) {
+      if (!this.phaseSky) return;
+      const active = status === "running" || status === "paused";
+      const journey = active && !this.reducedMotion?.matches ? Math.min(1, Math.max(0, progress)) : 0.5;
+      const position = 2 * journey - 1;
+      const x = 16 * position;
+      const y = 4 * position * position - 2;
+      const transform = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
+      if (this.skyTransform === transform && this.skyPhase === phase) return;
+      this.skyTransform = transform;
+      this.skyPhase = phase;
+      const focus = phase === "focus";
+      const visibility = focus ? Math.min(1, Math.max(0, (0.88 - journey) / 0.16)) : 1;
+      const night = focus ? Math.max(0, (journey - 0.88) / 0.12) : 1 - 0.45 * position ** 2;
+      this.daylight.setAttribute("opacity", focus ? visibility : 0);
+      this.radiance.setAttribute("opacity", focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night);
+      this.phaseSky.setAttribute("transform", transform);
+      this.phaseSky.setAttribute("opacity", visibility);
+      this.stars.setAttribute("opacity", night > 0 ? 1 : 0);
+      if (!night) return;
+      for (const star of this.stars.children) {
+        const distance = Math.hypot(50 + x - star.getAttribute("cx"), 18 + y - star.getAttribute("cy"));
+        const clearance = focus ? 1 : Math.min(1, Math.max(0, (distance - 7) / 6));
+        star.setAttribute("opacity", clearance * night ** (0.5 / star.getAttribute("r")) * 0.9);
+      }
     }
 
     // An ended timer has no time left, even one finished early whose Core view
@@ -746,19 +866,13 @@
       const { use, elements } = this;
       if (status === "running") {
         elements.timerToggle.textContent = use.tr("timer.pause", {}, "Pause");
-        elements.timerInstruction.textContent = use.tr(
-          "timer.instruction.running", {}, "Service underway. Continue here or on another device."
-        );
       } else if (status === "paused") {
         elements.timerToggle.textContent = use.tr("timer.resume", {}, "Resume");
-        elements.timerInstruction.textContent = use.tr(
-          "timer.instruction.paused", {}, "Held at this stop. Resume when ready."
-        );
       } else {
         const label = use.phaseLabel(timer.phase).toLowerCase();
         elements.timerToggle.textContent = use.tr("timer.start", { phase: label }, `Start ${label}`);
-        elements.timerInstruction.textContent = this.terminalTimerInstruction(status);
       }
+      setTextOnChange(elements.timerInstruction, this.terminalTimerInstruction(status));
     }
 
     terminalTimerInstruction(status) {
@@ -777,7 +891,7 @@
       if (status === "superseded") return use.tr(
         "timer.instruction.superseded", {}, "Another device is carrying this timer."
       );
-      return use.tr("timer.instruction.idle", {}, "Choose a pattern, then start the clock.");
+      return "";
     }
 
     renderTimerControls(timer, view) {
@@ -1002,14 +1116,14 @@
       return empty;
     }
 
-    historyItemLabel(item, phaseKey) {
+    historyItemLabel(item, phaseKey, taskTitles = null) {
       const { state, use, document } = this;
       const label = document.createElement("span");
       label.className = "history-phase";
       label.textContent = use.phaseLabel(phaseKey);
       const task = document.createElement("small");
       task.className = "history-task";
-      task.textContent = this.historyTaskContext(item, state.tasks);
+      task.textContent = this.historyTaskContext(item, taskTitles || state.tasks);
       const status = document.createElement("small");
       status.className = "history-status";
       status.textContent = use.tr(
@@ -1029,7 +1143,7 @@
       return label;
     }
 
-    historyListItem(item) {
+    historyListItem(item, taskTitles = null) {
       const { use, document } = this;
       const phaseKey = use.phaseConfig()[item.phase] ? item.phase : "focus";
       const dateValue = item.completedAt || item.endedAt || item.occurredAt || item.createdAt;
@@ -1046,7 +1160,7 @@
       const duration = document.createElement("span");
       duration.className = "history-duration";
       duration.textContent = this.historyDurationText(item);
-      listItem.append(stamp, this.historyItemLabel(item, phaseKey), date, duration);
+      listItem.append(stamp, this.historyItemLabel(item, phaseKey, taskTitles), date, duration);
       return listItem;
     }
 
@@ -1075,15 +1189,15 @@
       const { state, use, elements } = this;
       const arrivals = this.arrivalHistoryItems(state.history);
       setTextOnChange(elements.historyCount, String(arrivals.length).padStart(3, "0"));
-      elements.historyList.replaceChildren();
       if (arrivals.length === 0) {
-        elements.historyList.append(this.emptyHistoryItem());
+        elements.historyList.replaceChildren(this.emptyHistoryItem());
         return;
       }
-      const sorted = [...arrivals].sort((left, right) =>
-        use.historyDateMs(right) - use.historyDateMs(left)
-      );
-      for (const item of sorted) elements.historyList.append(this.historyListItem(item));
+      const taskTitles = new Map(state.tasks.map((task) => [task.id, task.title]));
+      const sorted = arrivals
+        .map((item) => ({ item, timeMs: use.historyDateMs(item) }))
+        .sort((left, right) => right.timeMs - left.timeMs);
+      elements.historyList.replaceChildren(...sorted.map(({ item }) => this.historyListItem(item, taskTitles)));
     }
 
     arrivalHistoryItems(history) {
@@ -1099,8 +1213,10 @@
       const { use } = this;
       const taskId = this.effectiveHistoryTaskId(item);
       if (!taskId) return use.tr("history.unassigned", {}, "Unassigned");
-      return tasks.find((candidate) => candidate.id === taskId)?.title
-        || use.tr("history.deletedTask", {}, "Deleted task");
+      const title = tasks instanceof Map
+        ? tasks.get(taskId)
+        : tasks.find((candidate) => candidate.id === taskId)?.title;
+      return title || use.tr("history.deletedTask", {}, "Deleted task");
     }
 
     historyStatusLabel(item) {
@@ -1187,6 +1303,23 @@
       return remove;
     }
 
+    taskFocusButton(task, blocked) {
+      const { document, state, use } = this;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "task-focus";
+      button.textContent = use.tr("phase.focus", {}, "Focus");
+      button.setAttribute("aria-label", `${use.tr("pattern.nextTask", {}, "Focus task")}, ${task.title}`);
+      button.setAttribute("aria-pressed", String(state.selectedTaskId === task.id));
+      button.title = use.tr("pattern.nextTask.detail", {}, "Applies to the current running focus timer and the next timer.");
+      button.disabled = blocked;
+      button.addEventListener("click", () => {
+        if (use.controlsBlocked() || this.taskRenameUnsettled(task.id) || state.selectedTaskId === task.id) return;
+        use.issueSelectedTaskOperation(task.id);
+      });
+      return button;
+    }
+
     taskRenameButton(task, blocked) {
       const { use, document } = this;
       const rename = document.createElement("button");
@@ -1203,14 +1336,16 @@
 
     // While a title is edited, the row's actions become Save and Cancel, so a
     // touch user can finish or abandon the edit without a keyboard.
-    // A task with a rename that has not settled keeps Rename and Delete
+    // A task with a rename that has not settled keeps its actions
     // focusable but announced as unavailable (aria-disabled), and they do
     // nothing: a disabled button would drop the focus that follows the task
     // to its new row (focusedTaskControl). They open again in place when the
     // rename settles (settleTaskRenameHold).
     taskRowControls(task, blocked) {
       if (this.taskRename?.taskId !== task.id) {
-        const buttons = [this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)];
+        const buttons = [
+          this.taskFocusButton(task, blocked), this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)
+        ];
         if (this.taskRenameUnsettled(task.id)) for (const button of buttons) button.setAttribute("aria-disabled", "true");
         return buttons;
       }
@@ -1361,12 +1496,12 @@
       for (const taskId of [rename.taskId, rename.renamedTaskId]) this.showTaskRenameHold(taskId);
     }
 
-    // Shows the Rename and Delete of the task's row closed or open, as
+    // Shows the actions of the task's row closed or open, as
     // taskRenameUnsettled says, in place: a render would rebuild the rows and
     // move focus off the node the rename's own render put it on.
     showTaskRenameHold(taskId) {
       const unsettled = this.taskRenameUnsettled(taskId);
-      const buttons = this.taskRowElement(taskId)?.querySelectorAll(".task-rename, .task-delete") || [];
+      const buttons = this.taskRowElement(taskId)?.querySelectorAll(".task-focus, .task-rename, .task-delete") || [];
       for (const button of buttons) {
         if (unsettled) button.setAttribute("aria-disabled", "true");
         else button.removeAttribute("aria-disabled");

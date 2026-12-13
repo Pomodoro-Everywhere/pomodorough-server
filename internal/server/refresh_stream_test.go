@@ -17,6 +17,7 @@ import (
 )
 
 func TestHTTPRefreshReuseClosesOnlyRevokedSessionStreams(t *testing.T) {
+	t.Parallel()
 	for _, generation := range []int64{1, 2} {
 		t.Run(fmt.Sprintf("generation-%d", generation), func(t *testing.T) {
 			fixture := refreshStreamFixture(t, generation)
@@ -61,6 +62,7 @@ func TestHTTPRefreshReuseClosesOnlyRevokedSessionStreams(t *testing.T) {
 }
 
 func TestHTTPRefreshRotationKeepsExistingStreamAndNewTokensValid(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.streamKeepaliveInterval = time.Hour
 	testServer := httptest.NewServer(fixture.handler)
@@ -84,6 +86,7 @@ func TestHTTPRefreshRotationKeepsExistingStreamAndNewTokensValid(t *testing.T) {
 }
 
 func TestHTTPInvalidRefreshDoesNotDisconnectStream(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.streamKeepaliveInterval = time.Hour
 	testServer := httptest.NewServer(fixture.handler)
@@ -104,6 +107,7 @@ func TestHTTPInvalidRefreshDoesNotDisconnectStream(t *testing.T) {
 }
 
 func TestHTTPRefreshReuseWriteFailureKeepsStreamSubscribed(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.streamKeepaliveInterval = time.Hour
 	testServer := httptest.NewServer(fixture.handler)
@@ -137,6 +141,7 @@ func TestHTTPRefreshReuseWriteFailureKeepsStreamSubscribed(t *testing.T) {
 }
 
 func TestRefreshReuseDisconnectUsesCommittedGeneration(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	hub := fixture.application.hub
 	old, unsubscribeOld := hub.subscribe(fixture.userID, 1, "same-session", "same-device")

@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,8 +19,8 @@ import (
 // faithful stand-in for Sync ingestion and restore Sync-ingestion coverage
 // at scale: a fast paging-scale retarget runs in every CI gate, while the
 // ten-thousand-command ingestion (paging-256 plus HLC-10k chunking through
-// the production Sync path) runs in the scheduled scale workflow via
-// POMODOROUGH_SCALE_INGESTION=1.
+// the production Sync path) and concurrent paged-sync race gate run in the
+// scheduled scale workflow via POMODOROUGH_SCALE_INGESTION=1.
 
 func s68ScaleIngestionEnabled() bool {
 	return os.Getenv("POMODOROUGH_SCALE_INGESTION") == "1"
@@ -215,4 +216,57 @@ func TestS68SyncIngestionTenThousandHistoriesAndRetarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	s68AssertRetargetApplied(t, second, retarget.ID, commands[total-1].TimerID, "task-s68-scale")
+}
+
+func runS68PagedSyncWorker(ctx context.Context, userStore *Store, db *sql.DB, userID string, now time.Time, worker int) error {
+	const total = 260
+	device := fmt.Sprintf("device-s68-race-%d", worker)
+	prefix := fmt.Sprintf("s68-race-%d", worker)
+	commands := s68ScaleCommands(device, now, 0, total, prefix)
+	first, err := userStore.Sync(ctx, db, userID, SyncRequest{DeviceID: device, Commands: commands}, now.Add(10*time.Minute))
+	if err != nil {
+		return err
+	}
+	if len(first.History) != total-1 || first.CanonicalTimer == nil || first.CanonicalTimer.ID != commands[total-1].TimerID {
+		return fmt.Errorf("worker %d first sync mismatch: history=%d canonical=%#v", worker, len(first.History), first.CanonicalTimer)
+	}
+	retarget := testTimerCommand(prefix+"-retarget", device, commands[total-1].TimerID, "retarget", total+1, now.Add(11*time.Minute))
+	retarget.TaskID = fmt.Sprintf("task-s68-race-%d", worker)
+	second, err := userStore.Sync(ctx, db, userID, SyncRequest{
+		DeviceID: device, LastRevision: first.Revision, Commands: []timer.Command{retarget},
+	}, now.Add(12*time.Minute))
+	if err != nil {
+		return err
+	}
+	if second.CanonicalTimer == nil || second.CanonicalTimer.TaskID != retarget.TaskID {
+		return fmt.Errorf("worker %d retarget task mismatch: %#v", worker, second.CanonicalTimer)
+	}
+	return nil
+}
+
+func TestS68ConcurrentPagedSyncUnderRace(t *testing.T) {
+	if !s68ScaleIngestionEnabled() {
+		t.Skip("set POMODOROUGH_SCALE_INGESTION=1 to run concurrent paged-sync race coverage")
+	}
+	t.Parallel()
+	ctx := context.Background()
+	const workers = 2
+	errs := make(chan error, workers)
+	var group sync.WaitGroup
+	for worker := range workers {
+		userStore, db, userID, now := openTestUser(t, fmt.Sprintf("s68-race-worker-%d", worker))
+		t.Cleanup(func() { _ = db.Close() })
+		group.Add(1)
+		go func(worker int, userStore *Store, db *sql.DB, userID string, now time.Time) {
+			defer group.Done()
+			errs <- runS68PagedSyncWorker(ctx, userStore, db, userID, now, worker)
+		}(worker, userStore, db, userID, now)
+	}
+	group.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }

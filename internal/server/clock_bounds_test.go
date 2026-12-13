@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseOperationClockAcceptsBoundariesAndOldOfflineOperations(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name       string
@@ -35,6 +36,7 @@ func TestParseOperationClockAcceptsBoundariesAndOldOfflineOperations(t *testing.
 }
 
 func TestParseSyncRequestAcceptsMaximumSafeSequenceAndCounter(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	payload.Commands[0].DeviceSequence = int64Pointer(maxSafeInteger)
@@ -50,6 +52,7 @@ func TestParseSyncRequestAcceptsMaximumSafeSequenceAndCounter(t *testing.T) {
 }
 
 func TestRevisionRequestBoundsAcceptMaximumAndRejectMaximumPlusOne(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
 	for _, testCase := range []struct {
 		name  string

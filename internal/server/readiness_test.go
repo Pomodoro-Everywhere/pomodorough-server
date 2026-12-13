@@ -48,6 +48,7 @@ func (function readinessCoreFunc) Call(ctx context.Context, operation string, in
 }
 
 func TestS6ReadinessHealthyWithoutDependencySideEffects(t *testing.T) {
+	t.Parallel()
 	fixture := newReadinessTestFixture(t)
 	coreArtifact := filepath.Join("..", "sharedcore", "pomodorough_core.wasm")
 	before := readinessSnapshot(t, fixture.dataDir, fixture.ledgerDir, fixture.webRoot, coreArtifact)
@@ -62,6 +63,7 @@ func TestS6ReadinessHealthyWithoutDependencySideEffects(t *testing.T) {
 }
 
 func TestS8ReadinessMetadataDigestMatchesGeneratedAsset(t *testing.T) {
+	t.Parallel()
 	contents, err := os.ReadFile(filepath.Join("..", "..", "web", "shared-core-metadata.js"))
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +75,7 @@ func TestS8ReadinessMetadataDigestMatchesGeneratedAsset(t *testing.T) {
 }
 
 func TestS6ReadinessAssetDigestsMatchWebDirectory(t *testing.T) {
+	t.Parallel()
 	for _, asset := range readinessAssets {
 		contents, err := os.ReadFile(filepath.Join("..", "..", "web", asset.name))
 		if err != nil {
@@ -86,6 +89,7 @@ func TestS6ReadinessAssetDigestsMatchWebDirectory(t *testing.T) {
 }
 
 func TestS6NewReadinessRequiresAssetsAndCore(t *testing.T) {
+	t.Parallel()
 	fixture := newReadinessTestFixture(t)
 	application, err := New(fixture.application.cfg, fixture.application.store, fixture.application.logger)
 	if err != nil {
@@ -101,6 +105,7 @@ func TestS6NewReadinessRequiresAssetsAndCore(t *testing.T) {
 }
 
 func TestS6NewForTrafficReadinessRequiresCoreAndAssets(t *testing.T) {
+	t.Parallel()
 	fixture := newReadinessTestFixture(t)
 	_, err := NewForTraffic(fixture.application.cfg, fixture.application.store, fixture.application.logger, nil)
 	if err == nil {
@@ -114,6 +119,7 @@ func TestS6NewForTrafficReadinessRequiresCoreAndAssets(t *testing.T) {
 }
 
 func TestS6ReadinessFailsClosedForKeyStorageLedgerAndDatabase(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		code   string
 		mutate func(*testing.T, readinessTestFixture)
@@ -144,6 +150,7 @@ func TestS6ReadinessFailsClosedForKeyStorageLedgerAndDatabase(t *testing.T) {
 }
 
 func TestS6ReadinessRejectsInvalidAccountLifecycle(t *testing.T) {
+	t.Parallel()
 	fixture := newReadinessTestFixture(t)
 	digest := sha256.Sum256([]byte(fixture.userID))
 	path := filepath.Join(fixture.ledgerDir, fmt.Sprintf("account-%x.json", digest))
@@ -155,6 +162,7 @@ func TestS6ReadinessRejectsInvalidAccountLifecycle(t *testing.T) {
 }
 
 func TestS6ReadinessRejectsMissingCorruptAndUnsafeWebAssets(t *testing.T) {
+	t.Parallel()
 	tests := map[string]func(*testing.T, readinessTestFixture){
 		"missing": func(t *testing.T, fixture readinessTestFixture) {
 			if err := os.Remove(filepath.Join(fixture.webRoot, "index.html")); err != nil {
@@ -191,6 +199,7 @@ func TestS6ReadinessRejectsMissingCorruptAndUnsafeWebAssets(t *testing.T) {
 }
 
 func TestS6ReadinessRejectsWrongCoreProvenance(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"shared-core-metadata.js", "pomodorough_core.wasm"} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newReadinessTestFixture(t)
@@ -204,6 +213,7 @@ func TestS6ReadinessRejectsWrongCoreProvenance(t *testing.T) {
 }
 
 func TestS6ReadinessRejectsUnavailableOrWrongCoreRuntime(t *testing.T) {
+	t.Parallel()
 	tests := map[string]readinessCore{
 		"missing": nil,
 		"unavailable": readinessCoreFunc(func(context.Context, string, []byte) ([]byte, error) {
@@ -226,6 +236,7 @@ func TestS6ReadinessRejectsUnavailableOrWrongCoreRuntime(t *testing.T) {
 }
 
 func TestS6ReadinessTimeoutAndCancellationFailClosed(t *testing.T) {
+	t.Parallel()
 	t.Run("timeout", func(t *testing.T) {
 		fixture := newReadinessTestFixture(t)
 		fixture.application.readinessTimeout = 20 * time.Millisecond
@@ -248,6 +259,7 @@ func TestS6ReadinessTimeoutAndCancellationFailClosed(t *testing.T) {
 }
 
 func TestS6ReadinessSupportsConcurrentProbes(t *testing.T) {
+	t.Parallel()
 	fixture := newReadinessTestFixture(t)
 	const probeCount = 8
 	errors := make(chan string, probeCount)

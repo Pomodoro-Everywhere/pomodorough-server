@@ -17,6 +17,7 @@ import (
 )
 
 func TestHTTPBootstrapPreviewWithoutDeadlineDoesNotMutateAndKeepRemoteDoesNotPublish(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	syncPayload := validSyncRequestJSON(now)
@@ -79,6 +80,7 @@ func TestHTTPBootstrapPreviewWithoutDeadlineDoesNotMutateAndKeepRemoteDoesNotPub
 }
 
 func TestHTTPStreamDropsOwnMaterializationRevisionEcho(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	ctx := context.Background()
 	db, err := fixture.userStore.OpenExistingUser(ctx, fixture.userID)
@@ -138,6 +140,7 @@ func TestHTTPStreamDropsOwnMaterializationRevisionEcho(t *testing.T) {
 }
 
 func TestHTTPSyncRevisionSaturationReturnsConflictWithoutMutation(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	db, err := fixture.userStore.OpenExistingUser(context.Background(), fixture.userID)
 	if err != nil {
@@ -167,6 +170,7 @@ func TestHTTPSyncRevisionSaturationReturnsConflictWithoutMutation(t *testing.T) 
 }
 
 func TestHTTPBootstrapMergeIsIdempotentAndMapsConflicts(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	title := "Bootstrap task"
@@ -215,6 +219,7 @@ func TestHTTPBootstrapMergeIsIdempotentAndMapsConflicts(t *testing.T) {
 }
 
 func TestHTTPBootstrapReplaceAndBearerDeviceMatch(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	if response := postAuthenticatedJSON(t, fixture, "/api/v1/sync", validSyncRequestJSON(now)); response.Code != http.StatusOK {
@@ -260,6 +265,7 @@ func TestHTTPBootstrapReplaceAndBearerDeviceMatch(t *testing.T) {
 }
 
 func TestHTTPConcurrentBootstrapCASPublishesOneRevision(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	payloads := []bootstrapResolutionRequestJSON{
@@ -304,6 +310,7 @@ func TestHTTPConcurrentBootstrapCASPublishesOneRevision(t *testing.T) {
 }
 
 func TestHTTPSyncRejectsChangedAndDuplicateTimerTaskIDs(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	payload := validSyncRequestJSON(now)
@@ -346,6 +353,7 @@ func TestHTTPSyncRejectsChangedAndDuplicateTimerTaskIDs(t *testing.T) {
 }
 
 func TestHTTPBootstrapResolveRequiresMutationAuthenticationAndCompleteArrays(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	payload := emptyBootstrapResolutionJSON("resolution-http-auth-0001", fixture.deviceID, 0, store.BootstrapKeepRemote)
 	request, response := newJSONRequest(t, http.MethodPost, "https://pomodorough.egigoka.me/api/v1/bootstrap/resolve", payload)

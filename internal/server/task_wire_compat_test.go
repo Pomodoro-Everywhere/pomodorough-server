@@ -60,6 +60,7 @@ func decodeSyncResult(t *testing.T, response *httptest.ResponseRecorder) store.S
 }
 
 func TestTaskWireNewClaimsOmitDeviceID(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	body := syncBodyWithTaskDevice(t, nil, nil)
 	var decoded map[string]any
@@ -84,6 +85,7 @@ func TestTaskWireNewClaimsOmitDeviceID(t *testing.T) {
 }
 
 func TestTaskWireRetainedMatchingDeviceIDAccepted(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	device := "device-0001"
 	body := syncBodyWithTaskDevice(t, &device, nil)
@@ -98,6 +100,7 @@ func TestTaskWireRetainedMatchingDeviceIDAccepted(t *testing.T) {
 }
 
 func TestTaskWireMismatchedDeviceIDRejected(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	device := "device-0002"
 	body := syncBodyWithTaskDevice(t, &device, nil)
@@ -108,6 +111,7 @@ func TestTaskWireMismatchedDeviceIDRejected(t *testing.T) {
 }
 
 func TestTaskWireUnknownFieldStillRejected(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	body := syncBodyWithTaskDevice(t, nil, map[string]any{"ownerId": "tab-1"})
 	response := postSyncBytes(t, fixture, body)
@@ -117,6 +121,7 @@ func TestTaskWireUnknownFieldStillRejected(t *testing.T) {
 }
 
 func TestTaskWireMixedBatchAndExactRetry(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	payload := validSyncRequestJSON(now)

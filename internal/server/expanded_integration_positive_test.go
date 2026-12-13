@@ -9,6 +9,7 @@ import (
 )
 
 func TestCookieLogoutInvalidatesTheServerSession(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	logout := httptest.NewRequest(http.MethodPost, "https://pomodorough.egigoka.me/api/v1/auth/logout", nil)
 	addWebAuthentication(logout, fixture)

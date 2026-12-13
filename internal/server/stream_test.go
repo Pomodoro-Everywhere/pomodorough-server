@@ -14,6 +14,7 @@ import (
 )
 
 func TestHTTPStreamRequiresAuthenticationAndIgnoresLastEventIDOnReconnect(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/stream", nil)
 	response := httptest.NewRecorder()
@@ -54,6 +55,7 @@ func TestHTTPStreamRequiresAuthenticationAndIgnoresLastEventIDOnReconnect(t *tes
 }
 
 func TestHTTPStreamSuppressesDuplicatesAndSendsKeepalive(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.streamKeepaliveInterval = 10 * time.Millisecond
 	testServer := httptest.NewServer(fixture.handler)
@@ -93,6 +95,7 @@ func TestHTTPStreamSuppressesDuplicatesAndSendsKeepalive(t *testing.T) {
 }
 
 func TestHTTPLogoutClosesExistingSessionStream(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	streamDone := startOpenNativeStream(t, fixture)
 
@@ -107,6 +110,7 @@ func TestHTTPLogoutClosesExistingSessionStream(t *testing.T) {
 }
 
 func TestHTTPDeviceRevocationClosesExistingDeviceStream(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	streamDone := startOpenNativeStream(t, fixture)
 
@@ -154,6 +158,7 @@ func assertStreamHandlerReturns(t *testing.T, done <-chan struct{}) {
 }
 
 func TestHTTPStreamWriteFailureReturnsAndUnsubscribes(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	w := &failingStreamWriter{header: make(http.Header)}
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/stream", nil)

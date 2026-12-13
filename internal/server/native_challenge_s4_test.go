@@ -18,6 +18,7 @@ type nativeChallengeS4Response struct {
 }
 
 func TestS4NativeChallengeSequentialReplayRejectedAcrossDevices(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	sign := configureNativeChallengeS4(t, &fixture)
 	challenge := issueNativeChallengeS4(t, fixture.application)
@@ -34,6 +35,7 @@ func TestS4NativeChallengeSequentialReplayRejectedAcrossDevices(t *testing.T) {
 }
 
 func TestS4NativeChallengeFailedVerificationDoesNotConsume(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	sign := configureNativeChallengeS4(t, &fixture)
 	challenge := issueNativeChallengeS4(t, fixture.application)
@@ -50,6 +52,7 @@ func TestS4NativeChallengeFailedVerificationDoesNotConsume(t *testing.T) {
 }
 
 func TestS4NativeChallengeRejectsUnissuedSealedValue(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	sign := configureNativeChallengeS4(t, &fixture)
 	challenge := authn.NativeChallenge{Nonce: "unissued-nonce", ExpiresAt: time.Now().Add(time.Minute).Unix()}
@@ -66,6 +69,7 @@ func TestS4NativeChallengeRejectsUnissuedSealedValue(t *testing.T) {
 }
 
 func TestS4NativeChallengeConcurrentReplayAcrossAccounts(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	sign := configureNativeChallengeS4(t, &fixture)
 	challenge := issueNativeChallengeS4(t, fixture.application)

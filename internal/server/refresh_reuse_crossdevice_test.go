@@ -10,6 +10,7 @@ import (
 )
 
 func TestHTTPRefreshReuseCrossDeviceSessionSurvives(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.streamKeepaliveInterval = time.Hour
 	db, err := fixture.userStore.OpenExistingUser(t.Context(), fixture.userID)

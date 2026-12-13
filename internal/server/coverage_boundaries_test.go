@@ -15,6 +15,7 @@ import (
 )
 
 func TestRequestRuntimeErrorPreservesItsCause(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("store unavailable")
 	wrapped := &requestRuntimeError{cause: cause}
 
@@ -33,6 +34,7 @@ func TestRequestRuntimeErrorPreservesItsCause(t *testing.T) {
 }
 
 func TestAuthenticationCookiesPreserveSecurityBoundaries(t *testing.T) {
+	t.Parallel()
 	expiresAt := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 
 	t.Run("web session", func(t *testing.T) {
@@ -73,6 +75,7 @@ func TestAuthenticationCookiesPreserveSecurityBoundaries(t *testing.T) {
 }
 
 func TestInternalErrorsKeepDetailsOutOfResponses(t *testing.T) {
+	t.Parallel()
 	server := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	cause := errors.New("database password leaked")
 

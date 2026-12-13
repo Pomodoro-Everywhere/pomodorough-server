@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -25,8 +24,6 @@ const (
 	OAuthStateLifetime = 10 * time.Minute
 	ChallengeLifetime  = 5 * time.Minute
 )
-
-var userIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32}$`)
 
 var (
 	ErrInvalidToken = errors.New("invalid token")
@@ -73,7 +70,16 @@ func UserID(secret []byte, issuer, subject string) string {
 }
 
 func ValidateUserID(id string) bool {
-	return userIDPattern.MatchString(id)
+	if len(id) != UserIDLength {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		ch := id[i]
+		if !((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func NewOpaqueToken(userID string) (token string, hash [sha256.Size]byte, err error) {

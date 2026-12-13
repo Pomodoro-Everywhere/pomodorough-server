@@ -46,7 +46,7 @@ function tabButtonBlock() {
 }
 
 function tabLabelBlock() {
-  return blockOf(".screen-nav button span,");
+  return blockOf(".screen-nav button strong {");
 }
 
 test("R50-S05 nav derives arrangement from usable container width", () => {
@@ -82,58 +82,17 @@ test("R50-S05 tabs wrap and shrink instead of escaping the segment", () => {
   assert.match(label, /overflow-wrap:\s*anywhere/);
 });
 
-test("R50-S05 narrow nav stacks to full-width rows from container width", () => {
-  const marker = "@container (max-width: 24rem)";
-  let start = -1;
-  let cursor = 0;
-  let navScope = "";
-  for (;;) {
-    const next = appCss.indexOf(marker, cursor);
-    if (next < 0) break;
-    start = next;
-    cursor = next + marker.length;
-    const scope = appCss.slice(start, start + 1200);
-    if (scope.includes(".screen-nav")) navScope = scope;
-  }
-  assert.ok(start >= 0, "nav stacking container rule exists");
-  assert.ok(navScope.length > 0, "a 24rem container block targets .screen-nav");
-  assert.match(navScope, /\.screen-nav \[role="tablist"\]\s*\{[^}]*display:\s*grid/);
-  assert.match(navScope, /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(navScope, /\.screen-nav button\s*\{[^}]*width:\s*100%/);
-  assert.ok(!/font-size:\s*0/.test(navScope), "stacking never shrinks text");
-  assert.ok(!/display:\s*none/.test(navScope), "stacking never hides tabs");
-});
-
-test("R50-S05 folded and inset budgets stack to full-width rows", () => {
-  const marker = "@container (max-width: 24rem)";
-  let thresholdRem = 0;
-  let cursor = 0;
-  for (;;) {
-    const next = appCss.indexOf(marker, cursor);
-    if (next < 0) break;
-    cursor = next + 1;
-    if (appCss.slice(next, next + 1200).includes(".screen-nav")) thresholdRem = 24;
-  }
-  assert.equal(thresholdRem, 24, "nav stacking threshold parses from CSS");
-  const button = tabButtonBlock();
-  assert.match(button, /min-width:\s*0/, "stacked buttons shrink from parsed zero minimum");
-  const cases = [
-    { viewport: 960, segment: 300, root: 32, pad: 28.8, label: "960 fold 200% first segment" },
-    { viewport: 320, segment: 320, root: 32, pad: 28.8, label: "320 200% full width" },
-    { viewport: 320, segment: 232, root: 32, pad: 28.8, label: "320 200% with 44px insets" },
-    { viewport: 960, segment: 300, root: 16, pad: 14.4, label: "960 fold default text" },
-  ];
-  for (const item of cases) {
-    const usable = item.segment - 2 * item.pad;
-    assert.ok(usable > 0, `${item.label} leaves usable width`);
-    // The parsed 24rem query fires above every folded/narrow usable width,
-    // so the container grids to minmax(0,1fr) full-width rows (pinned above).
-    assert.ok(thresholdRem * item.root > usable, `${item.label} stacking query fires`);
-    // Longest observed RTL label needs ~167px at 200%; stacked full-width
-    // rows clear it because buttons shrink to the parsed zero minimum.
-    const need = item.root === 32 ? 167 : 110;
-    assert.ok(usable >= need, `${item.label} stacked row fits labels`);
-  }
+test("R50-S05 narrow folds stack, phone tabs keep both labels on one row", () => {
+  const nav = blockOf("@container (max-width: 18rem)", appCss.indexOf("/* Keep bottom tabs"));
+  const [phone, fold] = nav.split("@media (width > 640px)");
+  assert.match(phone, /@media \(max-width: 640px\)/);
+  assert.match(phone, /\.screen-nav button svg\s*\{[^}]*display:\s*none/);
+  assert.match(phone, /\.screen-nav button\s*\{[^}]*min-height:\s*44px/);
+  assert.doesNotMatch(phone, /grid-template-columns|font-size|strong/);
+  assert.match(fold, /\.screen-nav \[role="tablist"\]\s*\{[^}]*display:\s*grid/);
+  assert.match(fold, /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(fold, /\.screen-nav button\s*\{[^}]*width:\s*100%/);
+  assert.doesNotMatch(fold, /font-size|display:\s*none/);
 });
 
 function navFixture(t) {
@@ -203,7 +162,7 @@ test("R50-S05 tab identity, selection style, and narrow fallback are preserved",
   assert.match(appHtml, /id="tasksTab"[^>]*role="tab"[^>]*aria-selected="false"[^>]*aria-controls="tasksScreen"/);
   assert.match(appHtml, /<a id="skipTimerLink" class="skip-link" href="#timer-workbench"/);
   assert.match(appCss, /\.screen-nav button\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--platform\)/);
-  assert.match(appCss, /\.screen-nav button\[aria-selected="true"\]\s*\{[^}]*border-left-color:\s*var\(--signal\)/);
+  assert.match(appCss, /\.screen-nav button\[aria-selected="true"\] svg\s*\{[^}]*color:\s*var\(--ticket\)/);
   const narrowStart = appCss.indexOf("@media (max-width: 640px)");
   assert.ok(narrowStart >= 0, "narrow fallback exists");
   const narrow = appCss.slice(narrowStart, narrowStart + 3000);

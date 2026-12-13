@@ -12,6 +12,7 @@ import (
 )
 
 func TestUnavailableAndUnauthenticatedRoutes(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	tests := []struct {
 		name     string
@@ -43,6 +44,7 @@ func TestUnavailableAndUnauthenticatedRoutes(t *testing.T) {
 }
 
 func TestCookieMutationRejectsInvalidCSRF(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		origin string
@@ -79,6 +81,7 @@ func TestCookieMutationRejectsInvalidCSRF(t *testing.T) {
 }
 
 func TestInvalidAuthorizationDoesNotFallBackToCookie(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/me", nil)
 	request.Header.Set("Authorization", "Bearer invalid")
@@ -91,6 +94,7 @@ func TestInvalidAuthorizationDoesNotFallBackToCookie(t *testing.T) {
 }
 
 func TestBearerSyncRejectsDifferentDevice(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	body, err := json.Marshal(syncRequestJSON{DeviceID: "device-0002", LastRevision: int64Pointer(0), Commands: []syncCommandJSON{}})
 	if err != nil {
@@ -107,6 +111,7 @@ func TestBearerSyncRejectsDifferentDevice(t *testing.T) {
 }
 
 func TestRefreshReuseRevokesNativeSession(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	if response := postRefresh(t, fixture, fixture.refreshToken); response.Code != http.StatusOK {
 		t.Fatalf("initial refresh status=%d body=%s", response.Code, response.Body.String())

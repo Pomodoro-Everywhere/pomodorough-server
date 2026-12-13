@@ -155,7 +155,9 @@ func (s *Store) Sync(ctx context.Context, db *sql.DB, userID string, request Syn
 	}
 	unlock := s.LockUser(userID)
 	defer unlock()
-	return s.syncLocked(ctx, db, request, now)
+	return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncResult, error) {
+		return s.syncLocked(sessionCtx, db, userID, request, now)
+	})
 }
 
 func (s *Store) SyncForGeneration(ctx context.Context, userID string, generation int64, request SyncRequest, now time.Time) (SyncResult, error) {
@@ -163,106 +165,115 @@ func (s *Store) SyncForGeneration(ctx context.Context, userID string, generation
 		return SyncResult{}, err
 	}
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (SyncResult, error) {
-		return s.syncLocked(ctx, db, request, now)
+		return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncResult, error) {
+			return s.syncLocked(sessionCtx, db, userID, request, now)
+		})
 	})
 }
 
-func (s *Store) syncLocked(ctx context.Context, db *sql.DB, request SyncRequest, now time.Time) (SyncResult, error) {
+func (s *Store) syncLocked(ctx context.Context, db *sql.DB, userID string, request SyncRequest, now time.Time) (SyncResult, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("begin sync: %w", err)
 	}
 	defer tx.Rollback()
-
 	if _, err := tx.ExecContext(ctx, `INSERT INTO devices(id, platform, created_at_ms, last_seen_at_ms, revoked_at_ms)
 		VALUES (?, 'web', ?, ?, NULL)
 		ON CONFLICT(id) DO UPDATE SET last_seen_at_ms = excluded.last_seen_at_ms`, request.DeviceID, now.UnixMilli(), now.UnixMilli()); err != nil {
 		return SyncResult{}, fmt.Errorf("record sync device: %w", err)
 	}
-
 	applied, err := applyOperations(ctx, tx, request)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	reduction, err := reduceAccount(ctx, tx, now)
+	reduced, err := s.reduceAccountWithCache(ctx, tx, userID, now)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	projectionChanged, err := timerProjectionChanged(ctx, tx, reduction.timer)
+	projectionChanged, persistedSessions, err := detectTimerProjectionChange(ctx, tx, reduced)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	revision := reduction.revision
-	if applied.changed || projectionChanged {
-		revision, err = safeRevisionIncrement(revision)
-		if err != nil {
-			return SyncResult{}, err
-		}
-	}
-	if err := persistReduction(ctx, tx, reduction, revision); err != nil {
-		return SyncResult{}, err
-	}
-	result, err := resultFromReduction(ctx, reduction, revision, now, &request)
+	revision, err := nextSyncRevision(reduced.reduction.revision, applied.changed || projectionChanged)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	if err := persistCanonicalHead(ctx, tx, reduction, result); err != nil {
+	if err := persistSyncReduction(ctx, tx, reduced, revision, applied.changed, projectionChanged, persistedSessions); err != nil {
+		return SyncResult{}, err
+	}
+	result, canonicalHLC, err := buildSyncResultFromCached(ctx, tx, &reduced, revision, now, &request)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	if err := persistCanonicalHead(ctx, tx, reduced.reduction, result); err != nil {
 		return SyncResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return SyncResult{}, fmt.Errorf("commit sync: %w", err)
 	}
-	addAcknowledgements(&result, request, applied, reduction)
+	s.storeCachedProjection(userID, reduced, revision, canonicalHLC)
+	addAcknowledgements(&result, request, applied, reduced.reduction)
 	result.Changed = applied.changed || projectionChanged
 	return result, nil
+}
+
+func nextSyncRevision(revision int64, changed bool) (int64, error) {
+	if !changed {
+		return revision, nil
+	}
+	return safeRevisionIncrement(revision)
 }
 
 func (s *Store) materializeProjection(ctx context.Context, db *sql.DB, userID string, now time.Time) (SyncResult, error) {
 	unlock := s.LockUser(userID)
 	defer unlock()
-	return s.materializeProjectionLocked(ctx, db, now)
+	return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncResult, error) {
+		return s.materializeProjectionLocked(sessionCtx, db, userID, now)
+	})
 }
 
 func (s *Store) materializeProjectionForGeneration(ctx context.Context, userID string, generation int64, now time.Time) (SyncResult, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (SyncResult, error) {
-		return s.materializeProjectionLocked(ctx, db, now)
+		return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncResult, error) {
+			return s.materializeProjectionLocked(sessionCtx, db, userID, now)
+		})
 	})
 }
 
-func (s *Store) materializeProjectionLocked(ctx context.Context, db *sql.DB, now time.Time) (SyncResult, error) {
+func (s *Store) materializeProjectionLocked(ctx context.Context, db *sql.DB, userID string, now time.Time) (SyncResult, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("begin projection materialization: %w", err)
 	}
 	defer tx.Rollback()
-	reduction, err := reduceAccount(ctx, tx, now)
+	reduced, err := s.reduceAccountWithCache(ctx, tx, userID, now)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	changed, err := timerProjectionChanged(ctx, tx, reduction.timer)
+	changed, persistedSessions, err := detectTimerProjectionChange(ctx, tx, reduced)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	revision := reduction.revision
+	revision, err := nextSyncRevision(reduced.reduction.revision, changed)
+	if err != nil {
+		return SyncResult{}, err
+	}
 	if changed {
-		revision, err = safeRevisionIncrement(revision)
-		if err != nil {
-			return SyncResult{}, err
-		}
-		if err := persistReduction(ctx, tx, reduction, revision); err != nil {
+		if err := persistReductionDiff(ctx, tx, reduced, revision, true, persistedSessions); err != nil {
 			return SyncResult{}, err
 		}
 	}
-	result, err := resultFromReduction(ctx, reduction, revision, now, nil)
+	result, canonicalHLC, err := buildSyncResultFromCached(ctx, tx, &reduced, revision, now, nil)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	if err := persistCanonicalHead(ctx, tx, reduction, result); err != nil {
+	if err := persistCanonicalHead(ctx, tx, reduced.reduction, result); err != nil {
 		return SyncResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return SyncResult{}, fmt.Errorf("commit projection materialization: %w", err)
 	}
+	s.storeCachedProjection(userID, reduced, revision, canonicalHLC)
 	result.Changed = changed
 	return result, nil
 }
@@ -361,9 +372,55 @@ func applyOperations(ctx context.Context, tx *sql.Tx, request SyncRequest) (oper
 	return application, nil
 }
 
+type timerOperationStatements struct {
+	selectByID       *sql.Stmt
+	selectBySequence *sql.Stmt
+	insert           *sql.Stmt
+}
+
+func prepareTimerOperationStatements(ctx context.Context, tx *sql.Tx) (*timerOperationStatements, error) {
+	selectByID, err := tx.PrepareContext(ctx, `SELECT id, device_id, device_sequence, timer_id, task_id, command_type, phase,
+		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms
+		FROM timer_commands WHERE id = ?`)
+	if err != nil {
+		return nil, fmt.Errorf("prepare command id lookup: %w", err)
+	}
+	selectBySequence, err := tx.PrepareContext(ctx, `SELECT id FROM timer_commands WHERE device_id = ? AND device_sequence = ?`)
+	if err != nil {
+		_ = selectByID.Close()
+		return nil, fmt.Errorf("prepare device sequence lookup: %w", err)
+	}
+	insert, err := tx.PrepareContext(ctx, `INSERT INTO timer_commands(
+		id, device_id, device_sequence, timer_id, task_id, command_type, phase, planned_duration_ms,
+		occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter, observed_elapsed_ms
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		_ = selectBySequence.Close()
+		_ = selectByID.Close()
+		return nil, fmt.Errorf("prepare timer command insert: %w", err)
+	}
+	return &timerOperationStatements{
+		selectByID: selectByID, selectBySequence: selectBySequence, insert: insert,
+	}, nil
+}
+
+func (stmts *timerOperationStatements) close() {
+	_ = stmts.insert.Close()
+	_ = stmts.selectBySequence.Close()
+	_ = stmts.selectByID.Close()
+}
+
 func applyTimerOperations(ctx context.Context, tx *sql.Tx, deviceID string, commands []timer.Command, application *operationApplication) error {
+	if len(commands) == 0 {
+		return nil
+	}
+	stmts, err := prepareTimerOperationStatements(ctx, tx)
+	if err != nil {
+		return err
+	}
+	defer stmts.close()
 	for _, command := range commands {
-		existing, err := loadCommand(ctx, tx, command.ID)
+		existing, err := loadCommand(ctx, stmts.selectByID, command.ID)
 		if err == nil {
 			if !sameCommand(existing, command, deviceID) {
 				application.commandRejections[command.ID] = timer.Outcome{Outcome: "rejected", Reason: "command ID already used with different payload"}
@@ -374,7 +431,7 @@ func applyTimerOperations(ctx context.Context, tx *sql.Tx, deviceID string, comm
 			return fmt.Errorf("check command id: %w", err)
 		}
 		var existingID string
-		err = tx.QueryRowContext(ctx, `SELECT id FROM timer_commands WHERE device_id = ? AND device_sequence = ?`, deviceID, command.DeviceSequence).Scan(&existingID)
+		err = stmts.selectBySequence.QueryRowContext(ctx, deviceID, command.DeviceSequence).Scan(&existingID)
 		if err == nil {
 			application.commandRejections[command.ID] = timer.Outcome{Outcome: "rejected", Reason: "device sequence already used"}
 			continue
@@ -382,10 +439,7 @@ func applyTimerOperations(ctx context.Context, tx *sql.Tx, deviceID string, comm
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check device sequence: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO timer_commands(
-			id, device_id, device_sequence, timer_id, task_id, command_type, phase, planned_duration_ms,
-			occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter, observed_elapsed_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := stmts.insert.ExecContext(ctx,
 			command.ID, deviceID, command.DeviceSequence, command.TimerID, nullString(command.TaskID), command.Type, command.Phase,
 			command.PlannedDurationMs, command.OccurredAt.UTC().Format(time.RFC3339Nano), command.OccurredAt.UnixMilli(),
 			command.HLCWallMs, command.HLCCounter, command.ObservedElapsedMs,
@@ -398,8 +452,24 @@ func applyTimerOperations(ctx context.Context, tx *sql.Tx, deviceID string, comm
 }
 
 func applyTaskOperations(ctx context.Context, tx *sql.Tx, deviceID string, operations []task.Operation, application *operationApplication) error {
+	if len(operations) == 0 {
+		return nil
+	}
+	selectStmt, err := tx.PrepareContext(ctx, `SELECT id, device_id, task_id, operation_type, title, occurred_at, hlc_wall_ms, hlc_counter
+		FROM task_operations WHERE id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare task operation lookup: %w", err)
+	}
+	defer selectStmt.Close()
+	insertStmt, err := tx.PrepareContext(ctx, `INSERT INTO task_operations(
+		id, device_id, task_id, operation_type, title, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare task operation insert: %w", err)
+	}
+	defer insertStmt.Close()
 	for _, operation := range operations {
-		existing, err := loadTaskOperation(ctx, tx, operation.ID)
+		existing, err := loadTaskOperation(ctx, selectStmt, operation.ID)
 		if err == nil {
 			if !sameTaskOperation(existing, operation, deviceID) {
 				application.taskRejections[operation.ID] = TaskAcknowledgement{
@@ -411,9 +481,7 @@ func applyTaskOperations(ctx context.Context, tx *sql.Tx, deviceID string, opera
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check task operation id: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO task_operations(
-			id, device_id, task_id, operation_type, title, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, operation.ID, deviceID, operation.TaskID, operation.Type,
+		if _, err := insertStmt.ExecContext(ctx, operation.ID, deviceID, operation.TaskID, operation.Type,
 			operation.Title, operation.OccurredAt.UTC().Format(time.RFC3339Nano), operation.OccurredAt.UnixMilli(), operation.HLCWallMs, operation.HLCCounter); err != nil {
 			return fmt.Errorf("insert task operation: %w", err)
 		}
@@ -423,8 +491,24 @@ func applyTaskOperations(ctx context.Context, tx *sql.Tx, deviceID string, opera
 }
 
 func applyDurationOperations(ctx context.Context, tx *sql.Tx, deviceID string, operations []DurationOperation, application *operationApplication) error {
+	if len(operations) == 0 {
+		return nil
+	}
+	selectStmt, err := tx.PrepareContext(ctx, `SELECT id, device_id, phase, duration_ms, occurred_at, hlc_wall_ms, hlc_counter
+		FROM duration_operations WHERE id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare duration operation lookup: %w", err)
+	}
+	defer selectStmt.Close()
+	insertStmt, err := tx.PrepareContext(ctx, `INSERT INTO duration_operations(
+		id, device_id, phase, duration_ms, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare duration operation insert: %w", err)
+	}
+	defer insertStmt.Close()
 	for _, operation := range operations {
-		existing, err := loadDurationOperation(ctx, tx, operation.ID)
+		existing, err := loadDurationOperation(ctx, selectStmt, operation.ID)
 		if err == nil {
 			if !sameDurationOperation(existing, operation, deviceID) {
 				application.durationRejections[operation.ID] = DurationAcknowledgement{
@@ -436,9 +520,7 @@ func applyDurationOperations(ctx context.Context, tx *sql.Tx, deviceID string, o
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check duration operation id: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO duration_operations(
-			id, device_id, phase, duration_ms, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, operation.ID, deviceID, operation.Phase, operation.DurationMs,
+		if _, err := insertStmt.ExecContext(ctx, operation.ID, deviceID, operation.Phase, operation.DurationMs,
 			operation.OccurredAt.UTC().Format(time.RFC3339Nano), operation.OccurredAt.UnixMilli(), operation.HLCWallMs, operation.HLCCounter); err != nil {
 			return fmt.Errorf("insert duration operation: %w", err)
 		}
@@ -448,8 +530,24 @@ func applyDurationOperations(ctx context.Context, tx *sql.Tx, deviceID string, o
 }
 
 func applyAutoStartOperations(ctx context.Context, tx *sql.Tx, deviceID string, operations []AutoStartOperation, application *operationApplication) error {
+	if len(operations) == 0 {
+		return nil
+	}
+	selectStmt, err := tx.PrepareContext(ctx, `SELECT id, device_id, enabled, occurred_at, hlc_wall_ms, hlc_counter
+		FROM auto_start_operations WHERE id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare auto-start operation lookup: %w", err)
+	}
+	defer selectStmt.Close()
+	insertStmt, err := tx.PrepareContext(ctx, `INSERT INTO auto_start_operations(
+		id, device_id, enabled, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare auto-start operation insert: %w", err)
+	}
+	defer insertStmt.Close()
 	for _, operation := range operations {
-		existing, err := loadAutoStartOperation(ctx, tx, operation.ID)
+		existing, err := loadAutoStartOperation(ctx, selectStmt, operation.ID)
 		if err == nil {
 			if !sameAutoStartOperation(existing, operation, deviceID) {
 				application.autoStartRejections[operation.ID] = AutoStartAcknowledgement{
@@ -461,9 +559,7 @@ func applyAutoStartOperations(ctx context.Context, tx *sql.Tx, deviceID string, 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check auto-start operation id: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO auto_start_operations(
-			id, device_id, enabled, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
-		) VALUES (?, ?, ?, ?, ?, ?, ?)`, operation.ID, deviceID, operation.Enabled,
+		if _, err := insertStmt.ExecContext(ctx, operation.ID, deviceID, operation.Enabled,
 			operation.OccurredAt.UTC().Format(time.RFC3339Nano), operation.OccurredAt.UnixMilli(), operation.HLCWallMs, operation.HLCCounter); err != nil {
 			return fmt.Errorf("insert auto-start operation: %w", err)
 		}
@@ -473,8 +569,24 @@ func applyAutoStartOperations(ctx context.Context, tx *sql.Tx, deviceID string, 
 }
 
 func applySelectedTaskOperations(ctx context.Context, tx *sql.Tx, deviceID string, operations []SelectedTaskOperation, application *operationApplication) error {
+	if len(operations) == 0 {
+		return nil
+	}
+	selectStmt, err := tx.PrepareContext(ctx, `SELECT id, device_id, task_id, occurred_at, hlc_wall_ms, hlc_counter
+		FROM selected_task_operations WHERE id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare selected-task operation lookup: %w", err)
+	}
+	defer selectStmt.Close()
+	insertStmt, err := tx.PrepareContext(ctx, `INSERT INTO selected_task_operations(
+		id, device_id, task_id, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare selected-task operation insert: %w", err)
+	}
+	defer insertStmt.Close()
 	for _, operation := range operations {
-		existing, err := loadSelectedTaskOperation(ctx, tx, operation.ID)
+		existing, err := loadSelectedTaskOperation(ctx, selectStmt, operation.ID)
 		if err == nil {
 			if !sameSelectedTaskOperation(existing, operation, deviceID) {
 				application.selectedTaskRejections[operation.ID] = SelectedTaskAcknowledgement{
@@ -486,9 +598,7 @@ func applySelectedTaskOperations(ctx context.Context, tx *sql.Tx, deviceID strin
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check selected-task operation id: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO selected_task_operations(
-			id, device_id, task_id, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter
-		) VALUES (?, ?, ?, ?, ?, ?, ?)`, operation.ID, deviceID, nullableString(operation.TaskID),
+		if _, err := insertStmt.ExecContext(ctx, operation.ID, deviceID, nullableString(operation.TaskID),
 			operation.OccurredAt.UTC().Format(time.RFC3339Nano), operation.OccurredAt.UnixMilli(), operation.HLCWallMs, operation.HLCCounter); err != nil {
 			return fmt.Errorf("insert selected-task operation: %w", err)
 		}
@@ -597,26 +707,11 @@ func persistReduction(ctx context.Context, tx *sql.Tx, reduction accountReductio
 	if err := validateCanonicalRevision(revision); err != nil {
 		return err
 	}
-	for commandID, outcome := range reduction.timer.Outcomes {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO command_outcomes(command_id, outcome, reason) VALUES (?, ?, ?)
-			ON CONFLICT(command_id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason`, commandID, outcome.Outcome, outcome.Reason); err != nil {
-			return fmt.Errorf("save command outcome: %w", err)
-		}
+	if err := persistCommandOutcomes(ctx, tx, reduction.timer.Outcomes); err != nil {
+		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM timer_sessions`); err != nil {
-		return fmt.Errorf("clear timer projection: %w", err)
-	}
-	for _, session := range reduction.timer.Sessions {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO timer_sessions(
-			timer_id, task_id, phase, status, planned_duration_ms, elapsed_at_anchor_ms, anchor_at_ms, started_at_ms,
-			ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			session.TimerID, nullString(session.TaskID), session.Phase, session.Status, session.PlannedDurationMs, session.ElapsedAtAnchorMs,
-			session.AnchorAt.UnixMilli(), session.StartedAt.UnixMilli(), unixMilli(session.EndedAt), session.LastCommandID,
-			nullString(session.TerminalCommandID), nullString(session.SupersededByTimerID),
-		); err != nil {
-			return fmt.Errorf("save timer projection: %w", err)
-		}
+	if err := persistTimerSessions(ctx, tx, reduction.timer.Sessions); err != nil {
+		return err
 	}
 	var currentTimerID any
 	if reduction.timer.Canonical != nil {
@@ -624,6 +719,51 @@ func persistReduction(ctx context.Context, tx *sql.Tx, reduction accountReductio
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE account_state SET revision = ?, current_timer_id = ? WHERE singleton = 1`, revision, currentTimerID); err != nil {
 		return fmt.Errorf("save account state: %w", err)
+	}
+	return nil
+}
+
+func persistCommandOutcomes(ctx context.Context, tx *sql.Tx, outcomes map[string]timer.Outcome) error {
+	if len(outcomes) == 0 {
+		return nil
+	}
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO command_outcomes(command_id, outcome, reason) VALUES (?, ?, ?)
+		ON CONFLICT(command_id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason`)
+	if err != nil {
+		return fmt.Errorf("prepare command outcome save: %w", err)
+	}
+	defer stmt.Close()
+	for commandID, outcome := range outcomes {
+		if _, err := stmt.ExecContext(ctx, commandID, outcome.Outcome, outcome.Reason); err != nil {
+			return fmt.Errorf("save command outcome: %w", err)
+		}
+	}
+	return nil
+}
+
+func persistTimerSessions(ctx context.Context, tx *sql.Tx, sessions []timer.Session) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM timer_sessions`); err != nil {
+		return fmt.Errorf("clear timer projection: %w", err)
+	}
+	if len(sessions) == 0 {
+		return nil
+	}
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO timer_sessions(
+		timer_id, task_id, phase, status, planned_duration_ms, elapsed_at_anchor_ms, anchor_at_ms, started_at_ms,
+		ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare timer projection save: %w", err)
+	}
+	defer stmt.Close()
+	for _, session := range sessions {
+		if _, err := stmt.ExecContext(ctx,
+			session.TimerID, nullString(session.TaskID), session.Phase, session.Status, session.PlannedDurationMs, session.ElapsedAtAnchorMs,
+			session.AnchorAt.UnixMilli(), session.StartedAt.UnixMilli(), unixMilli(session.EndedAt), session.LastCommandID,
+			nullString(session.TerminalCommandID), nullString(session.SupersededByTimerID),
+		); err != nil {
+			return fmt.Errorf("save timer projection: %w", err)
+		}
 	}
 	return nil
 }
@@ -862,13 +1002,11 @@ func selectedTaskAcknowledgements(operations []SelectedTaskOperation, applicatio
 	return acknowledgements
 }
 
-func loadCommand(ctx context.Context, source databaseQueryer, id string) (timer.Command, error) {
+func loadCommand(ctx context.Context, stmt *sql.Stmt, id string) (timer.Command, error) {
 	var command timer.Command
 	var occurredAt string
 	var taskID sql.NullString
-	err := source.QueryRowContext(ctx, `SELECT id, device_id, device_sequence, timer_id, task_id, command_type, phase,
-		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms
-		FROM timer_commands WHERE id = ?`, id).Scan(
+	err := stmt.QueryRowContext(ctx, id).Scan(
 		&command.ID, &command.DeviceID, &command.DeviceSequence, &command.TimerID, &taskID, &command.Type, &command.Phase,
 		&command.PlannedDurationMs, &occurredAt, &command.HLCWallMs, &command.HLCCounter, &command.ObservedElapsedMs,
 	)
@@ -883,11 +1021,10 @@ func loadCommand(ctx context.Context, source databaseQueryer, id string) (timer.
 	return command, nil
 }
 
-func loadTaskOperation(ctx context.Context, source databaseQueryer, id string) (task.Operation, error) {
+func loadTaskOperation(ctx context.Context, stmt *sql.Stmt, id string) (task.Operation, error) {
 	var operation task.Operation
 	var occurredAt string
-	err := source.QueryRowContext(ctx, `SELECT id, device_id, task_id, operation_type, title, occurred_at, hlc_wall_ms, hlc_counter
-		FROM task_operations WHERE id = ?`, id).Scan(&operation.ID, &operation.DeviceID, &operation.TaskID, &operation.Type,
+	err := stmt.QueryRowContext(ctx, id).Scan(&operation.ID, &operation.DeviceID, &operation.TaskID, &operation.Type,
 		&operation.Title, &occurredAt, &operation.HLCWallMs, &operation.HLCCounter)
 	if err != nil {
 		return task.Operation{}, err
@@ -899,11 +1036,10 @@ func loadTaskOperation(ctx context.Context, source databaseQueryer, id string) (
 	return operation, nil
 }
 
-func loadDurationOperation(ctx context.Context, source databaseQueryer, id string) (DurationOperation, error) {
+func loadDurationOperation(ctx context.Context, stmt *sql.Stmt, id string) (DurationOperation, error) {
 	var operation DurationOperation
 	var occurredAt string
-	err := source.QueryRowContext(ctx, `SELECT id, device_id, phase, duration_ms, occurred_at, hlc_wall_ms, hlc_counter
-		FROM duration_operations WHERE id = ?`, id).Scan(&operation.ID, &operation.DeviceID, &operation.Phase, &operation.DurationMs,
+	err := stmt.QueryRowContext(ctx, id).Scan(&operation.ID, &operation.DeviceID, &operation.Phase, &operation.DurationMs,
 		&occurredAt, &operation.HLCWallMs, &operation.HLCCounter)
 	if err != nil {
 		return DurationOperation{}, err
@@ -915,11 +1051,10 @@ func loadDurationOperation(ctx context.Context, source databaseQueryer, id strin
 	return operation, nil
 }
 
-func loadAutoStartOperation(ctx context.Context, source databaseQueryer, id string) (AutoStartOperation, error) {
+func loadAutoStartOperation(ctx context.Context, stmt *sql.Stmt, id string) (AutoStartOperation, error) {
 	var operation AutoStartOperation
 	var occurredAt string
-	err := source.QueryRowContext(ctx, `SELECT id, device_id, enabled, occurred_at, hlc_wall_ms, hlc_counter
-		FROM auto_start_operations WHERE id = ?`, id).Scan(&operation.ID, &operation.DeviceID, &operation.Enabled,
+	err := stmt.QueryRowContext(ctx, id).Scan(&operation.ID, &operation.DeviceID, &operation.Enabled,
 		&occurredAt, &operation.HLCWallMs, &operation.HLCCounter)
 	if err != nil {
 		return AutoStartOperation{}, err
@@ -931,12 +1066,11 @@ func loadAutoStartOperation(ctx context.Context, source databaseQueryer, id stri
 	return operation, nil
 }
 
-func loadSelectedTaskOperation(ctx context.Context, source databaseQueryer, id string) (SelectedTaskOperation, error) {
+func loadSelectedTaskOperation(ctx context.Context, stmt *sql.Stmt, id string) (SelectedTaskOperation, error) {
 	var operation SelectedTaskOperation
 	var occurredAt string
 	var taskID sql.NullString
-	err := source.QueryRowContext(ctx, `SELECT id, device_id, task_id, occurred_at, hlc_wall_ms, hlc_counter
-		FROM selected_task_operations WHERE id = ?`, id).Scan(&operation.ID, &operation.DeviceID, &taskID,
+	err := stmt.QueryRowContext(ctx, id).Scan(&operation.ID, &operation.DeviceID, &taskID,
 		&occurredAt, &operation.HLCWallMs, &operation.HLCCounter)
 	if err != nil {
 		return SelectedTaskOperation{}, err
@@ -985,6 +1119,9 @@ func (s *Store) History(ctx context.Context, db *sql.DB, userID string, now time
 }
 
 func (s *Store) HistoryForGeneration(ctx context.Context, userID string, generation int64, now time.Time) ([]timer.HistoryItem, int64, bool, error) {
+	if history, revision, ok, err := s.historyReadOnlyFast(ctx, userID, generation, now); err != nil || ok {
+		return history, revision, false, err
+	}
 	result, err := s.materializeProjectionForGeneration(ctx, userID, generation, now)
 	if err != nil {
 		return nil, 0, false, err
@@ -1009,6 +1146,10 @@ func loadCommands(ctx context.Context, source queryer) ([]timer.Command, error) 
 		return nil, fmt.Errorf("read timer commands: %w", err)
 	}
 	defer rows.Close()
+	return scanTimerCommands(rows)
+}
+
+func scanTimerCommands(rows *sql.Rows) ([]timer.Command, error) {
 	var commands []timer.Command
 	for rows.Next() {
 		var command timer.Command
@@ -1020,6 +1161,7 @@ func loadCommands(ctx context.Context, source queryer) ([]timer.Command, error) 
 			return nil, fmt.Errorf("scan timer command: %w", err)
 		}
 		command.TaskID = taskID.String
+		var err error
 		command.OccurredAt, err = time.Parse(time.RFC3339Nano, occurredAt)
 		if err != nil {
 			return nil, fmt.Errorf("parse stored command timestamp: %w", err)

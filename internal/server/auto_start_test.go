@@ -33,6 +33,7 @@ func autoStartOperationsRaw(t *testing.T, operations []syncAutoStartOperationJSO
 }
 
 func TestParseSyncAutoStartOmissionBoundaryAndLimit(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	payload.Commands = []syncCommandJSON{}
@@ -69,6 +70,7 @@ func TestParseSyncAutoStartOmissionBoundaryAndLimit(t *testing.T) {
 }
 
 func TestParseLegacyAutoStartClockRemainsValidWithFutureClientTime(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	payload.Commands = []syncCommandJSON{}
@@ -88,6 +90,7 @@ func TestParseLegacyAutoStartClockRemainsValidWithFutureClientTime(t *testing.T)
 }
 
 func TestParseBootstrapAutoStartDetectsOmittedEmptyAndLimits(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := emptyBootstrapResolutionJSON("resolution-auto-omitted", "device-0001", 0, store.BootstrapReplaceRemote)
 	request, response := newJSONRequest(t, http.MethodPost, "/api/v1/bootstrap/resolve", payload)
@@ -137,6 +140,7 @@ func TestParseBootstrapAutoStartDetectsOmittedEmptyAndLimits(t *testing.T) {
 }
 
 func TestParseAutoStartRejectsInvalidDuplicateNullAndKeepRemote(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name      string
@@ -204,6 +208,7 @@ func TestParseAutoStartRejectsInvalidDuplicateNullAndKeepRemote(t *testing.T) {
 }
 
 func TestHTTPAutoStartResponseFieldsAndBootstrapCompatibility(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	payload := validSyncRequestJSON(now)
@@ -250,6 +255,7 @@ func TestHTTPAutoStartResponseFieldsAndBootstrapCompatibility(t *testing.T) {
 }
 
 func TestHTTPLegacyBootstrapReplayNormalizesRequiredArrays(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	payload := emptyBootstrapResolutionJSON("resolution-legacy-json", fixture.deviceID, 0, store.BootstrapKeepRemote)
 	legacyPayload := `{"DeviceID":"device-0001","ExpectedRevision":0,"Strategy":"keep_remote","Commands":[],"TaskOperations":[],"DurationOperations":[]}`

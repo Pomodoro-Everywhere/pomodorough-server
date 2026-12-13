@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const appCss = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+const appHtml = fs.readFileSync(path.join(__dirname, "app.html"), "utf8");
 const landingCss = fs.readFileSync(path.join(__dirname, "landing.css"), "utf8");
 
 function forcedColorsBlock(css) {
@@ -30,7 +31,12 @@ test("PWA-09 forced colours mark the selected tab and the pressed phase with sys
   assert.match(rule[1], /forced-color-adjust:\s*none/);
   assert.match(rule[1], /color:\s*HighlightText/);
   assert.match(rule[1], /background:\s*Highlight/);
-  assert.match(block, /\.phase-button\[aria-pressed="true"\] \.phase-index\s*\{[^}]*color:\s*HighlightText/);
+});
+
+test("phase buttons have one name each", () => {
+  const phases = [...appHtml.matchAll(/<button class="phase-button"[^>]*>([\s\S]*?)<\/button>/g)];
+  const names = phases.map(([, body]) => body.replace(/<[^>]+>/g, "").trim());
+  assert.deepEqual(names, ["Focus", "Short break", "Long break"]);
 });
 
 test("PWA-10 app and landing footer links are at least 44 px tall", () => {
@@ -44,7 +50,6 @@ test("PWA-15 no app text is set below 11 px", () => {
   assert.ok(sizes.length > 20);
   const small = sizes.filter((size) => size < 0.6875);
   assert.deepEqual(small, [], `font sizes below 0.6875rem: ${small.join(", ")}`);
-  assert.match(appCss, /\.phase-index \{[^}]*font-size:\s*0\.6875rem/);
 });
 
 test("PWA-21 stacked sign-out recovery buttons share a left edge", () => {

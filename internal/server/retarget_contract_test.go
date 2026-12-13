@@ -13,6 +13,7 @@ func retargetTestClock(now time.Time) (string, *int64, *int64) {
 
 // S59: retarget lifecycle fields are echo-only with deterministic defaults.
 func TestS59RetargetAcceptsOmittedLifecycleWithDefaults(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	occurredAt, wallMs, counter := retargetTestClock(now)
 	command, err := parseCommand("device-a", syncCommandJSON{
@@ -30,6 +31,7 @@ func TestS59RetargetAcceptsOmittedLifecycleWithDefaults(t *testing.T) {
 }
 
 func TestS59RetargetNullUnassignAcceptsOmittedLifecycle(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	occurredAt, wallMs, counter := retargetTestClock(now)
 	command, err := parseCommand("device-a", syncCommandJSON{
@@ -46,6 +48,7 @@ func TestS59RetargetNullUnassignAcceptsOmittedLifecycle(t *testing.T) {
 }
 
 func TestS59NonRetargetStillRequiresLifecycle(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	occurredAt, wallMs, counter := retargetTestClock(now)
 	if _, err := parseCommand("device-a", syncCommandJSON{
@@ -60,6 +63,7 @@ func TestS59NonRetargetStillRequiresLifecycle(t *testing.T) {
 
 // S61: explicit null taskId is significant only for retarget unassign.
 func TestS61NonRetargetExplicitNullRejected(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	for _, commandType := range []struct{ commandType, phase string }{
 		{"pause", "focus"}, {"clear", "focus"}, {"start", "short_break"},
@@ -81,6 +85,7 @@ func TestS61NonRetargetExplicitNullRejected(t *testing.T) {
 
 // S58: null-vs-omitted wire distinction for retarget.
 func TestS58RetargetWireDistinguishesNullFromOmission(t *testing.T) {
+	t.Parallel()
 	var omitted syncCommandJSON
 	if err := json.Unmarshal([]byte(`{"id":"command-0001","deviceSequence":1,"timerId":"timer-000001",`+
 		`"type":"retarget","phase":"focus","plannedDurationMs":1500000,`+
@@ -114,6 +119,7 @@ func TestS58RetargetWireDistinguishesNullFromOmission(t *testing.T) {
 }
 
 func TestS58RetargetRequiresFocusPhase(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	occurredAt, wallMs, counter := retargetTestClock(now)
 	if _, err := parseCommand("device-a", syncCommandJSON{
@@ -129,6 +135,7 @@ func TestS58RetargetRequiresFocusPhase(t *testing.T) {
 
 // S58+S59: OpenAPI contract pins for retarget.
 func TestS58S59OpenAPIRetargetContract(t *testing.T) {
+	t.Parallel()
 	document := loadOpenAPIDocument(t)
 	schemas := openAPIMap(t, openAPIMap(t, document, "components"), "schemas")
 	commandType := openAPIMap(t, schemas, "CommandType")
@@ -179,6 +186,7 @@ func TestS58S59OpenAPIRetargetContract(t *testing.T) {
 // still rejects other types without them. Pinned via
 // x-required-except-retarget so spec/parser drift fails closed.
 func TestS64OpenAPILifecycleRequiredExceptRetarget(t *testing.T) {
+	t.Parallel()
 	document := loadOpenAPIDocument(t)
 	schemas := openAPIMap(t, openAPIMap(t, document, "components"), "schemas")
 	timerCommand := openAPIMap(t, schemas, "TimerCommand")

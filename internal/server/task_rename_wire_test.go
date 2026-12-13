@@ -24,6 +24,7 @@ func renameOperationJSON(now time.Time, id, fromTitle, toTitle string) syncTaskO
 }
 
 func TestParseTaskOperationsAcceptsCoreRename(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	upsert := validTaskOperationJSON(now, "Beta")
 	upsert.ID = "task-operation-0002"
@@ -40,6 +41,7 @@ func TestParseTaskOperationsAcceptsCoreRename(t *testing.T) {
 }
 
 func TestParseTaskOperationsRejectsRenameShapeAndCoreFailures(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	cases := []struct {
 		name, want string
@@ -74,6 +76,7 @@ func TestParseTaskOperationsRejectsRenameShapeAndCoreFailures(t *testing.T) {
 }
 
 func TestTaskWireRejectsRenameTitleOfWrongType(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	body := syncBodyWithTaskDevice(t, nil, map[string]any{"type": "rename", "title": 7})
 	if response := postSyncBytes(t, fixture, body); response.Code != http.StatusBadRequest {
@@ -84,6 +87,7 @@ func TestTaskWireRejectsRenameTitleOfWrongType(t *testing.T) {
 // Core trims only non-printable characters, so edge spaces are a normalized
 // title; a leading NUL is not.
 func TestTaskWireRejectsUnnormalizedRenameAsClientError(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	body := syncBodyWithTaskDevice(t, nil, map[string]any{"type": "rename", "title": "\u0000Beta"})
 	if response := postSyncBytes(t, fixture, body); response.Code != http.StatusBadRequest {
@@ -92,6 +96,7 @@ func TestTaskWireRejectsUnnormalizedRenameAsClientError(t *testing.T) {
 }
 
 func TestTaskWireRenameMovesTaskAndReplaysExactly(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	alpha := validTaskOperationJSON(now, "Alpha")

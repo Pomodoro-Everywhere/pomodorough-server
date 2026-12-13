@@ -65,6 +65,7 @@ function htmlElements() {
     node.disabled = /\bdisabled\b/.test(attributes);
     node.textContent = "";
     if (attributes.includes('id="')) elements.set("#" + node.id, node);
+    if (attributes.includes('class="screen-nav"')) elements.set(".screen-nav", node);
     if (!["meta", "link", "input", "img", "br", "hr"].includes(name)) stack.push(node);
   }
   return elements;

@@ -8,6 +8,7 @@ import (
 )
 
 func TestHistoricalStreamCompletionAcknowledgesServerReturn(t *testing.T) {
+	t.Parallel()
 	fixture := &protocolFixture{}
 	done, entered, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	fixture.streamHandlers.Store("stream", done)
@@ -33,6 +34,7 @@ func TestHistoricalStreamCompletionAcknowledgesServerReturn(t *testing.T) {
 }
 
 func TestHistoricalSSEReconnectReleasesAccountPermit(t *testing.T) {
+	t.Parallel()
 	fixture := newStreamingProtocolFixture(t)
 	client := fixture.clients[3]
 	for range 30 {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestDecodeJSONAcceptsJSONMediaTypes(t *testing.T) {
+	t.Parallel()
 	for _, contentType := range []string{"", "application/json", "application/json; charset=utf-8", "Application/JSON"} {
 		t.Run(contentType, func(t *testing.T) {
 			request := httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"timer"}`))
@@ -29,6 +30,7 @@ func TestDecodeJSONAcceptsJSONMediaTypes(t *testing.T) {
 }
 
 func TestRevisionHubFansOutIsolatesAndCoalesces(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	first, unsubscribeFirst := hub.subscribe("user-a", 1)
 	second, unsubscribeSecond := hub.subscribe("user-a", 1)
@@ -49,6 +51,7 @@ func TestRevisionHubFansOutIsolatesAndCoalesces(t *testing.T) {
 }
 
 func TestRevisionHubNeverPublishesRegressingRevision(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	revisions, unsubscribe := hub.subscribe("user-a", 1)
 	t.Cleanup(unsubscribe)
@@ -63,6 +66,7 @@ func TestRevisionHubNeverPublishesRegressingRevision(t *testing.T) {
 }
 
 func TestRevisionHubUnsubscribeKeepsOtherSubscribers(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	removed, unsubscribeRemoved := hub.subscribe("user-a", 1)
 	remaining, unsubscribeRemaining := hub.subscribe("user-a", 1)
@@ -76,12 +80,14 @@ func TestRevisionHubUnsubscribeKeepsOtherSubscribers(t *testing.T) {
 }
 
 func TestSafeReturnPathAcceptsLocalPath(t *testing.T) {
+	t.Parallel()
 	if got := safeReturnPath("/timer?view=today"); got != "/timer?view=today" {
 		t.Fatalf("safe relative return path = %q", got)
 	}
 }
 
 func TestParseSyncRequestAcceptsBoundaryValues(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 123_000_000, time.UTC)
 	for _, duration := range []int64{int64(time.Minute / time.Millisecond), int64(4 * time.Hour / time.Millisecond)} {
 		t.Run((time.Duration(duration) * time.Millisecond).String(), func(t *testing.T) {
@@ -107,6 +113,7 @@ func TestParseSyncRequestAcceptsBoundaryValues(t *testing.T) {
 }
 
 func TestParseSyncRequestNormalizesTaskOperationsAndAssociations(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	title := "\x00Cafe\u0301\x1f"
 	payload := validSyncRequestJSON(now)
@@ -123,6 +130,7 @@ func TestParseSyncRequestNormalizesTaskOperationsAndAssociations(t *testing.T) {
 }
 
 func TestParseSyncRequestAcceptsDurationOperationsAndOmission(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	request, response := newJSONRequest(t, http.MethodPost, "/api/v1/sync", payload)
@@ -153,6 +161,7 @@ func TestParseSyncRequestAcceptsDurationOperationsAndOmission(t *testing.T) {
 }
 
 func TestParseBootstrapResolutionAcceptsMaximumOperationHistory(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := emptyBootstrapResolutionJSON("resolution-maximum-0001", "device-0001", 0, "merge")
 	payload.DurationOperations = make([]syncDurationOperationJSON, 4096)
@@ -172,6 +181,7 @@ func TestParseBootstrapResolutionAcceptsMaximumOperationHistory(t *testing.T) {
 }
 
 func TestClientIPDefaultPolicyIgnoresForwarding(t *testing.T) {
+	t.Parallel()
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/", nil)
 	request.RemoteAddr = "127.0.0.1:45000"
 	request.Header.Set("X-Forwarded-For", "203.0.113.9, 198.51.100.4")
@@ -186,6 +196,7 @@ func TestClientIPDefaultPolicyIgnoresForwarding(t *testing.T) {
 }
 
 func TestValidPlatformAcceptsSupportedShape(t *testing.T) {
+	t.Parallel()
 	for _, platform := range []string{"ios", "macOS-15", "web_2"} {
 		if !validPlatform(platform) {
 			t.Errorf("validPlatform(%q) = false", platform)

@@ -113,7 +113,7 @@ test("R50-S04 anchors and glyph bounds are preserved", () => {
     assert.match(html, new RegExp(`<a class="route-card ${route}" href="https://github\\.com/Pomodoro-Everywhere/pomodorough-`));
   }
   assert.equal((html.match(/<span class="route-arrow" aria-hidden="true">&#8599;<\/span>/g) || []).length, 3);
-  assert.match(html, /<span class="wordmark-symbol" aria-hidden="true">P<\/span>/);
+  assert.match(html, /<svg class="wordmark-symbol" viewBox="0 0 100 100" aria-hidden="true">\s*<path /);
   assert.match(html, /<a class="skip-link" href="#departure" data-i18n="landing.skip">Skip to downloads<\/a>/);
   // PWA-14: a labelled region needs a landmark element, not a bare div.
   assert.match(html, /<section id="departure" class="departure" aria-labelledby="departure-title">/);

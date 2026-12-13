@@ -3,6 +3,7 @@ package server
 import "testing"
 
 func TestRevisionHubDisconnectClosesExistingStreamsAndResetsAccountRevision(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	updates, unsubscribe := hub.subscribe("account", 1)
 	hub.publish("account", 1, 42)
@@ -25,6 +26,7 @@ func TestRevisionHubDisconnectClosesExistingStreamsAndResetsAccountRevision(t *t
 }
 
 func TestRevisionHubLateOldGenerationEventsCannotAffectRecreatedAccount(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	old, unsubscribeOld := hub.subscribe("account", 1, "shared-session", "shared-device")
 	defer unsubscribeOld()
@@ -47,6 +49,7 @@ func TestRevisionHubLateOldGenerationEventsCannotAffectRecreatedAccount(t *testi
 }
 
 func TestRevisionHubDisconnectSessionOnlyClosesMatchingSession(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	revoked, unsubscribeRevoked := hub.subscribe("account", 1, "session-1", "device-1")
 	defer unsubscribeRevoked()
@@ -61,6 +64,7 @@ func TestRevisionHubDisconnectSessionOnlyClosesMatchingSession(t *testing.T) {
 }
 
 func TestRevisionHubDisconnectDeviceClosesEveryMatchingDeviceSession(t *testing.T) {
+	t.Parallel()
 	hub := newRevisionHub()
 	first, unsubscribeFirst := hub.subscribe("account", 1, "session-1", "device-1")
 	defer unsubscribeFirst()

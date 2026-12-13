@@ -16,15 +16,26 @@ jobs:
   sync-scale:
     name: Sync ingestion at scale (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The 10,001-command suites are single-threaded and spend ~99% of CPU
+          # inside wazero's pure-Go interpreter, where -race adds ~15x overhead
+          # with zero concurrent goroutines. Run the 10k scale proofs directly
+          # and run paged replay (>256), HLC chunking (>10k), seed parity, and
+          # concurrent multi-goroutine paged sync under -race in parallel so the
+          # scheduled gate finishes well under 5 minutes.
           - suite: lifetime-replay
             pattern: '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$'
+            race: false
           - suite: s68-ingestion
-            pattern: '^TestS68'
+            pattern: '^TestS68SyncIngestionTenThousandHistoriesAndRetarget$'
+            race: false
+          - suite: scale-paths-race
+            pattern: '^TestS68SeedMatchesSyncIngestionRows$|^TestS68RetargetAfterPagedHistoryViaSync$|^TestS68ConcurrentPagedSyncUnderRace$|^TestStreamingHLCBoundsEveryCoreCallAndValidatesEveryClock$'
+            race: true
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -48,6 +59,8 @@ jobs:
           key: scale-rust-${{ runner.os }}-1.97.1-${{ hashFiles('shared-core/Cargo.lock') }}
           restore-keys: |
             scale-rust-${{ runner.os }}-1.97.1-
+            ci-rust-${{ runner.os }}-1.97.1-${{ hashFiles('shared-core/Cargo.lock') }}
+            ci-rust-${{ runner.os }}-1.97.1-
       - name: Rebuild and verify embedded shared core
         run: |
           rustup toolchain install 1.97.1 --profile minimal
@@ -76,7 +89,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Ten-thousand-history replay and Sync ingestion under race (${{ matrix.suite }})
+      - name: Run scale gate (${{ matrix.suite }})
+        shell: bash
         env:
           POMODOROUGH_SCALE_INGESTION: "1"
-        run: go test -race -timeout 40m -count=1 -run '${{ matrix.pattern }}' -v ./internal/store
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.race }}" = "true" ]; then
+            go test -race -timeout 8m -count=1 -run '${{ matrix.pattern }}' -v ./internal/store
+          else
+            go test -timeout 8m -count=1 -run '${{ matrix.pattern }}' -v ./internal/store
+          fi

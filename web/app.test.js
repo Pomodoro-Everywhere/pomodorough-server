@@ -64,7 +64,7 @@ function loadTaskProjection() {
   };
   const taskSelector = {
     options: [],
-    replaceChildren() { this.options = []; },
+    replaceChildren(...options) { this.options = options; },
     append(option) { this.options.push(option); },
     value: "",
     disabled: false

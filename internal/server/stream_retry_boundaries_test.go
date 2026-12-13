@@ -12,6 +12,7 @@ import (
 )
 
 func TestRevisionStreamStopsAfterUpdateWriteFailure(t *testing.T) {
+	t.Parallel()
 	writer := &failAfterFirstWriteStreamWriter{header: make(http.Header)}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil)
 	updates := make(chan int64, 1)
@@ -29,6 +30,7 @@ func TestRevisionStreamStopsAfterUpdateWriteFailure(t *testing.T) {
 }
 
 func TestRevisionStreamStopsAfterKeepaliveWriteFailure(t *testing.T) {
+	t.Parallel()
 	writer := &failAfterFirstWriteStreamWriter{header: make(http.Header)}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil)
 	updates := make(chan int64)
@@ -42,6 +44,7 @@ func TestRevisionStreamStopsAfterKeepaliveWriteFailure(t *testing.T) {
 }
 
 func TestRevisionStreamReturnsWhenPublisherCloses(t *testing.T) {
+	t.Parallel()
 	writer := &failAfterFirstWriteStreamWriter{header: make(http.Header), allowAllWrites: true}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil)
 	updates := make(chan int64)
@@ -86,6 +89,7 @@ func (w *failingStreamWriter) SetWriteDeadline(time.Time) error { return nil }
 func (w *openStreamWriter) SetWriteDeadline(time.Time) error { return nil }
 
 func TestRevisionStreamStopsWhenWriteDeadlineFails(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	writer := &deadlineStreamWriter{header: make(http.Header), deadlineErr: errors.New("hung SSE peer")}
@@ -104,6 +108,7 @@ func TestRevisionStreamStopsWhenWriteDeadlineFails(t *testing.T) {
 }
 
 func TestRevisionStreamKeepaliveStopsWhenWriteDeadlineFails(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	writer := &deadlineStreamWriter{header: make(http.Header), succeedDeadlines: 1}

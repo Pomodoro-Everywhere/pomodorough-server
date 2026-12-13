@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"pomodorough/internal/authn"
@@ -49,10 +50,12 @@ type Store struct {
 	deletionLedgerDir string
 	locksMu           sync.Mutex
 	locks             map[string]*userLock
+	cache             *accountProjectionCache
+	replaceEpoch      atomic.Uint64
 }
 
 type userLock struct {
-	mutex sync.Mutex
+	mutex sync.RWMutex
 	refs  int
 }
 
@@ -81,6 +84,7 @@ func NewWithDeletionLedger(dataDir, deletionLedgerDir string) (*Store, error) {
 		usersDir:          usersDir,
 		deletionLedgerDir: deletionLedgerDir,
 		locks:             make(map[string]*userLock),
+		cache:             newAccountProjectionCache(),
 	}
 	if err := registerAccountLedger(usersDir, deletionLedgerDir); err != nil {
 		return nil, err
@@ -115,6 +119,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	if err := s.recordDeletion(userID, generation, time.Now()); err != nil {
 		return err
 	}
+	s.invalidateAccountCache(userID)
 	return removeUserFiles(path)
 }
 
@@ -146,28 +151,46 @@ func (s *Store) DeleteUserForGeneration(ctx context.Context, userID string, gene
 	if err := s.recordDeletion(userID, currentGeneration, time.Now()); err != nil {
 		return err
 	}
+	s.invalidateAccountCache(userID)
 	return removeUserFiles(path)
 }
 
 func (s *Store) LockUser(userID string) func() {
+	lock := s.acquireUserLock(userID)
+	lock.mutex.Lock()
+	return func() {
+		lock.mutex.Unlock()
+		s.releaseUserLock(userID, lock)
+	}
+}
+
+func (s *Store) rlockUser(userID string) func() {
+	lock := s.acquireUserLock(userID)
+	lock.mutex.RLock()
+	return func() {
+		lock.mutex.RUnlock()
+		s.releaseUserLock(userID, lock)
+	}
+}
+
+func (s *Store) acquireUserLock(userID string) *userLock {
 	s.locksMu.Lock()
+	defer s.locksMu.Unlock()
 	lock := s.locks[userID]
 	if lock == nil {
 		lock = &userLock{}
 		s.locks[userID] = lock
 	}
 	lock.refs++
-	s.locksMu.Unlock()
+	return lock
+}
 
-	lock.mutex.Lock()
-	return func() {
-		lock.mutex.Unlock()
-		s.locksMu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(s.locks, userID)
-		}
-		s.locksMu.Unlock()
+func (s *Store) releaseUserLock(userID string, lock *userLock) {
+	s.locksMu.Lock()
+	defer s.locksMu.Unlock()
+	lock.refs--
+	if lock.refs == 0 {
+		delete(s.locks, userID)
 	}
 }
 

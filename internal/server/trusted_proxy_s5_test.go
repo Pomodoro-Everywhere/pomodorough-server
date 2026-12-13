@@ -12,6 +12,7 @@ import (
 )
 
 func TestS5TrustedProxyUsesRightBoundaryInsteadOfSpoofedLeftmost(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8"}, 1)
 	request := proxyRequestS5("127.0.0.1:443", "192.0.2.66, 198.51.100.8:8443")
 	if got := policy.clientIP(request); got != "198.51.100.8" {
@@ -20,6 +21,7 @@ func TestS5TrustedProxyUsesRightBoundaryInsteadOfSpoofedLeftmost(t *testing.T) {
 }
 
 func TestS5TrustedProxySupportsMultipleIPv4AndIPv6Hops(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		cidrs     []string
 		hops      int
@@ -40,6 +42,7 @@ func TestS5TrustedProxySupportsMultipleIPv4AndIPv6Hops(t *testing.T) {
 }
 
 func TestS5TrustedProxyRejectsMalformedAndAmbiguousChains(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8", "10.0.0.0/8"}, 2)
 	tests := []string{"", "198.51.100.1", "bad, 10.0.0.1", "198.51.100.1, 192.0.2.1", "198.51.100.1, 10.0.0.1,", "10.0.0.3, 10.0.0.2"}
 	for _, forwarded := range tests {
@@ -56,6 +59,7 @@ func TestS5TrustedProxyRejectsMalformedAndAmbiguousChains(t *testing.T) {
 }
 
 func TestS5UntrustedPeerCannotSupplyForwardingChain(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8"}, 1)
 	request := proxyRequestS5("198.51.100.7:443", "203.0.113.4")
 	if got := policy.clientIP(request); got != "198.51.100.7" {
@@ -64,6 +68,7 @@ func TestS5UntrustedPeerCannotSupplyForwardingChain(t *testing.T) {
 }
 
 func TestS5RateLimitBucketsSanitizedBoundaryIdentity(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8"}, 1)
 	application := &Server{authIPLimiter: newWindowRateLimiter(1, time.Minute), clientIPs: policy, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	handler := application.rateLimitByIP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
@@ -78,6 +83,7 @@ func TestS5RateLimitBucketsSanitizedBoundaryIdentity(t *testing.T) {
 }
 
 func TestS5ServerRejectsIncompleteManualProxyConfiguration(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.cfg.TrustedProxyCIDRs = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 	fixture.application.cfg.TrustedProxyHops = 0
@@ -109,6 +115,7 @@ func proxyRequestS5(remoteAddr, forwarded string) *http.Request {
 }
 
 func TestS5TrustedProxyRejectsOversizedOrOverlongChains(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8"}, 1)
 	chains := []string{strings.Repeat("1", maxForwardedChainBytes+1), strings.Repeat("198.51.100.1,", maxForwardedChainLength) + "198.51.100.1"}
 	for _, chain := range chains {

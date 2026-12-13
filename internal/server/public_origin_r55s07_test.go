@@ -58,6 +58,7 @@ var originCasesR55S07 = []originCaseR55S07{
 }
 
 func TestR55S07OriginMatchesPublicURLWithoutLooseningOtherDifferences(t *testing.T) {
+	t.Parallel()
 	for _, test := range originCasesR55S07 {
 		t.Run(test.name, func(t *testing.T) {
 			application := &Server{}
@@ -74,6 +75,7 @@ func TestR55S07OriginMatchesPublicURLWithoutLooseningOtherDifferences(t *testing
 // sends the serialized origin, so the request below differs from a PUBLIC_URL
 // written with capitals and :443 only in spelling and must be served.
 func TestR55S07CSRFAndOriginFallbackAcceptEquivalentPublicURLSpelling(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.cfg.PublicURL = "HTTPS://Pomodorough.Egigoka.ME:443"
 	for _, route := range []accountRouteR55S05{postSyncR55S05, getMeR55S05} {
@@ -90,6 +92,7 @@ func TestR55S07CSRFAndOriginFallbackAcceptEquivalentPublicURLSpelling(t *testing
 // An Origin that differs from PUBLIC_URL in more than spelling is refused by
 // both sites, before the charge, with or without Fetch Metadata.
 func TestR55S07DifferentOriginStillFailsBothChecks(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	for _, origin := range []string{
 		"https://pomodorough.egigoka.me:8443",
@@ -113,6 +116,7 @@ func TestR55S07DifferentOriginStillFailsBothChecks(t *testing.T) {
 // Equivalent spellings of the public origin in the Origin header pass the
 // CSRF check under Fetch Metadata too.
 func TestR55S07EquivalentOriginSpellingPassesCSRF(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	for _, origin := range []string{"https://POMODOROUGH.egigoka.me", "https://pomodorough.egigoka.me:443"} {
 		context := fetchContextR55S05{site: "same-origin", origin: origin}

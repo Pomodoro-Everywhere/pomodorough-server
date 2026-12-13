@@ -10,6 +10,7 @@ import (
 )
 
 func TestMetricsBoundDistinctMethods(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 
 	const distinct = 50

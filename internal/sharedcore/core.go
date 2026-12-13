@@ -136,6 +136,177 @@ type Call struct {
 	Input     []byte
 }
 
+type sessionContextKey struct{}
+
+type session struct {
+	mu           sync.Mutex
+	core         *Core
+	slotAcquired bool
+	rlocked      bool
+	module       api.Module
+	abi          abiCalls
+	stack        [4]uint64
+}
+
+func sessionFromContext(ctx context.Context, core *Core) *session {
+	active, _ := ctx.Value(sessionContextKey{}).(*session)
+	if active != nil && active.core == core {
+		return active
+	}
+	return nil
+}
+
+// WithSession scopes one isolated WASM module instance to fn so multi-call
+// operations for a single account do not re-instantiate the module per call.
+// The instance is created lazily on the first Call/CallBatch and always closed
+// before WithSession returns.
+func (c *Core) WithSession(ctx context.Context, fn func(context.Context) error) (err error) {
+	if sessionFromContext(ctx, c) != nil {
+		return fn(ctx)
+	}
+	active := &session{core: c}
+	defer func() {
+		if closeErr := active.close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	return fn(context.WithValue(ctx, sessionContextKey{}, active))
+}
+
+func (s *session) acquire(ctx context.Context) error {
+	if s.module != nil {
+		return nil
+	}
+	if !s.slotAcquired {
+		select {
+		case s.core.slots <- struct{}{}:
+			s.slotAcquired = true
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if !s.rlocked {
+		s.core.mu.RLock()
+		s.rlocked = true
+	}
+	if s.core.runtime == nil || s.core.compiled == nil {
+		return ErrClosed
+	}
+	module, err := s.core.runtime.InstantiateModule(ctx, s.core.compiled, wazero.NewModuleConfig().WithName(""))
+	if err != nil {
+		return fmt.Errorf("instantiate shared core: %w", err)
+	}
+	abi, err := sessionABICalls(module, &s.stack)
+	if err != nil {
+		_ = module.Close(context.Background())
+		return err
+	}
+	s.module = module
+	s.abi = abi
+	return nil
+}
+
+func sessionABICalls(module api.Module, stack *[4]uint64) (abiCalls, error) {
+	alloc := module.ExportedFunction("pomodorough_alloc")
+	free := module.ExportedFunction("pomodorough_free_v2")
+	dispatch := module.ExportedFunction("pomodorough_dispatch")
+	memory := module.Memory()
+	if alloc == nil || free == nil || dispatch == nil || memory == nil {
+		return abiCalls{}, errors.New("shared core ABI exports are incomplete")
+	}
+	return abiCalls{
+		allocate: func(ctx context.Context, length uint64) ([]uint64, error) {
+			stack[0] = length
+			if err := alloc.CallWithStack(ctx, stack[:1]); err != nil {
+				return nil, err
+			}
+			return stack[:1], nil
+		},
+		free: func(ctx context.Context, pointer, length uint64) ([]uint64, error) {
+			stack[0], stack[1] = pointer, length
+			if err := free.CallWithStack(ctx, stack[:2]); err != nil {
+				return nil, err
+			}
+			return stack[:1], nil
+		},
+		dispatch: func(ctx context.Context, operationPointer, operationLength, inputPointer, inputLength uint64) ([]uint64, error) {
+			stack[0], stack[1], stack[2], stack[3] = operationPointer, operationLength, inputPointer, inputLength
+			if err := dispatch.CallWithStack(ctx, stack[:4]); err != nil {
+				return nil, err
+			}
+			return stack[:1], nil
+		},
+		read:  memory.Read,
+		write: memory.Write,
+	}, nil
+}
+
+func (s *session) callBatch(ctx context.Context, calls []Call) ([][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.acquire(ctx); err != nil {
+		return nil, err
+	}
+	results := make([][]byte, 0, len(calls))
+	for _, call := range calls {
+		result, err := callABI(ctx, s.abi, call.Operation, call.Input)
+		if err != nil {
+			if closeErr := s.resetModule(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
+			return nil, err
+		}
+		results = append(results, result)
+	}
+	return results, nil
+}
+
+func (s *session) resetModule() error {
+	if s.module == nil {
+		return nil
+	}
+	module := s.module
+	s.module = nil
+	s.abi = abiCalls{}
+	if closeErr := module.Close(context.Background()); closeErr != nil {
+		return fmt.Errorf("close shared-core module: %w", closeErr)
+	}
+	return nil
+}
+
+func (s *session) close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	closeErr := s.resetModule()
+	if s.rlocked {
+		s.core.mu.RUnlock()
+		s.rlocked = false
+	}
+	if s.slotAcquired {
+		<-s.core.slots
+		s.slotAcquired = false
+	}
+	return closeErr
+}
+
+func validateCalls(ctx context.Context, calls []Call) error {
+	if len(calls) == 0 {
+		return errors.New("shared core call batch must not be empty")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, call := range calls {
+		if len(call.Operation) == 0 || len(call.Input) == 0 {
+			return errors.New("shared core operation and input must not be empty")
+		}
+		if len(call.Operation) > maxOperationBytes || len(call.Input) > maxInputBytes {
+			return ErrInputTooLarge
+		}
+	}
+	return nil
+}
+
 func (c *Core) Call(ctx context.Context, operation string, input []byte) ([]byte, error) {
 	results, err := c.CallBatch(ctx, []Call{{Operation: operation, Input: input}})
 	if err != nil {
@@ -145,49 +316,17 @@ func (c *Core) Call(ctx context.Context, operation string, input []byte) ([]byte
 }
 
 func (c *Core) CallBatch(ctx context.Context, calls []Call) (results [][]byte, err error) {
-	if len(calls) == 0 {
-		return nil, errors.New("shared core call batch must not be empty")
-	}
-	if err := ctx.Err(); err != nil {
+	if err := validateCalls(ctx, calls); err != nil {
 		return nil, err
 	}
-	for _, call := range calls {
-		if len(call.Operation) == 0 || len(call.Input) == 0 {
-			return nil, errors.New("shared core operation and input must not be empty")
-		}
-		if len(call.Operation) > maxOperationBytes || len(call.Input) > maxInputBytes {
-			return nil, ErrInputTooLarge
-		}
-	}
-	select {
-	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.runtime == nil || c.compiled == nil {
-		return nil, ErrClosed
-	}
-	module, err := c.runtime.InstantiateModule(ctx, c.compiled, wazero.NewModuleConfig().WithName(""))
+	err = c.WithSession(ctx, func(sessionCtx context.Context) error {
+		active := sessionFromContext(sessionCtx, c)
+		var callErr error
+		results, callErr = active.callBatch(sessionCtx, calls)
+		return callErr
+	})
 	if err != nil {
-		return nil, fmt.Errorf("instantiate shared core: %w", err)
-	}
-	defer func() {
-		if closeErr := module.Close(context.Background()); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close shared-core module: %w", closeErr))
-			results = nil
-		}
-	}()
-	results = make([][]byte, 0, len(calls))
-	for _, call := range calls {
-		result, err := callModule(ctx, module, call.Operation, call.Input)
-		if err != nil {
-			return nil, err
-		}
-		results = append(results, result)
+		return nil, err
 	}
 	return results, nil
 }
@@ -205,28 +344,7 @@ type ownedBuffer struct {
 	length  uint32
 }
 
-func callModule(ctx context.Context, module api.Module, operation string, input []byte) ([]byte, error) {
-	alloc := module.ExportedFunction("pomodorough_alloc")
-	free := module.ExportedFunction("pomodorough_free_v2")
-	dispatch := module.ExportedFunction("pomodorough_dispatch")
-	memory := module.Memory()
-	if alloc == nil || free == nil || dispatch == nil || memory == nil {
-		return nil, errors.New("shared core ABI exports are incomplete")
-	}
-	return callABI(ctx, abiCalls{
-		allocate: func(ctx context.Context, length uint64) ([]uint64, error) {
-			return alloc.Call(ctx, length)
-		},
-		free: func(ctx context.Context, pointer, length uint64) ([]uint64, error) {
-			return free.Call(ctx, pointer, length)
-		},
-		dispatch: func(ctx context.Context, operationPointer, operationLength, inputPointer, inputLength uint64) ([]uint64, error) {
-			return dispatch.Call(ctx, operationPointer, operationLength, inputPointer, inputLength)
-		},
-		read:  memory.Read,
-		write: memory.Write,
-	}, operation, input)
-}
+// callABI dispatches one operation using the supplied ABI callbacks.
 
 func callABI(ctx context.Context, abi abiCalls, operation string, input []byte) (result []byte, err error) {
 	owned := make([]ownedBuffer, 0, 3)

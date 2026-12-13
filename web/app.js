@@ -70,6 +70,8 @@
       performance: root.performance, console: root.console, location: page.location,
       Notification: root.Notification, EventSource: root.EventSource,
       IntersectionObserver: root.IntersectionObserver, ResizeObserver: root.ResizeObserver,
+      getComputedStyle: (element) => page.getComputedStyle?.(element),
+      scrollTo: (options) => page.scrollTo?.(options),
       AudioContext: root.AudioContext || root.webkitAudioContext,
       fetch: (...args) => root.fetch(...args),
       prompt: (...args) => page.prompt(...args), confirm: (...args) => page.confirm(...args),

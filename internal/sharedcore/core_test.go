@@ -402,3 +402,38 @@ func TestEmbeddedCoreDistinguishesSelectedTaskNullFromOmission(t *testing.T) {
 		}
 	}
 }
+
+func TestWithSessionReusesSingleModuleAndReleasesSlot(t *testing.T) {
+	ctx := context.Background()
+	core, err := Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.WithSession(ctx, func(sessionCtx context.Context) error {
+		active := sessionFromContext(sessionCtx, core)
+		if active == nil || active.module != nil || active.slotAcquired {
+			t.Fatalf("session must stay lazy before first call: %#v", active)
+		}
+		if _, err := core.Call(sessionCtx, "core.version", []byte(`{}`)); err != nil {
+			return err
+		}
+		firstModule := active.module
+		if firstModule == nil || !active.slotAcquired {
+			t.Fatal("first call did not instantiate module or acquire slot")
+		}
+		return core.WithSession(sessionCtx, func(nestedCtx context.Context) error {
+			if _, err := core.Call(nestedCtx, "core.version", []byte(`{}`)); err != nil {
+				return err
+			}
+			if active.module != firstModule {
+				t.Fatal("nested session call instantiated a second module")
+			}
+			return nil
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(core.slots); got != 0 {
+		t.Fatalf("slots leaked after WithSession: %d", got)
+	}
+}

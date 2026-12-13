@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"time"
 
+	"pomodorough/internal/task"
 	"pomodorough/internal/timer"
 )
 
@@ -51,6 +52,98 @@ func carryReturnedHistory(ctx context.Context, call coreJSONCall, reduction *acc
 	}
 	reduction.returned = returnedTimer{Canonical: output.Canonical.value, History: output.History}
 	return nil
+}
+
+// carryDeltaReturnedHistory asks Core to carry only the canonical timer and
+// changed history rows when the task operation log is unchanged. Unchanged
+// history rows keep their previously Core-carried taskId; any mismatch falls
+// back to full carryReturnedHistory.
+func carryDeltaReturnedHistory(
+	ctx context.Context,
+	call coreJSONCall,
+	previous returnedTimer,
+	current timer.Result,
+	changedTimerIDs []string,
+	taskOperations []task.Operation,
+) (returnedTimer, bool, error) {
+	changedSet := make(map[string]struct{}, len(changedTimerIDs)+1)
+	for _, id := range changedTimerIDs {
+		changedSet[id] = struct{}{}
+	}
+	if current.Canonical != nil {
+		changedSet[current.Canonical.ID] = struct{}{}
+	}
+	deltaHistory, deltaSessions := collectCarryDeltaSlice(current, changedSet)
+	input := coreCarryHistoryInput{
+		CanonicalTimer: current.Canonical,
+		History:        nonNilHistory(deltaHistory),
+		Sessions:       coreTimerSessions(deltaSessions),
+		TaskOperations: coreTaskOperations(taskOperations),
+	}
+	var output coreCarryHistoryOutput
+	if err := call(ctx, "task.carryHistory.v1", input, &output); err != nil {
+		return returnedTimer{}, false, fmt.Errorf("carry history with shared core: %w", err)
+	}
+	deltaResult := timer.Result{Canonical: current.Canonical, History: deltaHistory}
+	if err := validateCarriedHistory(deltaResult, output); err != nil {
+		return returnedTimer{}, false, fmt.Errorf("validate shared history carry output: %w", err)
+	}
+	merged, ok := mergeCarriedHistory(current.History, previous.History, output.History)
+	if !ok {
+		return returnedTimer{}, false, nil
+	}
+	return returnedTimer{Canonical: output.Canonical.value, History: merged}, true, nil
+}
+
+func collectCarryDeltaSlice(current timer.Result, changedSet map[string]struct{}) ([]timer.HistoryItem, []timer.Session) {
+	deltaHistory := make([]timer.HistoryItem, 0, len(changedSet))
+	for _, row := range current.History {
+		if _, ok := changedSet[row.TimerID]; ok {
+			deltaHistory = append(deltaHistory, row)
+		}
+	}
+	deltaSessions := make([]timer.Session, 0, len(changedSet))
+	for _, session := range current.Sessions {
+		if _, ok := changedSet[session.TimerID]; ok {
+			deltaSessions = append(deltaSessions, session)
+		}
+	}
+	return deltaHistory, deltaSessions
+}
+
+func mergeCarriedHistory(
+	uncarried, previousCarried, deltaCarried []timer.HistoryItem,
+) ([]timer.HistoryItem, bool) {
+	deltaByTimer := make(map[string]timer.HistoryItem, len(deltaCarried))
+	for _, row := range deltaCarried {
+		deltaByTimer[row.TimerID] = row
+	}
+	prevByTimer := make(map[string]timer.HistoryItem, len(previousCarried))
+	for _, row := range previousCarried {
+		prevByTimer[row.TimerID] = row
+	}
+	merged := make([]timer.HistoryItem, 0, len(uncarried))
+	for _, row := range uncarried {
+		if carried, ok := deltaByTimer[row.TimerID]; ok {
+			merged = append(merged, carried)
+			continue
+		}
+		prev, ok := prevByTimer[row.TimerID]
+		if !ok || !sameHistoryExceptTask(row, prev) {
+			return nil, false
+		}
+		row.TaskID = prev.TaskID
+		merged = append(merged, row)
+	}
+	return merged, true
+}
+
+func sameHistoryExceptTask(before, after timer.HistoryItem) bool {
+	if !carriedTaskID(before.TaskID, after.TaskID) {
+		return false
+	}
+	before.TaskID, after.TaskID = "", ""
+	return reflect.DeepEqual(before, after)
 }
 
 // validateCarriedHistory accepts only a carry that kept every row in place and

@@ -232,12 +232,7 @@ func (s *Server) authenticateCredential(ctx context.Context, userID string, cred
 	if credential.Method == "bearer" {
 		expectedKind = "access"
 	}
-	db, err := s.store.OpenExistingUser(ctx, userID)
-	if err != nil {
-		return principal{}, err
-	}
-	defer db.Close()
-	info, err := store.Authenticate(ctx, db, credential.TokenHash, expectedKind, time.Now())
+	info, err := s.store.AuthenticateUser(ctx, userID, credential.TokenHash, expectedKind, time.Now())
 	if err != nil {
 		return principal{}, err
 	}

@@ -60,6 +60,7 @@ func assertRateLimitedR55S01(t *testing.T, response *httptest.ResponseRecorder, 
 // The audit probe with inverted assertions: one /64 is one limiter identity,
 // and its 4096 addresses neither escape the limit nor lock out other clients.
 func TestR55S01OneIPv6Prefix64CannotEscapeTheLimitOrLockOutOthers(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	useLongWindowAuthLimiterR55S01(t, fixture.application)
 	limited := 0
@@ -84,6 +85,7 @@ func TestR55S01OneIPv6Prefix64CannotEscapeTheLimitOrLockOutOthers(t *testing.T) 
 }
 
 func TestR55S01FullLimiterTableDoesNotLockOutNewClientsOnAnyRoute(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	useLongWindowAuthLimiterR55S01(t, fixture.application)
 	for index := 0; index < windowRateLimiterCapacity; index++ {
@@ -109,6 +111,7 @@ func TestR55S01FullLimiterTableDoesNotLockOutNewClientsOnAnyRoute(t *testing.T) 
 }
 
 func TestR55S01DifferentIPv6Prefixes64AreIndependent(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	useLongWindowAuthLimiterR55S01(t, fixture.application)
 	for attempt := 1; attempt <= 30; attempt++ {
@@ -126,6 +129,7 @@ func TestR55S01DifferentIPv6Prefixes64AreIndependent(t *testing.T) {
 }
 
 func TestR55S01IPv4ClientsKeepPerAddressLimit(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	useLongWindowAuthLimiterR55S01(t, fixture.application)
 	for attempt := 1; attempt <= 30; attempt++ {
@@ -145,6 +149,7 @@ func TestR55S01IPv4ClientsKeepPerAddressLimit(t *testing.T) {
 // The expected value is bracketed by the clock readings around the limited
 // request, so the assertion does not depend on how fast the test runs.
 func TestR55S01IPv6RetryAfterIsTheRemainingWindow(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	limiter := newWindowRateLimiter(1, r55S01TestWindow)
 	fixture.application.authIPLimiter = limiter
@@ -172,6 +177,7 @@ func wholeSecondsR55S01(remaining time.Duration) int {
 }
 
 func TestR55S01TrustedProxyClientsShareTheirIPv6Prefix64(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8"}, 1)
 	application := &Server{authIPLimiter: newWindowRateLimiter(1, r55S01TestWindow), clientIPs: policy, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	handler := application.rateLimitByIP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
@@ -215,6 +221,7 @@ func runRateLimitStepsR55S01(t *testing.T, policy clientIPPolicy, steps []rateLi
 // unparsable values never share a bucket with each other or with a real
 // address. clientIP trims surrounding spaces, so a padded copy is the same value.
 func TestR55S01UnparsablePeerValuesAreEachTheirOwnIdentity(t *testing.T) {
+	t.Parallel()
 	runRateLimitStepsR55S01(t, clientIPPolicy{}, []rateLimitStepR55S01{
 		{"peer-without-address", "", http.StatusNoContent},
 		{"peer-without-address", "", http.StatusTooManyRequests},
@@ -234,6 +241,7 @@ func TestR55S01UnparsablePeerValuesAreEachTheirOwnIdentity(t *testing.T) {
 // trusted proxy falls back to the proxy, and an untrusted peer is keyed by its
 // own /64 whatever chain it sends.
 func TestR55S01TrustedProxyFallbackKeepsTheDirectPeerIdentity(t *testing.T) {
+	t.Parallel()
 	policy := mustClientIPPolicyS5(t, []string{"127.0.0.0/8"}, 1)
 	runRateLimitStepsR55S01(t, policy, []rateLimitStepR55S01{
 		{"127.0.0.1:443", "not-an-address", http.StatusNoContent},

@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"regexp"
 	"time"
 
 	"pomodorough/internal/store"
@@ -16,8 +15,6 @@ const (
 )
 
 var (
-	idPattern                = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$`)
-	platformPattern          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$`)
 	validTypes               = map[string]struct{}{"start": {}, "pause": {}, "resume": {}, "finish": {}, "cancel": {}, "clear": {}, "retarget": {}}
 	validPhases              = map[string]struct{}{"focus": {}, "short_break": {}, "long_break": {}}
 	validTaskOperationTypes  = map[string]struct{}{"upsert": {}, "delete": {}, "rename": {}}

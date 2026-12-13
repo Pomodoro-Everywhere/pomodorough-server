@@ -48,6 +48,14 @@ test("R55-S06 a renamed or deleted browser leg stops the run instead of dropping
   assert.throws(() => runner.planPhases(files), /browser legs not found: web\/r54-s02-real-server-signout\.test\.js/);
 });
 
+test("R55-S06 phase selection supports parallel, browser, or all phases and rejects unknown values", () => {
+  const planned = [{ name: "parallel", args: ["a"] }, { name: "browser", args: ["b"] }];
+  assert.deepEqual(runner.selectPhases(planned, ""), planned);
+  assert.deepEqual(runner.selectPhases(planned, "parallel"), [planned[0]]);
+  assert.deepEqual(runner.selectPhases(planned, "browser"), [planned[1]]);
+  assert.throws(() => runner.selectPhases(planned, "invalid"), /unknown POMODOROUGH_WEB_TEST_PHASE: invalid/);
+});
+
 const phases = [{ name: "parallel", args: ["a"] }, { name: "browser", args: ["b"] }];
 
 test("R55-S06 a failing phase fails the run and the next phase still runs", async (t) => {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestDecodeJSONRejectsInvalidBodies(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		body  string
@@ -36,6 +37,7 @@ func TestDecodeJSONRejectsInvalidBodies(t *testing.T) {
 }
 
 func TestDecodeJSONRejectsNonJSONMediaTypes(t *testing.T) {
+	t.Parallel()
 	for _, contentType := range []string{"text/plain", "application/jsonp", "application/json-seq", "application/json; charset"} {
 		t.Run(contentType, func(t *testing.T) {
 			request := httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"timer"}`))
@@ -50,6 +52,7 @@ func TestDecodeJSONRejectsNonJSONMediaTypes(t *testing.T) {
 }
 
 func TestSafeReturnPathRejectsExternalAndBackslashPaths(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"https://example.com/", "//example.com/", `/\example.com/`, `/%5cexample.com/`} {
 		if got := safeReturnPath(value); got != "/" {
 			t.Errorf("safeReturnPath(%q) = %q, want /", value, got)
@@ -58,6 +61,7 @@ func TestSafeReturnPathRejectsExternalAndBackslashPaths(t *testing.T) {
 }
 
 func TestParseSyncRequestRejectsInvalidFields(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name   string
@@ -123,6 +127,7 @@ func TestParseSyncRequestRejectsInvalidFields(t *testing.T) {
 }
 
 func TestParseSyncRequestRejectsInvalidTaskOperations(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name   string
@@ -164,6 +169,7 @@ func TestParseSyncRequestRejectsInvalidTaskOperations(t *testing.T) {
 }
 
 func TestParseSyncRequestRejectsInvalidDurationOperations(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name   string
@@ -210,6 +216,7 @@ func TestParseSyncRequestRejectsInvalidDurationOperations(t *testing.T) {
 }
 
 func TestParseSyncRequestRejectsDuplicateDurationOperationIDs(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	operation := validDurationOperationJSON(now, "focus", 1_500_000)
@@ -221,6 +228,7 @@ func TestParseSyncRequestRejectsDuplicateDurationOperationIDs(t *testing.T) {
 }
 
 func TestParseSyncRequestRejectsTooManyDurationOperations(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	payload.DurationOperations = make([]syncDurationOperationJSON, 257)
@@ -234,6 +242,7 @@ func TestParseSyncRequestRejectsTooManyDurationOperations(t *testing.T) {
 }
 
 func TestParseBootstrapResolutionRejectsKeepRemoteOperations(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	payload := emptyBootstrapResolutionJSON("resolution-keep-invalid", "device-0001", 0, "keep_remote")
 	payload.Commands = validSyncRequestJSON(now).Commands
@@ -244,6 +253,7 @@ func TestParseBootstrapResolutionRejectsKeepRemoteOperations(t *testing.T) {
 }
 
 func TestClientIPRejectsSpoofedOrMalformedForwarding(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		remoteAddr string
@@ -267,6 +277,7 @@ func TestClientIPRejectsSpoofedOrMalformedForwarding(t *testing.T) {
 }
 
 func TestValidPlatformRejectsInvalidShape(t *testing.T) {
+	t.Parallel()
 	for _, platform := range []string{"", "i", "has space", strings.Repeat("x", 33)} {
 		if validPlatform(platform) {
 			t.Errorf("validPlatform(%q) = true", platform)

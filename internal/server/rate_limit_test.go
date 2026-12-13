@@ -7,6 +7,7 @@ import (
 )
 
 func TestWindowRateLimiterReturnsRetryAfterAndResets(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	now := time.Date(2026, 8, 21, 10, 0, 0, 0, time.UTC)
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -26,6 +27,7 @@ func TestWindowRateLimiterReturnsRetryAfterAndResets(t *testing.T) {
 }
 
 func TestWindowRateLimiterPrunesExpiredKeys(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(1, time.Second)
 	now := time.Date(2026, 8, 21, 10, 0, 0, 0, time.UTC)
 	for index := 0; index < 4096; index++ {
@@ -38,6 +40,7 @@ func TestWindowRateLimiterPrunesExpiredKeys(t *testing.T) {
 }
 
 func TestConcurrentLimiterCapsAndReleasesPerKey(t *testing.T) {
+	t.Parallel()
 	limiter := newConcurrentLimiter(2)
 	releaseA, ok := limiter.acquire("account")
 	if !ok {

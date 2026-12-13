@@ -32,6 +32,7 @@ type crossClientProtocolFixture struct {
 }
 
 func TestCrossClientProtocolFixture(t *testing.T) {
+	t.Parallel()
 	encoded, err := os.ReadFile("../../docs/protocol-fixtures-v1.json")
 	if err != nil {
 		t.Fatal(err)

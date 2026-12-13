@@ -22,6 +22,7 @@ func lookupDeletionReceipt(t *testing.T, fixture serverFixture, mutate func(*htt
 }
 
 func TestR49S01ReceiptLookupNeverDeletesLiveAccount(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	for range 3 {
 		response := lookupDeletionReceipt(t, fixture, nil)
@@ -35,6 +36,7 @@ func TestR49S01ReceiptLookupNeverDeletesLiveAccount(t *testing.T) {
 }
 
 func TestR49S01LegacyReceiptLookupSurvivesRestartAndRecreation(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	request, response := webDeletionRequest(t, fixture)
@@ -57,6 +59,7 @@ func TestR49S01LegacyReceiptLookupSurvivesRestartAndRecreation(t *testing.T) {
 }
 
 func TestR49S01ReceiptLookupRejectsWrongCredentialCSRFAndIncarnation(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request, response := webDeletionRequest(t, fixture)
 	fixture.handler.ServeHTTP(response, request)
@@ -80,6 +83,7 @@ func TestR49S01ReceiptLookupRejectsWrongCredentialCSRFAndIncarnation(t *testing.
 }
 
 func TestR49S01ReceiptLookupWaitsForPurgeWithoutChangingEvidence(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	request, response := webDeletionRequest(t, fixture)

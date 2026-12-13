@@ -22,6 +22,7 @@ func sendR55S01Requests(t *testing.T, limiter *windowRateLimiter, key string, co
 // count would evict the newer one first. Each arrival reaches the limit at
 // once, so the below-limit group empties and the at-limit group is next.
 func TestR55S01EvictionOrderIsBelowLimitGroupThenWindowAge(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(3, time.Minute)
 	for index := 0; index < windowRateLimiterCapacity-2; index++ {
 		sendR55S01Requests(t, limiter, fmt.Sprintf("key-%04d", index), 3, r55S01Start.Add(time.Duration(index)*time.Microsecond))
@@ -52,6 +53,7 @@ func TestR55S01EvictionOrderIsBelowLimitGroupThenWindowAge(t *testing.T) {
 // new time), and it is limited again after limit requests in the new window,
 // with Retry-After counted from the new window. The baseline limiter did the same.
 func TestR55S01BackwardClockStepRestartsTheWindowOfAKnownKey(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	sendR55S01Requests(t, limiter, "client", 2, r55S01Start)
 	if allowed, retryAfter := limiter.allow("client", r55S01Start.Add(10*time.Second)); allowed || retryAfter != 50*time.Second {
@@ -71,6 +73,7 @@ func TestR55S01BackwardClockStepRestartsTheWindowOfAKnownKey(t *testing.T) {
 // On a full table, a window that starts after a backward-stepped clock counts
 // as expired, so those keys are dropped and no live key is evicted.
 func TestR55S01BackwardClockStepDropsFutureWindowsBeforeEvictingLiveKeys(t *testing.T) {
+	t.Parallel()
 	limiter := newWindowRateLimiter(2, time.Minute)
 	half := windowRateLimiterCapacity / 2
 	// Insert the earlier half first: prune runs every 256 requests and would drop

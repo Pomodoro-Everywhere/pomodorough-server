@@ -625,26 +625,8 @@ test("R55-W24 the focused landing skip link stays in the first segment of a vert
 // well as from the text scale, and the dial grows to hold its board. At
 // enlarged text in a narrow segment the digits kept a rem floor wider than
 // the machine, wrapped one glyph per line, and the board spilled out of the
-// square dial over the instruction. Each row asserts that the digits take at
-// most two lines, that every line and the kicker lie inside the board, the
-// board inside the dial, the dial above the instruction, and at default text
-// the dial square;
-// that the digits stay the largest text on the board; that the kicker and the
-// dial pointer cover neither the phase nor the digits, nor each other; that the
-// board reads phase, digits, detail, progress from top to bottom; that the
-// pointer hangs at its declared offset and, at default text, the kicker keeps
-// its place; that no part of the Timer screen or the dock leaves the viewport,
-// or the first segment of a vertical fold; and at default text that the page
-// is no wider than the viewport. At enlarged text the account and history rows
-// and the masthead (R55-W27) widen the page with some fonts, so those rows
-// leave the bound and the page width is not checked; the dial, its labels and
-// the recipe rail stay in the bound, and the rail padding leaves its controls
-// at least half of the rail's width.
-// The single-screen, horizontal-fold and wide rows guard the other Timer
-// layouts. The 125% and 150% rows cover R55-W28, where the long right-to-left
-// kicker covered the phase on a phone, and the 180-minute rows hold the
-// widest countdown under the pointer.
-const LONG_TIMER_KICKER = "Zeitmessung läuft gerade";
+// square dial over the controls. Check labels, digits and pointer clearance
+// across directions, screen sizes, folds and text scales.
 const TIMER_DIAL_ROWS = [
   ...["", "200%", "300%", "400%"].flatMap((textScale) => [
     { width: 720, height: 680, fold: 350, orientation: "vertical", textScale },
@@ -663,20 +645,11 @@ const TIMER_DIAL_ROWS = [
   ...["", "200%", "400%"].flatMap((textScale) => [
     { width: 720, height: 680, fold: 350, orientation: "vertical", textScale, focusMinutes: 180 },
     { width: 390, height: 844, orientation: null, textScale, focusMinutes: 180 }]),
-  // A long left-to-right kicker, as a translation may bring, must stay in its
-  // column beside the phase rather than run over it.
-  ...["", "125%"].flatMap((textScale) => [
-    { width: 1100, height: 700, fold: 540, orientation: "vertical", textScale, kicker: LONG_TIMER_KICKER },
-    { width: 390, height: 844, orientation: null, textScale, kicker: LONG_TIMER_KICKER }]),
+  { width: 375, height: 667, orientation: null, textScale: "" },
 ].map((row) => ({ pageWidth: !row.textScale, focusMinutes: 25, locales: ["en", "ar-XB"], ...row, mask: 20,
-  ...(row.kicker && { locales: ["en"] }),
   label: `${row.width}x${row.height} ${row.orientation ?? "single"} fold`
     + `${row.orientation ? ` ${row.fold}` : ""} ${row.textScale || "100%"} text`
-    + `${row.focusMinutes ? ` ${row.focusMinutes} min` : ""}${row.kicker ? " long kicker" : ""}` }));
-
-// At default text the kicker keeps its corner place in the board, except on
-// viewports of 370 px or less, which hide it.
-const timerKickerPlace = (row) => (row.textScale ? null : row.width <= 370 ? "hidden" : "corner");
+    + `${row.focusMinutes ? ` ${row.focusMinutes} min` : ""}` }));
 
 async function readTimerDial(page) {
   await page.evaluate(() => {
@@ -698,12 +671,10 @@ async function readTimerDial(page) {
       lines: [...digits.getClientRects()].filter((r) => r.width > 0).map(box),
       digitsSize: parseFloat(getComputedStyle(document.getElementById("timerDisplay")).fontSize),
       phaseSize: parseFloat(getComputedStyle(document.getElementById("phaseLabel")).fontSize),
-      board: element(".dial-center"), dial: element("#dial"), instruction: element("#timerInstruction"),
+      board: element(".dial-center"), dial: element("#dial"), controls: element(".action-bank"),
       boardMargin: parseFloat(getComputedStyle(document.querySelector(".dial-center")).marginTop),
-      kicker: document.querySelector(".board-kicker").checkVisibility() ? element(".board-kicker") : null,
       pointer: element(".dial-pointer"), phase: element("#phaseLabel"), display: element("#timerDisplay"),
       detail: element("#timerDetail"), progress: element("#longBreakProgress"),
-      kickerText: document.querySelector(".board-kicker").textContent,
       timerLeft: Math.min(...timerParts.map((r) => r.left)), timerRight: Math.max(...timerParts.map((r) => r.right)),
       rail: railRoom(document.getElementById("durationForm")) };
     function railRoom(rail) {
@@ -714,9 +685,7 @@ async function readTimerDial(page) {
   });
 }
 
-// Resolves the board and pointer offsets the style sheet declares with probes
-// measured in place, so the expected kicker and pointer positions follow the
-// tokens and the root text size instead of repeating them.
+// Resolve the pointer offset at the current text scale.
 async function readDialInsets(page) {
   return page.evaluate(() => {
     const probe = (parent, size) => {
@@ -727,25 +696,11 @@ async function readDialInsets(page) {
       node.remove();
       return { width, height };
     };
-    const board = document.querySelector(".dial-center");
     const dial = document.getElementById("dial");
-    const corner = probe(board, "width: var(--board-kicker-left); height: var(--board-kicker-top)");
-    const style = getComputedStyle(board);
-    const px = (property) => parseFloat(style.getPropertyValue(property));
-    return { kickerLeft: corner.width, kickerTop: corner.height,
+    return {
       pointerOffset: probe(dial, "width: var(--dial-pointer-offset); height: 0").width,
-      dialBorderTop: parseFloat(getComputedStyle(dial).borderTopWidth),
-      borderLeft: px("border-left-width"), borderTop: px("border-top-width") };
+      dialBorderTop: parseFloat(getComputedStyle(dial).borderTopWidth) };
   });
-}
-
-// Shows a longer kicker for one row, then the shipped text again.
-async function setKickerText(page, text) {
-  await page.evaluate((replacement) => {
-    const kicker = document.querySelector(".board-kicker");
-    window.shippedTimerKicker ??= kicker.textContent;
-    kicker.textContent = replacement ?? window.shippedTimerKicker;
-  }, text ?? null);
 }
 
 function assertInside(inner, outer, label) {
@@ -758,14 +713,8 @@ function assertInside(inner, outer, label) {
 function assertBoardLabelsClear(frame, name) {
   const overlaps = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5
     && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
-  for (const [label, cover] of [["kicker", frame.kicker], ["dial pointer", frame.pointer]]) {
-    if (!cover) continue;
-    const targets = [["phase", frame.phase], ["digits", frame.display]];
-    if (label === "dial pointer" && frame.kicker) targets.push(["kicker", frame.kicker]);
-    for (const [target, box] of targets) {
-      assert.ok(!overlaps(cover, box), `${name} ${label} [${cover.left},${cover.right}]x[${cover.top},${cover.bottom}]`
-        + ` clear of the ${target} [${box.left},${box.right}]x[${box.top},${box.bottom}]`);
-    }
+  for (const [label, box] of [["phase", frame.phase], ["digits", frame.display]]) {
+    assert.ok(!overlaps(frame.pointer, box), `${name} pointer clear of ${label}`);
   }
 }
 
@@ -790,14 +739,13 @@ function assertTimerDialPlacement(row, frame, name) {
   assert.ok(frame.lines.length > 0 && frame.lines.length <= 2, `${name} digits on ${frame.lines.length} lines, at most 2`);
   assert.ok(frame.digitsSize > frame.phaseSize, `${name} digits ${frame.digitsSize}px above phase ${frame.phaseSize}px`);
   for (const [index, line] of frame.lines.entries()) assertInside(line, frame.board, `${name} digit line ${index}`);
-  if (frame.kicker) assertInside(frame.kicker, frame.board, `${name} kicker`);
   assertInside(frame.board, frame.dial, `${name} board`);
   assertBoardLabelsClear(frame, name);
   assertBoardOrder(frame, name);
   assertRecipeRailRoom(frame, name);
   if (!row.textScale) assertDefaultDialShape(row, frame, name);
-  assert.ok(frame.dial.bottom <= frame.instruction.top + 1,
-    `${name} dial bottom ${frame.dial.bottom} above the instruction top ${frame.instruction.top}`);
+  assert.ok(frame.dial.bottom <= frame.controls.top + 1,
+    `${name} dial bottom ${frame.dial.bottom} above the controls ${frame.controls.top}`);
 }
 
 // The recipe rail caps its padding by its container (R55-W17), so in a narrow
@@ -823,18 +771,10 @@ function assertBoardOrder(frame, name) {
 }
 
 // The pointer hangs from the dial top by its declared offset at every scale.
-// At default text the kicker keeps its corner inside the board's border, the
-// same physical corner in both reading directions.
-function assertTimerDialOffsets(row, frame, insets, name) {
+function assertTimerDialOffsets(frame, insets, name) {
   const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1,
     `${name} ${label} ${actual}, expected ${expected}`);
   near(frame.pointer.top, frame.dial.top + insets.dialBorderTop + insets.pointerOffset, "dial pointer top");
-  const place = timerKickerPlace(row);
-  if (!place) return;
-  assert.equal(Boolean(frame.kicker), place === "corner", `${name} kicker ${frame.kicker ? "shown" : "hidden"}, expected ${place}`);
-  if (!frame.kicker) return;
-  near(frame.kicker.left, frame.board.left + insets.borderLeft + insets.kickerLeft, "corner kicker left");
-  near(frame.kicker.top, frame.board.top + insets.borderTop + insets.kickerTop, "corner kicker top");
 }
 
 async function setFocusMinutes(page, minutes) {
@@ -846,14 +786,13 @@ async function setFocusMinutes(page, minutes) {
     `${minutes}:`, { timeout: 5_000 });
 }
 
-test("R55-W17 the Timer digits stay inside the dial above the instruction at enlarged text",
+test("R55-W17 the Timer digits stay inside the dial above the controls at enlarged text",
   { timeout: 360_000 }, async (t) => {
     for (const locale of ["en", "ar-XB"]) {
       const { page, cdp } = await openDockPage(t, locale);
       for (const row of TIMER_DIAL_ROWS.filter((candidate) => candidate.locales.includes(locale))) {
         const name = `${locale} ${row.label}`;
         await setFocusMinutes(page, row.focusMinutes);
-        await setKickerText(page, row.kicker);
         await page.evaluate((scale) => { document.documentElement.style.fontSize = scale; }, row.textScale);
         await emulate(page, cdp, row.width, row.height,
           row.orientation && { orientation: row.orientation, offset: row.fold, maskLength: row.mask });
@@ -861,19 +800,18 @@ test("R55-W17 the Timer digits stay inside the dial above the instruction at enl
           height: row.height, screenWidth: row.width, screenHeight: row.height, deviceScaleFactor: 1, mobile: true });
         const frame = await readTimerDial(page);
         assert.equal(frame.dir, locale === "ar-XB" ? "rtl" : "ltr", `${name} direction`);
-        if (row.kicker) assert.equal(frame.kickerText, row.kicker, `${name} kicker text`);
         if (row.pageWidth) assert.equal(frame.width, row.width, `${name} layout viewport width`);
         assertTimerDialPlacement(row, frame, name);
-        assertTimerDialOffsets(row, frame, await readDialInsets(page), name);
+        assertTimerDialOffsets(frame, await readDialInsets(page), name);
         console.log(`R55-W17 ${name} digits=${frame.digitsSize}px lines=${frame.lines.length}`
-          + ` dial=[${frame.dial.top},${frame.dial.bottom}] instruction=${frame.instruction.top}`);
+          + ` dial=[${frame.dial.top},${frame.dial.bottom}] controls=${frame.controls.top}`);
       }
       await cdp.detach();
     }
   });
 
 // R55-W27: at 300-400% text on a 320 px phone or a 300-350 px fold segment,
-// words wider than their line (the masthead tagline, task row actions, notice
+// words wider than their line (task row actions, notice
 // and undo text, the saved-claim recovery copy, the generated task stat
 // labels) and flex items held at their longest word ran past the body. With
 // mobile emulation that widened the layout viewport (338 px in ar-XB). Every box and text run must stay inside

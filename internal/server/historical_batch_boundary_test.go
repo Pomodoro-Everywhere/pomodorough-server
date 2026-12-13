@@ -8,6 +8,7 @@ import (
 )
 
 func TestHistoricalIDLessBatchesFailClosedAtAggregateAndIdentityBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, maximum := range []int{256, 4096} {
 		batch := operationBatch{
 			deviceID: "device", maximum: maximum,

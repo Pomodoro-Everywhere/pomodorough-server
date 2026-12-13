@@ -242,7 +242,9 @@ function dockWaitsForPanel(page) {
     const dock = document.getElementById("timerDock");
     if (dock.hidden || getComputedStyle(dock).visibility !== "hidden") return false;
     const panelTop = document.getElementById("timerScreen").getBoundingClientRect().top;
-    return panelTop > window.innerHeight - dock.getBoundingClientRect().height;
+    const tabs = document.querySelector(".screen-nav");
+    const edge = getComputedStyle(tabs).position === "fixed" ? tabs.getBoundingClientRect().top : window.innerHeight;
+    return panelTop > edge - dock.getBoundingClientRect().height;
   });
 }
 
@@ -612,9 +614,12 @@ async function checkOfflineScene(browser, scene) {
   const kept = await addTask(page, `Online ${stamp}`);
   const deleted = await addTask(page, `Offline delete ${stamp}`);
   await synchronized(page, "before going offline");
+  const status = page.locator("#syncStatus");
+  assert.equal(await status.isVisible(), false, "successful sync stays hidden");
   await context.setOffline(true);
   await until(page, "the status did not say offline", () => !navigator.onLine
     && /\bOffline \//.test(document.getElementById("syncStatus").textContent));
+  assert.equal(await status.isVisible(), true, "offline status is visible");
   assert.equal(await page.evaluate(() => document.getElementById("notice").hidden), true, "offline adds no notice");
   await deleteRow(page, deleted);
   await clickInView(page, "undoToastDismiss", "Delete now");
@@ -624,6 +629,7 @@ async function checkOfflineScene(browser, scene) {
   assert.equal(await page.evaluate(() => document.getElementById("notice").hidden), true, "the offline delete adds no notice");
   await context.setOffline(false);
   await synchronized(page, "after the connection returned");
+  assert.equal(await status.isVisible(), false, "connection recovery clears the overlay");
   await page.reload();
   await ready(page);
   await synchronized(page, "after the reload");
@@ -787,6 +793,17 @@ async function coverageWhileScrolling({ coverId, selectors, atEnd = [] }) {
 }
 
 async function checkDockClearOfNavigation(page, label) {
+  // Inline controls scroll behind fixed tabs like any other page content.
+  // Bringing them into view must reveal the entire control and countdown.
+  if (await dockSitsInline(page)) {
+    await inlineDockInView(page, label);
+    const dock = await page.locator("#timerDock").boundingBox();
+    const tabs = page.locator(".screen-nav");
+    if (await tabs.evaluate((bar) => getComputedStyle(bar).position === "fixed")) {
+      assert.ok(dock.y + dock.height <= (await tabs.boundingBox()).y, label);
+    }
+    return;
+  }
   // The footer is not navigation: the dock may pass over it, but at the end
   // of the page it rests below the footer.
   const dock = await page.evaluate(coverageWhileScrolling,
@@ -841,10 +858,12 @@ async function dockPlacesWhileScrolling() {
   const dock = document.getElementById("timerDock");
   const place = () => {
     const box = dock.getBoundingClientRect();
+    const tabs = document.querySelector(".screen-nav");
+    const edge = getComputedStyle(tabs).position === "fixed" ? tabs.getBoundingClientRect().top : window.innerHeight;
     return { inline: dock.classList.contains("timer-dock-inline"), position: getComputedStyle(dock).position,
       inPanel: document.getElementById("timerScreen").contains(dock),
       last: dock.parentElement.lastElementChild === dock, hidden: dock.hidden,
-      atBottomEdge: !dock.hidden && Math.abs(box.bottom - window.innerHeight) < 1,
+      atBottomEdge: !dock.hidden && Math.abs(box.bottom - edge) < 1,
       reserve: document.documentElement.style.scrollPaddingBottom };
   };
   const copy = dock.cloneNode(true);
@@ -927,6 +946,24 @@ async function checkContrastScene(browser, scene) {
   assert.deepEqual(errors, [], scene.name);
   await context.close();
 }
+
+test("mobile tabs leave Start and the footer Privacy link reachable at 200% text", async (t) => {
+  const viewport = { width: 360, height: 820 };
+  const { context, page, errors } = await openApp(await launchBrowser(t), { viewport });
+  await idleTimer(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await settle(page);
+  const timer = await page.locator("#timerTab").boundingBox();
+  const tasks = await page.locator("#tasksTab").boundingBox();
+  const start = await page.locator("#timerToggle").boundingBox();
+  assert.equal(timer.y, tasks.y, "tabs share one row");
+  assert.ok(start.y + start.height <= timer.y && timer.y + timer.height <= viewport.height);
+  await scrollToShare(page, 1);
+  await settle(page);
+  await page.locator('footer a[href="/privacy"]').click({ trial: true });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
 
 for (const scene of SCENES) {
   test(`B6: rendered text and focus ring contrast, ${scene.name}`, async (t) => checkContrastScene(await launchBrowser(t), scene));

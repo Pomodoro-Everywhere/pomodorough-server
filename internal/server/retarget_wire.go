@@ -5,23 +5,58 @@ import (
 	"encoding/json"
 )
 
+type wireTaskIDField struct {
+	value        string
+	present      bool
+	explicitNull bool
+}
+
+func (field *wireTaskIDField) UnmarshalJSON(payload []byte) error {
+	field.present = true
+	if bytes.Equal(bytes.TrimSpace(payload), []byte("null")) {
+		field.explicitNull = true
+		field.value = ""
+		return nil
+	}
+	field.explicitNull = false
+	return json.Unmarshal(payload, &field.value)
+}
+
 // Preserve legacy string construction while distinguishing retarget null from
-// omission. Decode through an alias so strict unknown-field checks still run.
+// omission in a single decode pass so strict unknown-field checks still run.
 func (command *syncCommandJSON) UnmarshalJSON(payload []byte) error {
-	type wire syncCommandJSON
-	var decoded wire
+	var decoded struct {
+		ID                string          `json:"id"`
+		DeviceSequence    *int64          `json:"deviceSequence"`
+		TimerID           string          `json:"timerId"`
+		TaskID            wireTaskIDField `json:"taskId"`
+		Type              string          `json:"type"`
+		Phase             string          `json:"phase"`
+		PlannedDurationMs *int64          `json:"plannedDurationMs"`
+		OccurredAt        string          `json:"occurredAt"`
+		HLCWallMs         *int64          `json:"hlcWallMs"`
+		HLCCounter        *int64          `json:"hlcCounter"`
+		ObservedElapsedMs *int64          `json:"observedElapsedMs"`
+	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &fields); err != nil {
-		return err
+	*command = syncCommandJSON{
+		ID:                 decoded.ID,
+		DeviceSequence:     decoded.DeviceSequence,
+		TimerID:            decoded.TimerID,
+		TaskID:             decoded.TaskID.value,
+		TaskIDExplicitNull: decoded.TaskID.explicitNull,
+		TaskIDPresent:      decoded.TaskID.present,
+		Type:               decoded.Type,
+		Phase:              decoded.Phase,
+		PlannedDurationMs:  decoded.PlannedDurationMs,
+		OccurredAt:         decoded.OccurredAt,
+		HLCWallMs:          decoded.HLCWallMs,
+		HLCCounter:         decoded.HLCCounter,
+		ObservedElapsedMs:  decoded.ObservedElapsedMs,
 	}
-	raw, present := fields["taskId"]
-	decoded.TaskIDPresent = present
-	decoded.TaskIDExplicitNull = present && bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
-	*command = syncCommandJSON(decoded)
 	return nil
 }

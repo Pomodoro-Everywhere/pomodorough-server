@@ -7,6 +7,7 @@ import (
 )
 
 func TestUUIDv7TimestampIsOpaqueToOperationClockValidation(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
 	payload := validSyncRequestJSON(now)
 	payload.Commands[0].ID = "ffffffff-ffff-7fff-bfff-ffffffffffff"

@@ -20,9 +20,9 @@
   --surface-alt: var(--sky);
   --surface-border: var(--track);
   --subtle: var(--muted);
-  --display: Impact, Haettenschweiler, "Arial Narrow Bold", "Arial Black", sans-serif;
-  --body: "Trebuchet MS", "Avenir Next", Avenir, "Segoe UI", sans-serif;
-  --utility: "Courier New", Courier, monospace;
+  --display: "Avenir Next", ui-rounded, system-ui, sans-serif;
+  --body: "Avenir Next", system-ui, sans-serif;
+  --utility: var(--body);
   font-family: var(--body);
   color: var(--page-text);
   background: var(--page-bg);
@@ -37,11 +37,13 @@ html {
   min-width: 300px;
   background: var(--platform-deep);
   scroll-behavior: smooth;
+  scroll-padding-bottom: var(--bottom-tabs, 0px);
 }
 
 body {
   min-height: 100vh;
   margin: 0;
+  padding-bottom: var(--bottom-tabs, 0px);
   background: var(--page-bg);
 }
 
@@ -100,7 +102,7 @@ select:focus-visible {
   color: var(--track);
   background: var(--ticket);
   border: 2px solid var(--track);
-  font-weight: 900;
+  font-weight: 600;
   transform: translateY(-170%);
 }
 
@@ -119,7 +121,6 @@ select:focus-visible {
 }
 
 .masthead {
-  min-height: 7.5rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -130,9 +131,9 @@ select:focus-visible {
   container-type: inline-size;
   min-width: 0;
   max-width: 100%;
-  padding-top: calc(1.35rem + env(safe-area-inset-top, 0px));
+  padding-top: calc(0.9rem + env(safe-area-inset-top, 0px));
   padding-right: max(clamp(1rem, 4.5vw, 5rem), env(safe-area-inset-right, 0px));
-  padding-bottom: 1.35rem;
+  padding-bottom: 0.9rem;
   padding-left: max(clamp(1rem, 4.5vw, 5rem), env(safe-area-inset-left, 0px));
   color: var(--porcelain);
   background: var(--platform);
@@ -148,6 +149,13 @@ select:focus-visible {
   max-width: 100%;
   color: inherit;
   text-decoration: none;
+}
+
+.wordmark-symbol,
+.phase-button,
+.action-bank button,
+.task-board button {
+  font-weight: 700;
 }
 
 .wordmark-symbol {
@@ -167,8 +175,7 @@ select:focus-visible {
 }
 
 .wordmark-copy,
-.wordmark-main,
-.wordmark-sub {
+.wordmark-main {
   display: block;
   min-width: 0;
   max-width: 100%;
@@ -177,26 +184,14 @@ select:focus-visible {
 .wordmark-main {
   overflow-wrap: anywhere;
   font-family: var(--display);
-  font-size: clamp(1.75rem, 4vw, 3.15rem);
-  font-weight: 900;
-  letter-spacing: 0.015em;
-  line-height: 0.88;
-  text-transform: uppercase;
-}
-
-.wordmark-sub {
-  margin-top: 0.55rem;
-  color: var(--ticket);
-  font-family: var(--utility);
-  font-size: 0.6875rem;
+  font-size: clamp(1.5rem, 3vw, 2.35rem);
   font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
 }
 
 .masthead-tools,
-.profile,
-.sync-status {
+.profile {
   display: flex;
   align-items: center;
 }
@@ -242,7 +237,7 @@ select:focus-visible {
   max-width: 11rem;
   overflow: hidden;
   font-size: 0.82rem;
-  font-weight: 800;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -258,10 +253,9 @@ select:focus-visible {
   border: 0;
   border-bottom: 1px solid currentColor;
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .install-button {
@@ -273,100 +267,35 @@ select:focus-visible {
   clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0 100%);
 }
 
+/* A sync problem floats below actionable notices without moving the dial. */
 .sync-status {
-  flex: 0 1 9.75rem;
-  min-width: 0;
+  display: none;
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 0;
   max-width: 100%;
-  gap: 0.65rem;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid rgba(247, 248, 242, 0.4);
+  align-items: center;
+  gap: 0.65em;
+  padding: 0.65em 1em;
+  color: var(--porcelain);
+  background: var(--platform-deep);
+  border: 1px solid var(--ticket);
+  border-radius: 1rem;
+  box-shadow: 0 0.3em 1em rgb(12 27 57 / 20%);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.sync-status:is([data-state="error"], [data-state="offline"], [data-state="conflict"]) {
+  display: flex;
 }
 
 .sync-lamp {
-  width: 0.78rem;
-  height: 0.78rem;
-  flex: 0 0 auto;
+  inline-size: 0.65em;
+  aspect-ratio: 1;
+  flex: none;
   background: var(--ticket);
-  border: 2px solid var(--platform-deep);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--ticket);
-}
-
-.sync-label,
-.sync-label small,
-.sync-label span {
-  display: block;
-}
-
-.sync-label small {
-  margin-bottom: 0.12rem;
-  color: var(--steel);
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.sync-label {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.sync-label span {
-  overflow-wrap: anywhere;
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.sync-status[data-state="synced"] .sync-lamp {
-  background: var(--mint);
-  box-shadow: 0 0 0 2px var(--mint);
-}
-
-.sync-status[data-state="offline"] .sync-lamp {
-  background: var(--steel);
-  box-shadow: 0 0 0 2px var(--steel);
-}
-
-.sync-status[data-state="conflict"] .sync-lamp,
-.sync-status[data-state="error"] .sync-lamp {
-  background: var(--signal);
-  box-shadow: 0 0 0 2px var(--signal);
-}
-
-.sync-status[data-state="syncing"] .sync-lamp {
-  animation: lamp-pulse 0.8s steps(2, end) infinite;
-}
-
-.registration-rule {
-  position: relative;
-  height: 1.2rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  overflow: hidden;
-  background: var(--ticket);
-  border-bottom: 2px solid var(--track);
-}
-
-.registration-rule::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  height: 3px;
-  background: var(--track);
-}
-
-.registration-rule span {
-  position: relative;
-  z-index: 1;
-  width: 0.7rem;
-  height: 0.7rem;
-  background: var(--signal);
-  border: 2px solid var(--track);
   border-radius: 50%;
 }
 
@@ -375,7 +304,7 @@ main {
   margin: 0 auto;
   /* R49-S07: expose usable segment width so workbench arrangement derives from container, not viewport. */
   container-type: inline-size;
-  padding: clamp(1.25rem, 3.5vw, 3.5rem) max(clamp(0.9rem, 4vw, 4.5rem), env(safe-area-inset-right, 0px)) calc(5rem + env(safe-area-inset-bottom, 0px)) max(clamp(0.9rem, 4vw, 4.5rem), env(safe-area-inset-left, 0px));
+  padding: clamp(0.8rem, 1.6vw, 1.5rem) max(clamp(0.9rem, 4vw, 4.5rem), env(safe-area-inset-right, 0px)) calc(5rem + env(safe-area-inset-bottom, 0px)) max(clamp(0.9rem, 4vw, 4.5rem), env(safe-area-inset-left, 0px));
 }
 
 /* R55-W27: the side gutters keep their rem floor only up to a share of the
@@ -390,8 +319,7 @@ main {
 }
 
 .screen-nav {
-  margin-bottom: 1.5rem;
-  border-bottom: 3px solid var(--track);
+  margin-bottom: min(2cqi, 1.25rem);
   /* R50-S05: usable nav width drives tab arrangement, not viewport width.
      The folded first segment is the container, so 960px viewports still
      stack when the segment is narrow or text is enlarged. */
@@ -402,9 +330,15 @@ main {
 
 .screen-nav [role="tablist"] {
   display: flex;
-  align-items: end;
+  align-items: stretch;
   flex-wrap: wrap;
   gap: 0.4rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 0.25em;
+  background: var(--surface);
+  border-radius: 1rem;
 }
 
 .screen-nav button {
@@ -412,48 +346,62 @@ main {
   min-width: 0;
   max-width: 100%;
   min-height: 2.75rem;
-  padding: 0.7rem 1rem 0.6rem;
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  padding: 0.4em min(2em, 5cqi);
+  color: var(--page-text);
   background: transparent;
   border: 0;
-  border-left: 0.35rem solid var(--steel);
-  text-align: center;
+  border-radius: 0.8rem;
   overflow-wrap: anywhere;
 }
 
 .screen-nav button:hover:not([aria-selected="true"]) {
-  color: var(--page-text);
-  border-left-color: var(--track);
+  background: var(--surface-alt);
 }
 
-.screen-nav button span,
+.screen-nav button svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .screen-nav button strong {
-  display: block;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
-}
-
-.screen-nav button span {
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.screen-nav button strong {
-  margin-top: 0.1rem;
   font-family: var(--display);
-  font-size: 1.25rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: 1em;
+  font-weight: 650;
 }
 
 .screen-nav button[aria-selected="true"] {
   color: var(--porcelain);
   background: var(--platform);
-  border-left-color: var(--signal);
+}
+
+.screen-nav button[aria-selected="true"] svg {
+  color: var(--ticket);
+}
+
+@media (forced-colors: none) {
+  main:has(#timerScreen:not([hidden]) .dial[data-status="running"]):not(:has(.durations[open]))
+    .screen-nav:not(:hover, :focus-within) button[aria-selected="true"] {
+    background: var(--sky);
+    color: var(--track);
+  }
+
+  main:has(#timerScreen:not([hidden]) .dial[data-status="running"]):not(:has(.durations[open]))
+    .screen-nav:not(:hover, :focus-within) button[aria-selected="true"] svg {
+    color: currentColor;
+  }
 }
 
 .conflict-panel,
@@ -482,7 +430,6 @@ main {
   font-family: var(--display);
   font-size: 1rem;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .conflict-panel span {
@@ -494,7 +441,7 @@ main {
   padding: 0.85rem 1rem;
   background: var(--porcelain);
   border-left: 0.75rem solid var(--signal);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .undo-toast {
@@ -537,7 +484,7 @@ main {
    below the footer instead of covering it. */
 .timer-dock {
   position: sticky;
-  bottom: 0;
+  bottom: var(--bottom-tabs, 0px);
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -587,11 +534,10 @@ main {
   overflow-wrap: anywhere;
   padding: 0.5rem 0.9rem;
   border: 2px solid var(--porcelain);
-  border-radius: 0;
+  border-radius: 0.7rem;
   font-family: var(--display);
-  font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 1rem;
+  letter-spacing: normal;
 }
 
 .timer-dock button:disabled {
@@ -609,8 +555,8 @@ main {
   color: var(--track);
   background: var(--porcelain);
   border: 3px solid var(--track);
-  border-radius: 0;
-  box-shadow: 12px 12px 0 var(--signal);
+  border-radius: 0.7rem;
+  box-shadow: 0 0.4rem 1.2rem rgb(12 27 57 / 12%);
 }
 
 /* R49-S09: keep deletion-dialog children inside usable dialog width so enlarged
@@ -671,10 +617,9 @@ main {
 .bootstrap-kicker {
   color: var(--platform);
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 900;
+  font-size: 0.8125rem;
+  font-weight: 600;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 .bootstrap-ticket h2,
@@ -689,7 +634,6 @@ main {
   font-size: clamp(2.4rem, 7vw, 4.5rem);
   letter-spacing: 0.025em;
   line-height: 0.9;
-  text-transform: uppercase;
 }
 
 .bootstrap-ticket > p {
@@ -719,7 +663,7 @@ main {
 }
 
 .bootstrap-choices button:last-child {
-  border-left-color: var(--signal);
+  border-inline-start-color: var(--signal);
 }
 
 .bootstrap-choices strong,
@@ -731,7 +675,6 @@ main {
   font-family: var(--display);
   font-size: 1.15rem;
   letter-spacing: 0.035em;
-  text-transform: uppercase;
 }
 
 .bootstrap-choices span {
@@ -753,7 +696,6 @@ main {
   font-family: var(--display);
   font-size: 1.55rem;
   letter-spacing: 0.035em;
-  text-transform: uppercase;
 }
 
 .bootstrap-confirmation p {
@@ -776,10 +718,9 @@ main {
   min-height: 2.9rem;
   padding: 0.65rem 1rem;
   border: 2px solid var(--track);
-  border-radius: 0;
+  border-radius: 0.7rem;
   font-family: var(--display);
   letter-spacing: 0.035em;
-  text-transform: uppercase;
 }
 
 .bootstrap-confirm {
@@ -806,7 +747,7 @@ main {
 .bootstrap-retry {
   color: var(--track);
   background: var(--ticket);
-  box-shadow: 5px 5px 0 var(--signal);
+  box-shadow: 0 0.4rem 1.2rem rgb(12 27 57 / 12%);
 }
 
 .bootstrap-signout {
@@ -830,9 +771,8 @@ main {
   margin-top: 1rem;
   font-family: var(--utility);
   font-size: 0.78rem;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .confirmation-field .bootstrap-dialog-input {
@@ -841,7 +781,7 @@ main {
   color: var(--page-text);
   background: var(--surface);
   border: 2px solid var(--surface-border);
-  border-radius: 0;
+  border-radius: 0.7rem;
   font-family: var(--utility);
   font-size: 1rem;
   letter-spacing: 0.04em;
@@ -890,8 +830,12 @@ main {
   align-items: stretch;
   min-width: 0;
   max-width: 100%;
-  border: 3px solid var(--track);
-  box-shadow: 10px 10px 0 var(--signal);
+  gap: min(2cqi, 1.25rem);
+}
+
+.workbench > :is(.recipe-rail, .timer-machine) {
+  border-radius: 1.5rem;
+  box-shadow: 0 0.6rem 1.8rem rgb(12 27 57 / 12%);
 }
 
 .recipe-rail {
@@ -904,17 +848,11 @@ main {
      machine, so the rail keeps room for its controls in a narrow segment. */
   padding: min(clamp(1.25rem, 3vw, 2.4rem), 8cqi);
   background: var(--porcelain);
-  border-top: 3px solid var(--track);
 }
 
 @media (min-width: 921px) {
   .workbench {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  }
-
-  .recipe-rail {
-    border-top: 0;
-    border-left: 3px solid var(--track);
   }
 }
 
@@ -941,6 +879,7 @@ main {
      lies under the fold. The automatic right margin keeps the box on the
      first segment in right-to-left pages too. Inline, the dock is part of
      the Timer content inside main and already sits in that segment. */
+  .screen-nav,
   .timer-dock:not(.timer-dock-inline) {
     width: env(viewport-segment-width 0 0, 100%);
     max-width: env(viewport-segment-width 0 0, 100%);
@@ -1041,59 +980,66 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.9rem;
+  gap: 0.6em;
   min-width: 0;
-  padding-bottom: 1.35rem;
-  border-bottom: 2px solid var(--track);
+  min-height: 44px;
+  padding-block: 0.8em;
+  cursor: pointer;
+  list-style: none;
 }
 
-.rail-number {
-  /* R55-W17: never wider than the rail heading at enlarged text. */
-  min-width: min(4.2rem, 100%);
-  padding: 0.5rem 0.65rem;
-  color: var(--porcelain);
-  background: var(--platform);
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  text-align: center;
-  text-transform: uppercase;
-  clip-path: polygon(0 0, calc(100% - 0.65rem) 0, 100% 50%, calc(100% - 0.65rem) 100%, 0 100%);
+.rail-heading::-webkit-details-marker {
+  display: none;
 }
 
-.rail-heading > div {
-  min-width: 0;
-  max-width: 100%;
+.rail-heading::after {
+  content: "";
+  width: 0.55em;
+  aspect-ratio: 1;
+  border-inline-end: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(45deg);
+  margin-inline-end: 0.25em;
 }
 
-.rail-heading strong,
-.rail-heading small {
-  display: block;
-  overflow-wrap: anywhere;
+.durations[open] .rail-heading::after {
+  transform: rotate(225deg);
 }
 
 .rail-heading strong {
+  margin-inline-end: auto;
+  min-width: 0;
   font-family: var(--display);
-  font-size: clamp(1.25rem, 2vw, 1.7rem);
-  letter-spacing: 0.02em;
-  line-height: 0.95;
-  text-transform: uppercase;
+  font-size: 1.1em;
+  overflow-wrap: anywhere;
 }
 
-.rail-heading small {
-  margin-top: 0.32rem;
+.duration-preview,
+.durations > small {
   color: var(--muted);
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.875em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.durations[open] .duration-preview,
+.recipe-rail:not(:has(.phase-button:disabled)) .durations > small {
+  display: none;
+}
+
+.durations > small {
+  display: block;
+  line-height: 1.45;
+}
+
+.recipe-rail:has(.durations:not([open])) {
+  align-self: start;
 }
 
 .recipe-rail fieldset {
   min-width: 0;
-  margin: 1.7rem 0 0;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -1104,9 +1050,7 @@ main {
   align-items: center;
   gap: 0.8rem;
   min-width: 0;
-  margin-top: 1.35rem;
-  padding: 0.9rem 0;
-  border-top: 2px solid var(--track);
+  padding-bottom: 0.9rem;
   border-bottom: 1px solid var(--steel);
 }
 
@@ -1126,16 +1070,14 @@ main {
   font-family: var(--display);
   font-size: 1rem;
   letter-spacing: 0.025em;
-  text-transform: uppercase;
 }
 
 .task-selector-row small {
   margin-top: 0.3rem;
   color: var(--muted);
   font-family: var(--utility);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .task-selector-row select {
@@ -1146,11 +1088,11 @@ main {
   padding: 0.65rem 2.3rem 0.65rem 0.75rem;
   color: var(--track);
   background: var(--sky);
-  border: 2px solid var(--track);
-  border-radius: 0;
+  border: 1px solid var(--muted);
+  border-radius: 0.7rem;
   font-family: var(--utility);
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: 0.8125rem;
+  font-weight: 600;
   text-align: right;
 }
 
@@ -1181,32 +1123,19 @@ main {
   padding: 0.5rem 0.65rem;
   background: transparent;
   border: 0;
-  border-left: 0.35rem solid var(--steel);
+  border-inline-start: 0.25rem solid transparent;
+  border-radius: 0.8rem;
   font-family: var(--display);
   font-size: 1.05rem;
   letter-spacing: 0.025em;
   line-height: 1;
   text-align: left;
-  text-transform: uppercase;
-}
-
-.phase-index {
-  margin-bottom: 0.28rem;
-  color: var(--muted);
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.13em;
 }
 
 .phase-button[aria-pressed="true"] {
   color: var(--porcelain);
   background: var(--platform);
-  border-left-color: var(--signal);
-}
-
-.phase-button[aria-pressed="true"] .phase-index {
-  color: var(--ticket);
+  border-inline-start-color: var(--signal);
 }
 
 .stepper {
@@ -1215,7 +1144,7 @@ main {
   align-self: center;
   min-width: 0;
   max-width: 100%;
-  border: 2px solid var(--track);
+  border: 1px solid var(--muted);
 }
 
 .stepper button,
@@ -1229,11 +1158,21 @@ main {
   border-radius: 0;
 }
 
+.stepper, .stepper button:first-child {
+  border-start-start-radius: 0.7rem;
+  border-end-start-radius: 0.7rem;
+}
+
+.stepper, .stepper button:last-child {
+  border-start-end-radius: 0.7rem;
+  border-end-end-radius: 0.7rem;
+}
+
 .stepper button {
   min-width: 2.75rem;
   font-family: var(--utility);
   font-size: 1.05rem;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .stepper button:first-child,
@@ -1259,7 +1198,7 @@ main {
   padding: 0 0.1rem 0 0.35rem;
   font-family: var(--utility);
   font-size: 0.95rem;
-  font-weight: 900;
+  font-weight: 600;
   text-align: right;
 }
 
@@ -1270,11 +1209,11 @@ main {
 }
 
 .minute-unit {
+  margin-inline-start: 0.25em;
   color: var(--muted);
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .phase-button:disabled,
@@ -1315,14 +1254,13 @@ main {
   font-size: 1rem;
   letter-spacing: 0.025em;
   line-height: 1;
-  text-transform: uppercase;
 }
 
 .auto-start-copy small {
   max-width: 13.5rem;
   margin-top: 0.35rem;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -1415,7 +1353,6 @@ main {
   font-size: 1rem;
   letter-spacing: 0.025em;
   line-height: 1;
-  text-transform: uppercase;
 }
 
 .account-rail small {
@@ -1436,10 +1373,9 @@ main {
   margin: 1rem 0 0;
   color: var(--subtle);
   font-family: var(--utility);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .rail-note {
@@ -1447,7 +1383,7 @@ main {
   padding-inline-start: 0.8rem;
   color: var(--muted);
   border-inline-start: 3px solid var(--ticket);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.45;
 }
@@ -1463,61 +1399,27 @@ main {
   /* R55-W17: the side padding resolves 8cqi against main, the nearest query
      container, so at enlarged text in a narrow segment the rem floor of the
      padding cannot leave the dial too little width. */
-  padding: clamp(1.2rem, 3vw, 2.5rem) min(clamp(1.2rem, 3vw, 2.5rem), 8cqi);
+  padding: min(4cqi, 1.5rem) min(clamp(1.2rem, 3vw, 2.5rem), 8cqi);
   overflow: hidden;
   color: var(--porcelain);
-  background: var(--platform);
-}
-
-.timer-machine::before,
-.timer-machine::after {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  background: rgba(247, 248, 242, 0.17);
-}
-
-.timer-machine::before {
-  width: 1px;
-  top: 0;
-  bottom: 0;
-  left: 14%;
-}
-
-.timer-machine::after {
-  right: 0;
-  bottom: 12%;
-  left: 0;
-  height: 1px;
-}
-
-.machine-plate {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  padding-bottom: 0.7rem;
-  border-bottom: 1px solid rgba(247, 248, 242, 0.45);
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  background: linear-gradient(155deg, var(--platform), var(--platform-deep) 62%, #0d1722);
 }
 
 .dial {
   /* R55-W17: the dial pointer's size and offset, shared with the board's
      clearance below it. */
-  --dial-pointer-height: 2.2rem;
-  --dial-pointer-offset: 0.8%;
+  --dial-pointer-height: min(1rem, 3cqi);
+  --dial-pointer-offset: 2.4%;
+  --phase-accent: var(--signal);
+  --phase-light: #ffab83;
   position: relative;
   z-index: 1;
-  width: min(100%, 35rem);
+  width: min(100%, 32rem, max(22rem, 50svh));
+  container-type: inline-size;
   display: grid;
   grid-template-areas: "dial";
   place-items: center;
-  margin: clamp(1rem, 2.5vw, 2rem) auto 0.75rem;
+  margin: 0 auto min(4cqi, 1.25rem);
 }
 
 /* R55-W17: the dial is a square from this spacer, not from aspect-ratio. A
@@ -1531,17 +1433,69 @@ main {
   padding-top: 100%;
 }
 
-.dial::before {
-  content: "";
-  position: absolute;
-  inset: 5.5%;
-  background: var(--sky);
-  border: 2px solid var(--track);
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.05rem var(--platform), inset 0 0 0 calc(1.05rem + 2px) var(--porcelain);
+.dial[data-status="idle"] .timer-detail,
+.timer-machine:not(:has(.dial:is([data-status="running"], [data-status="paused"]))) .completion-limit {
+  display: none;
+}
+
+.dial[data-phase$="_break"] :is(.sunset, .daylight) {
+  display: none;
+}
+
+.dial:not([data-phase$="_break"]) {
+  --phase-light: #fff6b0;
+}
+
+.dial:not([data-phase$="_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
+  color: #0c2446;
+}
+
+.dial-center > :not(.clear-sky) {
+  background: rgb(12 27 57 / 92%);
+  border-radius: 0.2em;
+  box-shadow: 0 0 0 0.08em rgb(12 27 57 / 92%);
+}
+
+.dial:not([data-phase$="_break"]) .dial-center > :not(.clear-sky) {
+  background: rgb(238 249 255 / 88%);
+  box-shadow: 0 0 0 0.08em rgb(238 249 255 / 88%);
+}
+
+.dial:not([data-phase$="_break"]) .peaks { fill: #6798b7; }
+.dial:not([data-phase$="_break"]) .snow { fill: white; opacity: .94; }
+.dial:not([data-phase$="_break"]) .valley { fill: #317786; }
+.dial:not([data-phase$="_break"]) .foothills { fill: #174562; }
+.dial:not([data-phase$="_break"]) .dial-ticks line { stroke: #244970; }
+
+.dial[data-phase="short_break"] #twilight stop:last-child {
+  stop-color: #198b94;
+}
+
+.dial[data-phase="long_break"] #twilight stop:last-child {
+  stop-color: #674da6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phase-sky {
+    transform: none;
+  }
+}
+
+.dial[data-phase$="_break"] .sun,
+.dial:not([data-phase="short_break"]) .planet,
+.dial:not([data-phase="long_break"]) .moon {
+  display: none;
+}
+
+/* Leave space above the phase name when labels wrap at larger text sizes. */
+@container (max-width: 18rem) {
+  .phase-sky {
+    display: none;
+  }
 }
 
 .dial-face {
+  color: var(--phase-light);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1556,29 +1510,40 @@ main {
 }
 
 .dial-rim {
-  stroke: var(--porcelain);
-  stroke-width: 2;
+  stroke: var(--steel);
+  stroke-width: 0.7;
 }
 
 .dial-ticks line {
-  stroke: var(--track);
-  stroke-width: 1.5;
+  stroke: var(--steel);
+  stroke-width: 0.9;
+  stroke-linecap: round;
 }
 
 .dial-ticks line.major {
-  stroke: var(--signal);
-  stroke-width: 4;
+  stroke: var(--sky);
+  stroke-width: 1.6;
 }
 
 .dial-track {
-  stroke: var(--steel);
-  stroke-width: 10;
+  stroke: #354966;
+  stroke-width: 5;
+}
+
+.dial[data-phase="short_break"] {
+  --phase-accent: var(--mint);
+  --phase-light: #a8e7d7;
+}
+
+.dial[data-phase="long_break"] {
+  --phase-accent: var(--ticket);
+  --phase-light: var(--ticket);
 }
 
 .dial-progress {
-  stroke: var(--signal);
-  stroke-width: 11;
-  stroke-linecap: butt;
+  stroke: var(--phase-accent);
+  stroke-width: 5;
+  stroke-linecap: round;
   transform: rotate(-90deg);
   transform-origin: 140px 140px;
   transition: stroke-dashoffset 0.25s linear;
@@ -1588,79 +1553,37 @@ main {
   --board-padding-block: 1rem;
   --board-padding-inline: 1.35rem;
   --board-border-width: 2px;
-  --board-kicker-top: 0.7rem;
-  --board-kicker-left: 0.85rem;
   position: relative;
   z-index: 2;
   grid-area: dial;
-  width: 79%;
+  width: 100%;
+  align-self: stretch;
   /* R55-W17: 80cqi of the Timer machine caps the rem minimum, so enlarged text
      cannot make the board taller than its content needs. */
   min-height: min(11.5rem, 80cqi);
-  /* R55-W17: the board's text starts no higher than the kicker's offset or
-     the top padding inside its border. These margins keep that much of the
-     pointer's offset and height clear above and below the board, so the
-     pointer may overlap the frame but never the text, whatever the font
-     metrics. While the board is short enough this changes nothing; once it is
-     taller, the dial grows instead. */
-  margin-block: calc(var(--dial-pointer-offset) + var(--dial-pointer-height)
-    - var(--board-border-width) - min(var(--board-kicker-top), var(--board-padding-block)));
-  /* R55-W17: a grid instead of a centered column, so the kicker owns a column
-     beside the phase and cannot cover it. The 1fr side columns keep the phase
-     centered while the kicker fits beside it; a longer kicker wraps or moves
-     the phase aside. The 1fr top and bottom rows center the content as
-     justify-content did. */
+  /* Preserve pointer clearance when enlarged labels make the dial grow. */
+  margin-block: max(0px, var(--dial-pointer-offset) + var(--dial-pointer-height)
+    - var(--board-border-width) - var(--board-padding-block));
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  grid-template-rows: [board-top] 1fr [banner] auto [phase] auto [digits] auto [detail] auto [progress] auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr [phase] auto [digits] auto [detail] auto [progress] auto 1fr;
   justify-items: center;
   padding: var(--board-padding-block) var(--board-padding-inline);
   color: var(--porcelain);
-  background: var(--track);
-  border: var(--board-border-width) solid var(--porcelain);
-  box-shadow: 0 0 0 0.55rem var(--platform), 0.75rem 0.75rem 0 var(--signal);
+  border: var(--board-border-width) solid transparent;
   animation: board-arrive 0.55s cubic-bezier(0.2, 0.8, 0.25, 1) both;
 }
 
-.board-kicker,
 .dial-phase,
 .timer-detail,
 .long-break-progress {
   font-family: var(--utility);
-  font-weight: 800;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-
-/* R55-W17: the kicker keeps its corner place inside the board's border, but
-   as a grid item in the left column, spanning the rows down to the phase. The
-   negative margins move it from the content edge to the padding edge, and the
-   relative offset from there to its corner place, rounded as the absolute
-   offset was. The bottom margin keeps the offset in the rows it occupies. It
-   breaks inside a word only when the word is wider than its column. */
-.board-kicker {
-  position: relative;
-  top: var(--board-kicker-top);
-  grid-row: board-top / digits;
-  grid-column: 1;
-  justify-self: start;
-  align-self: start;
-  margin-top: calc(-1 * var(--board-padding-block));
-  margin-bottom: var(--board-kicker-top);
-  margin-left: calc(var(--board-kicker-left) - var(--board-padding-inline));
-  color: var(--steel);
-  font-size: 0.6875rem;
-  overflow-wrap: break-word;
-}
-
-:dir(rtl) .board-kicker {
-  grid-column: 3;
-  justify-self: end;
+  font-weight: 600;
+  letter-spacing: 0.025em;
 }
 
 .dial-phase {
   grid-row: phase;
-  grid-column: 2;
 }
 
 .timer-display {
@@ -1682,23 +1605,20 @@ main {
 }
 
 .dial-phase {
-  color: var(--signal);
-  font-size: clamp(0.6875rem, 1.35vw, 0.88rem);
+  color: var(--porcelain);
+  font-size: clamp(0.875rem, 1.35vw, 1.125rem);
 }
 
 .timer-display {
   margin: 0.08em 0 0;
   color: var(--ticket);
   font-family: var(--display);
-  /* R55-W17: 30cqi of the Timer machine caps the digits, so at enlarged text
-     in a narrow segment they shrink to one line inside the board instead of
-     wrapping one glyph per line. At the cap the longest countdown, 180:00,
-     still fits one line; default text stays below the cap. */
-  font-size: min(clamp(4.25rem, 10vw, 7.8rem), 30cqi);
+  /* Leave room for a six-character countdown and the minute ticks. */
+  font-size: min(clamp(4.25rem, 10vw, 7.8rem), 21cqi);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.035em;
-  line-height: 0.9;
-  text-shadow: 0.06em 0.06em 0 var(--platform);
+  letter-spacing: -0.04em;
+  line-height: 1;
 }
 
 .timer-detail {
@@ -1706,7 +1626,7 @@ main {
   margin-top: 0.7rem;
   overflow: hidden;
   color: var(--sky);
-  font-size: clamp(0.6875rem, 1vw, 0.75rem);
+  font-size: clamp(0.8125rem, 1vw, 0.95rem);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1721,33 +1641,28 @@ main {
 .dial-pointer {
   position: absolute;
   z-index: 3;
-  width: 1.5rem;
+  width: var(--dial-pointer-height);
   height: var(--dial-pointer-height);
   /* R55-W17: a margin percentage resolves against the dial width, as the
      board's clearance does, so both agree when the dial grows taller. */
   top: 0;
   margin-top: var(--dial-pointer-offset);
-  left: calc(50% - 0.75rem);
+  left: 50%;
+  transform: translateX(-50%);
   background: var(--ticket);
-  border: 2px solid var(--track);
-  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
-}
-
-.dial[data-status="running"] .dial-center {
-  border-color: var(--ticket);
+  border-radius: 50%;
 }
 
 .dial[data-status="running"] .dial-pointer {
-  background: var(--signal);
+  background: var(--phase-accent);
 }
 
 .dial[data-status="paused"] .dial-progress {
   stroke: var(--ticket);
 }
 
-.dial[data-status="completed"] .dial-center {
-  background: var(--platform-deep);
-  box-shadow: 0 0 0 0.55rem var(--platform), 0.75rem 0.75rem 0 var(--ticket);
+.dial[data-status="completed"] .dial-progress {
+  stroke: var(--mint);
 }
 
 /* R50-S06: let dial-center typography reflow inside the clipping machine at
@@ -1755,19 +1670,6 @@ main {
    overflow:hidden for its corner decoration; time and label descendants use
    zero minimums, wrap in place, and stay centered instead of clipping the
    Core-derived time or shrinking the user's text scale. */
-.machine-plate {
-  flex-wrap: wrap;
-  gap: 0.4rem 0.8rem;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.machine-plate > * {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
 .dial {
   min-width: 0;
   max-width: 100%;
@@ -1817,6 +1719,10 @@ main {
   overflow-wrap: anywhere;
 }
 
+.timer-instruction:empty {
+  display: none;
+}
+
 .timer-instruction {
   position: relative;
   z-index: 2;
@@ -1833,7 +1739,7 @@ main {
   z-index: 2;
   width: min(100%, 40rem);
   display: grid;
-  grid-template-columns: minmax(9rem, 1.7fr) 1fr 1fr;
+  grid-template-columns: minmax(9rem, 2.5fr) 1fr 1fr;
   gap: 0.7rem;
 }
 
@@ -1843,7 +1749,7 @@ main {
   width: min(100%, 40rem);
   margin: 0.8rem 0 0;
   color: var(--sky);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
   text-align: center;
 }
@@ -1855,12 +1761,36 @@ main {
   overflow-wrap: anywhere;
   padding: 0.75rem 0.9rem;
   border: 2px solid var(--porcelain);
-  border-radius: 0;
+  border-radius: 0.7rem;
   font-family: var(--display);
-  font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 1rem;
+  letter-spacing: normal;
   clip-path: polygon(0 0, calc(100% - 0.7rem) 0, 100% 0.7rem, 100% 100%, 0 100%);
+}
+
+.action-primary::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -0.06em;
+  margin-inline-end: 0.55em;
+  width: 0.78em;
+  aspect-ratio: 1;
+  background: currentColor;
+  clip-path: polygon(8% 0, 100% 50%, 8% 100%);
+}
+
+.timer-machine:has(.dial[data-status="running"]) .action-primary::before {
+  clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+@media (hover: hover) {
+  .action-bank button:not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+
+  .phase-button:not(:disabled, [aria-pressed="true"]):hover {
+    background: var(--surface-alt);
+  }
 }
 
 .action-bank button:not(:disabled):active {
@@ -1907,16 +1837,16 @@ main {
     background: Highlight;
     border-left-color: HighlightText;
   }
-
-  .phase-button[aria-pressed="true"] .phase-index {
-    color: HighlightText;
-  }
 }
 
 .action-primary {
   color: var(--track);
   background: var(--ticket);
-  box-shadow: 5px 5px 0 var(--signal);
+  box-shadow: 0 0.4rem 1.2rem rgb(12 27 57 / 12%);
+}
+
+.action-bank:not(:has(.action-key:not([hidden]))) .action-primary {
+  grid-column: 1 / -1;
 }
 
 .action-key {
@@ -1928,6 +1858,20 @@ main {
   color: var(--porcelain);
   background: transparent;
   border-color: var(--signal) !important;
+}
+
+.action-bank .action-skip {
+  color: var(--porcelain);
+  background: transparent;
+  border-color: currentColor;
+}
+
+.action-bank :is(.action-skip, .action-danger) {
+  clip-path: none;
+}
+
+.action-bank .action-primary {
+  font-size: 1.12em;
 }
 
 /* Skip shows only while no timer is underway, so it owns the columns that
@@ -1945,7 +1889,7 @@ main {
   border: 0 !important;
   border-bottom: 1px solid rgba(247, 248, 242, 0.45) !important;
   font-family: var(--utility) !important;
-  font-size: 0.6875rem !important;
+  font-size: 0.8125rem !important;
   clip-path: none !important;
 }
 
@@ -1971,15 +1915,6 @@ main {
   border-bottom: 1px solid var(--track);
 }
 
-.history-kicker {
-  color: var(--platform);
-  font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 900;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-}
-
 .history-heading > div {
   min-width: 0;
   max-width: 100%;
@@ -1992,7 +1927,6 @@ main {
   font-size: clamp(2.25rem, 5vw, 4.8rem);
   letter-spacing: 0.025em;
   line-height: 0.9;
-  text-transform: uppercase;
 }
 
 .history-count {
@@ -2059,8 +1993,8 @@ main {
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--platform);
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 900;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .history-phase {
@@ -2070,7 +2004,6 @@ main {
   font-family: var(--display);
   font-size: 1.1rem;
   letter-spacing: 0.035em;
-  text-transform: uppercase;
 }
 
 .history-task {
@@ -2081,7 +2014,7 @@ main {
   max-width: 100%;
   color: var(--muted);
   font-family: var(--utility);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   text-overflow: ellipsis;
   text-transform: none;
@@ -2097,9 +2030,8 @@ main {
   overflow-wrap: anywhere;
   white-space: normal;
   font-family: var(--utility);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .history-duration {
@@ -2129,7 +2061,6 @@ main {
   font-size: 0.73rem;
   font-weight: 700;
   text-align: center;
-  text-transform: uppercase;
 }
 
 .history-empty strong,
@@ -2184,7 +2115,6 @@ main {
   font-size: clamp(3rem, 8vw, 7rem);
   letter-spacing: 0.025em;
   line-height: 0.85;
-  text-transform: uppercase;
 }
 
 .tasks-heading p {
@@ -2205,7 +2135,7 @@ main {
   background: var(--platform);
   border: 2px solid var(--track);
   border-top: 0;
-  box-shadow: 7px 7px 0 var(--signal);
+  box-shadow: 0 0.4rem 1.2rem rgb(12 27 57 / 12%);
 }
 
 .task-form > label {
@@ -2213,7 +2143,6 @@ main {
   font-family: var(--display);
   font-size: 1.1rem;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .task-form > div {
@@ -2225,7 +2154,7 @@ main {
 .task-form button {
   min-height: 3.4rem;
   border: 2px solid var(--porcelain);
-  border-radius: 0;
+  border-radius: 0.7rem;
 }
 
 .task-form input {
@@ -2233,7 +2162,7 @@ main {
   padding: 0.75rem;
   color: var(--track);
   background: var(--porcelain);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .task-form button {
@@ -2243,7 +2172,6 @@ main {
   border-left: 0;
   font-family: var(--display);
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* R55-W27: tracked utility labels and task copy hold single words wider than
@@ -2253,10 +2181,7 @@ main {
    The Delete account button sits alone in a block rail. Other buttons in
    flex rows are left out: a lower min-content would let a no-wrap row
    squeeze them below a word that fits. */
-.wordmark-sub,
-.rail-number,
 .app-version,
-.history-kicker,
 .tasks-heading p,
 .task-form > label,
 .task-form button,
@@ -2301,10 +2226,9 @@ main {
   color: var(--porcelain);
   background: var(--track);
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 800;
+  font-size: 0.8125rem;
+  font-weight: 600;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .task-board-head span,
@@ -2342,7 +2266,7 @@ main {
   font-family: var(--utility);
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .task-actions {
@@ -2363,11 +2287,11 @@ main {
   background: #7c1d18;
   border: 2px solid #7c1d18;
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 900;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
+.task-focus,
 .task-rename,
 .task-rename-save,
 .task-rename-cancel {
@@ -2379,14 +2303,25 @@ main {
   background: var(--porcelain);
   border: 2px solid var(--track);
   font-family: var(--utility);
-  font-size: 0.6875rem;
-  font-weight: 900;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
+.task-focus[aria-pressed="true"],
 .task-rename-save {
   color: var(--porcelain);
   background: var(--track);
+}
+
+/* Reserve the same space for both states so the other actions stay put. */
+.task-focus::before {
+  content: "◎";
+  inline-size: 1em;
+  margin-inline-end: 0.4em;
+}
+
+.task-focus[aria-pressed="true"]::before {
+  content: "✓";
 }
 
 .task-rename-input {
@@ -2397,10 +2332,11 @@ main {
   background: var(--surface);
   border: 2px solid var(--track);
   font: inherit;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .task-delete:focus-visible,
+.task-focus:focus-visible,
 .task-rename:focus-visible,
 .task-rename-save:focus-visible,
 .task-rename-cancel:focus-visible,
@@ -2414,10 +2350,9 @@ main {
   padding: 2rem 0.8rem;
   color: var(--muted);
   font-family: var(--utility);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   text-align: center;
-  text-transform: uppercase;
 }
 
 .site-footer {
@@ -2432,10 +2367,9 @@ main {
   background: var(--platform-deep);
   border-top: 0.55rem solid var(--signal);
   font-family: var(--utility);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 /* R55-W27: masthead and footer gutters, capped like main: 1rem is 5.34% of
@@ -2504,13 +2438,6 @@ main {
   text-decoration-thickness: 2px;
 }
 
-@keyframes lamp-pulse {
-  50% {
-    background: var(--porcelain);
-    box-shadow: 0 0 0 2px var(--porcelain);
-  }
-}
-
 @keyframes board-arrive {
   from {
     opacity: 0;
@@ -2577,7 +2504,7 @@ main {
     width: min(43rem, calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 1rem));
     max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 1rem);
     max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
-    box-shadow: 6px 6px 0 var(--signal);
+    box-shadow: 0 0.4rem 1.2rem rgb(12 27 57 / 12%);
   }
 
   .bootstrap-ticket {
@@ -2591,32 +2518,37 @@ main {
 
   .masthead {
     min-height: auto;
-    display: block;
-    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+    align-items: center;
+    gap: 0.5em;
+    padding-top: calc(0.65em + env(safe-area-inset-top, 0px));
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
-    padding-bottom: 1rem;
+    padding-bottom: 0.65em;
     padding-left: max(1rem, env(safe-area-inset-left, 0px));
   }
 
+  .wordmark {
+    gap: 0.45em;
+  }
+
   .wordmark-symbol {
-    width: 3rem;
-    height: 3rem;
-    font-size: 1.8rem;
+    width: min(2.6rem, 10vw);
+    height: auto;
+    border-width: 2px;
+    box-shadow: inset 0 0 0 3px var(--platform);
   }
 
   .wordmark-main {
-    font-size: clamp(1.6rem, 9vw, 2.35rem);
+    font-size: clamp(1rem, 5.3vw, 1.5rem);
+    line-height: 1.1;
+    text-transform: none;
+    letter-spacing: -0.025em;
   }
 
-  .masthead-tools {
-    margin-top: 1rem;
+  .masthead .masthead-tools {
+    flex: 0 1 auto;
+    width: auto;
     justify-content: space-between;
     gap: 0.65rem;
-  }
-
-  .sync-status {
-    min-width: 0;
-    flex: 1 1 9rem;
   }
 
   .profile {
@@ -2635,10 +2567,20 @@ main {
   }
 
   .screen-nav {
-    margin-bottom: 1.25rem;
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 8;
+    margin: 0;
+    padding: 0.3em max(4vw, env(safe-area-inset-right, 0px))
+      calc(0.3em + env(safe-area-inset-bottom, 0px)) max(4vw, env(safe-area-inset-left, 0px));
+    background: var(--surface);
+    box-shadow: 0 -0.2em 1em rgb(12 27 57 / 12%);
   }
 
   .screen-nav [role="tablist"] {
+    width: 100%;
+    padding: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.4rem;
@@ -2646,30 +2588,15 @@ main {
 
   .screen-nav button {
     min-width: 0;
-    padding: 0.7rem 0.8rem;
+    padding: 0.3em min(0.6em, 2cqi);
   }
 
   .conflict-panel {
     align-items: flex-start;
   }
 
-  .workbench {
-    border-width: 2px;
-    box-shadow: 5px 5px 0 var(--signal);
-  }
-
   .recipe-rail {
     padding: min(1rem, 8cqi);
-  }
-
-  .rail-heading {
-    padding-bottom: 1rem;
-  }
-
-  .recipe-rail fieldset {
-    grid-template-columns: 1fr;
-    gap: 0;
-    margin-top: 0.65rem;
   }
 
   .duration-row {
@@ -2707,25 +2634,19 @@ main {
     padding: 1rem min(0.7rem, 8cqi) 1.3rem;
   }
 
-  .machine-plate {
-    display: none;
-  }
-
-  .dial {
-    width: min(100%, 29rem);
-    margin-top: 0.8rem;
+  .timer-machine .dial {
+    width: min(100%, clamp(16rem, 42svh, 29rem));
+    margin-top: 0;
   }
 
   .dial-center {
-    width: 84%;
     min-height: min(8.75rem, 80cqi);
     --board-padding-block: 0.8rem;
     --board-padding-inline: 0.8rem;
-    box-shadow: 0 0 0 0.4rem var(--platform), 0.45rem 0.45rem 0 var(--signal);
   }
 
   .timer-display {
-    font-size: min(clamp(3.5rem, 18vw, 5.65rem), 30cqi);
+    font-size: min(clamp(3.5rem, 18vw, 5.65rem), 21cqi);
   }
 
   .timer-detail {
@@ -2783,7 +2704,7 @@ main {
     grid-template-columns: 1fr;
     gap: 0.7rem;
     padding: 1rem;
-    box-shadow: 5px 5px 0 var(--signal);
+    box-shadow: 0 0.4rem 1.2rem rgb(12 27 57 / 12%);
   }
 
   .task-form > div {
@@ -2817,7 +2738,7 @@ main {
     display: block;
     margin-bottom: 0.25rem;
     color: var(--muted);
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
@@ -2859,7 +2780,6 @@ main {
 }
 
 @media (max-width: 370px) {
-  .wordmark-symbol,
   .profile-avatar {
     display: none;
   }
@@ -2887,12 +2807,8 @@ main {
     min-height: min(7.5rem, 80cqi);
   }
 
-  .board-kicker {
-    display: none;
-  }
-
   .timer-display {
-    font-size: min(clamp(3rem, 17vw, 4rem), 30cqi);
+    font-size: min(clamp(3rem, 17vw, 4rem), 21cqi);
   }
 
   .action-bank button {
@@ -2936,11 +2852,6 @@ main {
   .workbench {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .recipe-rail {
-    border-top: 3px solid var(--track);
-    border-left: 0;
-  }
 }
 
 /* R49-S07: arrange timer actions from usable machine width, including narrow
@@ -2954,11 +2865,22 @@ main {
   .action-bank .action-skip {
     grid-column: 1 / -1;
   }
+
+  .action-bank:has(.action-skip:not([hidden])) .action-primary {
+    grid-column: 1 / -1;
+  }
 }
 
 @container timer-actions (max-width: 20rem) {
   .action-bank {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Keep Cancel above the phone tabs. Stack again when enlarged text needs the full row. */
+@container timer-actions (16rem <= width <= 20rem) {
+  .action-bank:has(.action-danger:not([hidden])) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   }
 }
 
@@ -2978,29 +2900,16 @@ main {
   }
 }
 
-@container timer-actions (max-width: 20rem) {
+@container timer-actions (max-width: 17rem) {
+  .dial:not([data-phase$="_break"]) .dial-center {
+    background: rgb(238 249 255 / 88%);
+  }
+
   .dial-center {
     --board-padding-inline: min(0.5rem, 4cqi);
-  }
-}
-
-/* R55-W17: once enlarged text leaves the Timer machine narrower than 14 root
-   ems, a corner kicker beside the phase would wrap a word per line, so it
-   takes its own row above the phase, as wide as the board, with centered
-   text. It spans the flexible columns, so grid gives it no automatic minimum
-   width: stretched, it stays inside the board and breaks a word only when
-   the word alone is wider than the board. The rem threshold
-   grows with root text, as in R50-S06, so default text keeps the corner
-   kicker. */
-@container timer-actions (max-width: 14rem) {
-  /* The parent selector outranks the right-to-left column rule. */
-  .dial-center .board-kicker {
-    grid-row: banner;
-    grid-column: 1 / -1;
-    justify-self: stretch;
-    top: 0;
-    margin: 0;
-    text-align: center;
+    align-self: center;
+    background: rgb(12 27 57 / 82%);
+    border-radius: 1.2rem;
   }
 }
 
@@ -3047,7 +2956,7 @@ main {
     display: block;
     margin-bottom: 0.25rem;
     color: var(--muted);
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
@@ -3068,19 +2977,39 @@ main {
   }
 }
 
-/* R50-S05: stack tabs from usable nav width so folded segments and enlarged
-   text get full-width rows. Flex-wrap already lets tabs wrap intrinsically;
-   this forces single-column once the nav cannot fit two labels side by
-   side. Selection, roving tabindex, arrows/Home/End, and skip-link stay in
-   app-view.js and app.html. */
-@container (max-width: 24rem) {
-  .screen-nav [role="tablist"] {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+/* Keep bottom tabs on one row at large text sizes. In a narrow fold
+   segment, the in-flow tabs can grow vertically without covering content. */
+@container (max-width: 18rem) {
+  @media (max-width: 640px) {
+    .screen-nav button svg {
+      display: none;
+    }
+
+    .screen-nav button {
+      min-height: 44px;
+      padding-inline: 1cqi;
+    }
   }
 
-  .screen-nav button {
-    width: 100%;
+  @media (width > 640px) {
+    .screen-nav [role="tablist"] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .screen-nav button {
+      width: 100%;
+    }
+  }
+}
+
+/* Keep the workspace usable when text scaling or a short landscape window
+   would leave little room between the header and the tabs. */
+@media (max-width: 640px) and (max-height: 24rem) {
+  .screen-nav {
+    position: static;
+    margin-bottom: 0.7em;
+    border-radius: 1rem;
   }
 }
 
@@ -3189,6 +3118,7 @@ main {
   }
 
   .task-delete,
+  .task-focus,
   .task-rename,
   .task-rename-save,
   .task-rename-cancel {
@@ -3276,11 +3206,9 @@ main {
     border-color: var(--surface-border);
   }
 
-  .screen-nav button,
   .bootstrap-ticket > p,
-  .rail-heading small,
+  .durations > small,
   .task-selector-row small,
-  .phase-index,
   .minute-unit,
   .auto-start-copy small,
   .account-rail small,
@@ -3311,8 +3239,7 @@ main {
     border-color: var(--surface-border);
   }
 
-  .bootstrap-kicker,
-  .history-kicker {
+  .bootstrap-kicker {
     color: var(--ticket);
   }
 
@@ -3347,6 +3274,7 @@ main {
     border-color: var(--porcelain);
   }
 
+  .task-focus,
   .task-rename,
   .task-rename-cancel {
     color: var(--page-text);
@@ -3354,6 +3282,7 @@ main {
     border-color: var(--surface-border);
   }
 
+  .task-focus[aria-pressed="true"],
   .task-rename-save {
     color: var(--surface);
     background: var(--page-text);
@@ -3365,6 +3294,7 @@ main {
   }
 
   .task-delete:focus-visible,
+  .task-focus:focus-visible,
   .task-rename:focus-visible,
   .task-rename-save:focus-visible,
   .task-rename-cancel:focus-visible,

@@ -15,13 +15,13 @@
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { chromium, request } = require(process.env.POMODOROUGH_PLAYWRIGHT_MODULE || "playwright");
-const fixture = JSON.parse(readFileSync(0, "utf8"));
+const input = JSON.parse(readFileSync(0, "utf8"));
 const landingToken = /^[0-9a-f]{32}$/;
 const pendingLogoutKey = "pomodoroughPendingLogout";
 const cleared = { marker: null, owner: null, token: null };
 const onChooser = (url) => url.pathname === "/authorize";
-const onStart = (url) => url.origin === fixture.url && url.pathname === "/auth/google/start";
-const landed = (pathname) => (url) => url.origin === fixture.url && url.pathname === pathname
+const onStartFor = (fixture) => (url) => url.origin === fixture.url && url.pathname === "/auth/google/start";
+const landedFor = (fixture, pathname) => (url) => url.origin === fixture.url && url.pathname === pathname
   && !new URLSearchParams(url.search).has("signin");
 let control;
 
@@ -40,7 +40,7 @@ function reportDatabaseCloses(message) {
   };
 }
 
-function watch(page, log) {
+function watch(page, log, fixture) {
   page.on("request", (sent) => {
     const url = new URL(sent.url());
     if (url.pathname === "/api/v1/auth/logout") log.logout.push(sent.url());
@@ -58,16 +58,16 @@ async function ready(page) {
     && !PomodoroughAppTest.state.bootstrapBlocked, null, { timeout: 30_000 });
 }
 
-async function openApp(browser, href) {
+async function openApp(browser, fixture, href) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "allow" });
   await context.addCookies([
     { name: fixture.sessionCookie, value: fixture.sessionToken, httpOnly: true },
     { name: fixture.csrfCookie, value: fixture.csrfToken, httpOnly: false }
   ].map((cookie) => ({ ...cookie, url: fixture.url, secure: true, sameSite: "Lax" })));
   await context.addInitScript(reportDatabaseCloses, databaseClosed);
-  const session = { context, log: { logout: [], api: [], navs: [], warnings: [], errors: [] } };
+  const session = { fixture, context, log: { logout: [], api: [], navs: [], warnings: [], errors: [] } };
   session.page = await context.newPage();
-  watch(session.page, session.log);
+  watch(session.page, session.log, fixture);
   await session.page.goto(`${fixture.url}${href}`);
   await ready(session.page);
   await session.page.waitForFunction(() => !!navigator.serviceWorker.controller);
@@ -79,7 +79,7 @@ async function openApp(browser, href) {
 async function withStoragePage(session, action) {
   const page = await session.context.newPage();
   try {
-    await page.goto(`${fixture.url}/landing.css`);
+    await page.goto(`${session.fixture.url}/landing.css`);
     return await page.evaluate(action, pendingLogoutKey);
   } finally { await page.close(); }
 }
@@ -88,20 +88,21 @@ const stored = (session) => withStoragePage(session, (key) => ({
   marker: localStorage.getItem(key), owner: localStorage.getItem(`${key}Owner`), token: localStorage.getItem(`${key}SignIn`)
 }));
 
-async function sessionValid(token) {
+async function sessionValid(fixture, token) {
   const response = await control.get(`${fixture.google}/control/session?token=${encodeURIComponent(token)}`);
   assert.equal(response.status(), 200);
   return (await response.json()).valid;
 }
 
 async function sessionCookie(session) {
-  return (await session.context.cookies(fixture.url)).find((cookie) => cookie.name === fixture.sessionCookie)?.value ?? null;
+  return (await session.context.cookies(session.fixture.url))
+    .find((cookie) => cookie.name === session.fixture.sessionCookie)?.value ?? null;
 }
 
 // Startup /me really fails, so the cached owner signs out without CSRF and the
 // PWA sends the browser to sign-in while the signed-out session stays valid.
 async function deferSignOut(session) {
-  const { context, page, log } = session;
+  const { fixture, context, page, log } = session;
   await context.route("**/api/v1/me", (route) => route.fulfill({ status: 503, body: "Unavailable" }));
   await page.reload();
   await page.waitForFunction(() => PomodoroughAppTest.state.offlineOwnerMode);
@@ -109,12 +110,12 @@ async function deferSignOut(session) {
   await page.waitForURL(onChooser);
   await context.unroute("**/api/v1/me");
   assert.deepEqual(log.logout, [], "a sign-out without CSRF must not send a logout request");
-  const returnPath = log.navs.filter(onStart).at(-1).searchParams.get("return");
+  const returnPath = log.navs.filter(onStartFor(fixture)).at(-1).searchParams.get("return");
   const token = new URLSearchParams(returnPath.split("?")[1] || "").get("signin");
   assert.match(token ?? "", landingToken);
   const kept = await stored(session);
   assert.deepEqual([kept.marker, kept.token], ["1", token], "the deferred sign-out must keep its marker and landing token");
-  assert.equal(await sessionValid(fixture.sessionToken), true, "the deferred sign-out must leave its session valid");
+  assert.equal(await sessionValid(fixture, fixture.sessionToken), true, "the deferred sign-out must leave its session valid");
   return { returnPath, token };
 }
 
@@ -124,20 +125,22 @@ async function historyUrls(page) {
 }
 
 async function assertSignedInAgain(session) {
+  const { fixture } = session;
   assert.deepEqual(session.log.logout, [], "the landing must not revoke the new session");
   assert.deepEqual(await stored(session), cleared);
-  assert.equal(await sessionValid(fixture.sessionToken), false, "the callback must revoke the signed-out session");
+  assert.equal(await sessionValid(fixture, fixture.sessionToken), false, "the callback must revoke the signed-out session");
   const replacement = await sessionCookie(session);
   assert.notEqual(replacement, fixture.sessionToken);
-  assert.equal(await sessionValid(replacement), true, "the landing must keep the new session");
+  assert.equal(await sessionValid(fixture, replacement), true, "the landing must keep the new session");
   assert.equal(await session.page.evaluate(() => PomodoroughAppTest.state.authenticated), true);
   return replacement;
 }
 
 async function reSignInScenario(session) {
+  const { fixture } = session;
   const { returnPath } = await deferSignOut(session);
   await session.page.click("#pick");
-  await session.page.waitForURL(landed("/app"));
+  await session.page.waitForURL(landedFor(fixture, "/app"));
   await ready(session.page);
   assert.ok(session.log.navs.some((url) => url.href === `${fixture.url}${returnPath}`), "the callback must return to the landing");
   const replacement = await assertSignedInAgain(session);
@@ -146,7 +149,7 @@ async function reSignInScenario(session) {
   await session.page.reload();
   await ready(session.page);
   assert.deepEqual(session.log.logout, []);
-  assert.equal(await sessionValid(replacement), true, "a reload after the landing must keep the new session");
+  assert.equal(await sessionValid(fixture, replacement), true, "a reload after the landing must keep the new session");
   return "resignin-complete";
 }
 
@@ -156,7 +159,7 @@ async function returnFieldScenario(session) {
   const { returnPath, token } = await deferSignOut(session);
   assert.equal(returnPath, `/app/tasks?xsignin=1&view=list&signin=${token}`);
   await session.page.click("#pick");
-  await session.page.waitForURL(landed("/app/tasks"));
+  await session.page.waitForURL(landedFor(session.fixture, "/app/tasks"));
   await ready(session.page);
   assert.equal(new URL(session.page.url()).search, "?xsignin=1&view=list");
   await assertSignedInAgain(session);
@@ -165,7 +168,7 @@ async function returnFieldScenario(session) {
 
 // Holds the first request for the clean landing URL, which is the landing's
 // location.replace, so the leaving page stays alive until the leg releases it.
-async function holdLanding(context, pathname) {
+async function holdLanding(context, fixture, pathname) {
   const hold = {};
   hold.reached = new Promise((resolve) => { hold.arrive = resolve; });
   await context.route((url) => url.origin === fixture.url && url.pathname === pathname && !url.search, (route) => {
@@ -187,9 +190,9 @@ function within(promise, ms, message) {
 // reaches it must not start a second sign-in. A revision stream never opens on
 // a landing page, so closing one there has no observable effect.
 async function heldLandingScenario(session) {
-  const { context, page, log } = session;
+  const { fixture, context, page, log } = session;
   await deferSignOut(session);
-  const hold = await holdLanding(context, "/app");
+  const hold = await holdLanding(context, fixture, "/app");
   const since = { api: log.api.length, navs: log.navs.length, warnings: log.warnings.length };
   await page.click("#pick");
   await within(hold.reached, 30_000, "the landing never replaced its URL");
@@ -200,7 +203,7 @@ async function heldLandingScenario(session) {
   // A second sign-in would navigate in the same task that ends the cleanup, so
   // one quiet second is a wide bound for its request to show up.
   await page.waitForTimeout(1_000);
-  assert.deepEqual(log.navs.slice(since.navs).filter(onStart), [], "a navigating landing must not start a second sign-in");
+  assert.deepEqual(log.navs.slice(since.navs).filter(onStartFor(fixture)), [], "a navigating landing must not start a second sign-in");
   assert.deepEqual(log.warnings.slice(since.warnings).filter((text) => text.startsWith("Pomodorough session deferred")), [],
     "a navigating landing must not go on with startup");
   assert.deepEqual(log.api.slice(since.api), ["/api/v1/me"], "the landing must not prepare bootstrap or open a stream");
@@ -214,18 +217,31 @@ const scenarios = {
   held: { href: "/app", run: heldLandingScenario }
 };
 
-(async () => {
+async function runCase(browser, fixture) {
   assert.ok(Object.hasOwn(scenarios, fixture.scenario), `unknown scenario ${fixture.scenario}`);
   const scenario = scenarios[fixture.scenario];
+  const session = await openApp(browser, fixture, scenario.href);
+  try {
+    assert.equal(await scenario.run(session), `${fixture.scenario}-complete`);
+    assert.deepEqual(session.log.errors, []);
+    console.log(`R54-S03-OK ${fixture.scenario}`);
+  } finally {
+    await session.context.close();
+  }
+}
+
+(async () => {
+  const cases = Array.isArray(input.cases) ? input.cases : [input];
   control = await request.newContext();
   const browser = await chromium.launch({ headless: true, args: ["--ignore-certificate-errors"],
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   try {
-    const session = await openApp(browser, scenario.href);
-    assert.equal(await scenario.run(session), `${fixture.scenario}-complete`);
-    assert.deepEqual(session.log.errors, []);
-    await session.context.close();
-    console.log(`R54-S03-OK ${fixture.scenario}`);
+    const results = await Promise.allSettled(cases.map((fixture) => runCase(browser, fixture)));
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length > 0) {
+      for (const failure of failures) console.error(failure.reason);
+      process.exitCode = 1;
+    }
   } finally {
     await browser.close();
     await control.dispose();

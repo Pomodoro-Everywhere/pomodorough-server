@@ -25,6 +25,7 @@ type openAPIRouteContract struct {
 }
 
 func TestOpenAPIRoutesSchemasStatusesAndSecurityMatchServer(t *testing.T) {
+	t.Parallel()
 	document := loadOpenAPIDocument(t)
 	paths := openAPIMap(t, document, "paths")
 	contracts := map[string]openAPIRouteContract{
@@ -101,6 +102,7 @@ func TestOpenAPIRoutesSchemasStatusesAndSecurityMatchServer(t *testing.T) {
 }
 
 func TestS6OpenAPIReadinessUsesStableNonsecretErrors(t *testing.T) {
+	t.Parallel()
 	document := loadOpenAPIDocument(t)
 	schemas := openAPIMap(t, openAPIMap(t, document, "components"), "schemas")
 	readiness := openAPIMap(t, schemas, "ReadinessResponse")
@@ -129,6 +131,7 @@ func TestS6OpenAPIReadinessUsesStableNonsecretErrors(t *testing.T) {
 }
 
 func TestOpenAPIReferencesAndPreferenceContractsMatchServer(t *testing.T) {
+	t.Parallel()
 	document := loadOpenAPIDocument(t)
 	walkOpenAPIRefs(t, document, document)
 	bootstrapOperation := openAPIMap(t, openAPIMap(t, openAPIMap(t, document, "paths"), "/api/v1/bootstrap"), "get")
@@ -248,6 +251,7 @@ func TestOpenAPIReferencesAndPreferenceContractsMatchServer(t *testing.T) {
 // The spec's TaskOperationType enum must list exactly the operation types the
 // sync parser accepts, so a new wire type cannot ship undocumented.
 func TestOpenAPITaskOperationTypeEnumMatchesServer(t *testing.T) {
+	t.Parallel()
 	schemas := openAPIMap(t, openAPIMap(t, loadOpenAPIDocument(t), "components"), "schemas")
 	operationType := openAPIMap(t, schemas, "TaskOperationType")
 	enum, ok := operationType["enum"].([]any)

@@ -48,7 +48,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, identity p
 }
 
 func (s *Server) currentStreamRevision(r *http.Request, identity principal) (int64, error) {
-	_, revision, changed, err := s.store.HistoryForGeneration(
+	revision, changed, err := s.store.StreamRevisionForGeneration(
 		r.Context(), identity.UserID, identity.Generation, time.Now(),
 	)
 	if err == nil && changed {

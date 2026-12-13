@@ -10,6 +10,7 @@ import (
 )
 
 func TestRecoverMiddlewareSeparatesBrowserAndAPIFailures(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	panicHandler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("sensitive panic detail")
@@ -37,6 +38,7 @@ func TestRecoverMiddlewareSeparatesBrowserAndAPIFailures(t *testing.T) {
 }
 
 func TestStaticFileFailuresDoNotExposeDirectoriesOrMissingSpecifications(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	if err := os.Remove(filepath.Join(fixture.application.cfg.WebRoot, "openapi.yaml")); err != nil {
 		t.Fatal(err)
@@ -56,6 +58,7 @@ func TestStaticFileFailuresDoNotExposeDirectoriesOrMissingSpecifications(t *test
 }
 
 func TestBearerCredentialsCannotAuthenticateProtectedBrowserRoutes(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "/app", nil)
 	request.Header.Set("Authorization", "Bearer "+fixture.accessToken)

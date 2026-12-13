@@ -10,6 +10,7 @@ import (
 )
 
 func TestBearerProfileDoesNotExposeOrMintBrowserCSRFToken(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/me", nil)
 	request.Header.Set("Authorization", "Bearer "+fixture.accessToken)
@@ -33,6 +34,7 @@ func TestBearerProfileDoesNotExposeOrMintBrowserCSRFToken(t *testing.T) {
 }
 
 func TestCookieProfileReplacesMismatchedCSRFCookieAndRejectsTheOldValue(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/me", nil)
 	addWebAuthentication(request, fixture)

@@ -17,6 +17,7 @@ import (
 )
 
 func TestHTTPDeletionRejectsLogoutWhileBodyIsHeld(t *testing.T) {
+	t.Parallel()
 	for _, method := range []string{"cookie", "bearer"} {
 		t.Run(method, func(t *testing.T) {
 			fixture := newServerFixture(t)
@@ -48,6 +49,7 @@ func TestHTTPDeletionRejectsLogoutWhileBodyIsHeld(t *testing.T) {
 }
 
 func TestHTTPDeletionSessionReceiptReplayAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, method := range []string{"cookie", "bearer"} {
 		t.Run(method, func(t *testing.T) {
 			fixture := newServerFixture(t)
@@ -86,6 +88,7 @@ func TestHTTPDeletionSessionReceiptReplayAfterRestart(t *testing.T) {
 }
 
 func TestHTTPHeldDeletionPreservesRecreatedGeneration(t *testing.T) {
+	t.Parallel()
 	for _, method := range []string{"cookie", "bearer"} {
 		for _, receipt := range []string{"uncommitted", "committed"} {
 			t.Run(method+"/"+receipt, func(t *testing.T) {

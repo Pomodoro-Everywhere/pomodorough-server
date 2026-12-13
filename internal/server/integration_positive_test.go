@@ -16,6 +16,7 @@ import (
 )
 
 func TestPublicRoutesAndSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	tests := []struct {
 		path        string
@@ -54,6 +55,7 @@ func TestPublicRoutesAndSecurityHeaders(t *testing.T) {
 }
 
 func TestCookieAuthenticationServesProfileAndApplication(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/me", nil)
 	addWebAuthentication(request, fixture)
@@ -87,6 +89,7 @@ func TestCookieAuthenticationServesProfileAndApplication(t *testing.T) {
 }
 
 func TestBearerSyncAndHistoryRoundTrip(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	payload := validSyncRequestJSON(now)
@@ -141,6 +144,7 @@ func TestBearerSyncAndHistoryRoundTrip(t *testing.T) {
 }
 
 func TestBearerDurationSyncReturnsCanonicalDurationsAndPublishesRevision(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	payload := validSyncRequestJSON(now)
@@ -201,6 +205,7 @@ func TestBearerDurationSyncReturnsCanonicalDurationsAndPublishesRevision(t *test
 }
 
 func TestBearerSyncMaterializesDeadlineAndPublishesCanonicalRevision(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	ctx := context.Background()
 	startedAt := time.Now().UTC().Add(-2 * time.Minute)
@@ -255,6 +260,7 @@ func TestBearerSyncMaterializesDeadlineAndPublishesCanonicalRevision(t *testing.
 }
 
 func TestBearerTaskUpsertDeleteRetainsTimerHistoryAssociation(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	now := time.Now().UTC()
 	upsert := validTaskOperationJSON(now, "HTTP task")
@@ -315,6 +321,7 @@ func TestBearerTaskUpsertDeleteRetainsTimerHistoryAssociation(t *testing.T) {
 }
 
 func TestCookieLogoutWithValidCSRF(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodPost, "https://pomodorough.egigoka.me/api/v1/auth/logout", nil)
 	addWebAuthentication(request, fixture)
@@ -330,6 +337,7 @@ func TestCookieLogoutWithValidCSRF(t *testing.T) {
 }
 
 func TestMeReplacesMissingCSRFToken(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/me", nil)
 	addWebAuthentication(request, fixture)
@@ -361,6 +369,7 @@ func TestMeReplacesMissingCSRFToken(t *testing.T) {
 }
 
 func TestRefreshRotatesNativeTokens(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	response := postRefresh(t, fixture, fixture.refreshToken)
 	if response.Code != http.StatusOK {
@@ -386,6 +395,7 @@ func TestRefreshRotatesNativeTokens(t *testing.T) {
 }
 
 func TestRevokeDeviceInvalidatesNativeSession(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request, response := newJSONRequest(t, http.MethodPost, "https://pomodorough.egigoka.me/api/v1/auth/revoke-device", map[string]string{"deviceId": fixture.deviceID})
 	addWebAuthentication(request, fixture)

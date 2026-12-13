@@ -172,6 +172,32 @@ func parseOperationClock(value string, wallMs, counter *int64, allowLegacy bool,
 	return occurredAt, nil
 }
 
-func validID(value string) bool { return idPattern.MatchString(value) }
+func isASCIIAlphaNum(ch byte) bool {
+	return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+}
 
-func validPlatform(value string) bool { return platformPattern.MatchString(value) }
+func validID(value string) bool {
+	if len(value) < 8 || len(value) > 128 || !isASCIIAlphaNum(value[0]) {
+		return false
+	}
+	for i := 1; i < len(value); i++ {
+		ch := value[i]
+		if !isASCIIAlphaNum(ch) && ch != '.' && ch != '_' && ch != ':' && ch != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func validPlatform(value string) bool {
+	if len(value) < 2 || len(value) > 32 || !isASCIIAlphaNum(value[0]) {
+		return false
+	}
+	for i := 1; i < len(value); i++ {
+		ch := value[i]
+		if !isASCIIAlphaNum(ch) && ch != '.' && ch != '_' && ch != '-' {
+			return false
+		}
+	}
+	return true
+}

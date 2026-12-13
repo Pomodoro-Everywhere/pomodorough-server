@@ -378,7 +378,7 @@ test("view completion note hides only when alerts are granted inside an installe
   }
 });
 
-function dialFixture() {
+function dialFixture(sky = {}, reducedMotion = false) {
   const lines = [];
   const dialTicks = {
     children: [],
@@ -400,7 +400,7 @@ function dialFixture() {
     taskSelector: fakeElement(), timerToggle: fakeElement(), timerInstruction: fakeElement(),
     skipButton: fakeElement(), finishButton: fakeElement(), cancelButton: fakeElement(),
     clearButton: fakeElement(), completionLimit: fakeElement(),
-    dialTicks, dialProgress: { style: {} }, dial: { dataset: {} },
+    dialTicks, dialProgress: { style: {} }, dial: { dataset: {}, querySelector: (selector) => sky[selector] },
     phaseLabel: fakeElement(), timerDisplay: fakeElement(), timerDetail: fakeElement(),
     longBreakProgress: fakeElement()
   };
@@ -420,7 +420,7 @@ function dialFixture() {
     startCompletionAlert: () => {}, getWorkspaceReadModel: () => (state.readModel = official.renderModel(state))
   };
   const view = require("./app-view.js").create({
-    state, external: { host: { document }, syncCore: {}, syncStorage: {}, elements }, use
+    state, external: { host: { document, matchMedia: () => ({ matches: reducedMotion }) }, syncCore: {}, syncStorage: {}, elements }, use
   });
   return { elements, state, use, view, lines };
 }
@@ -834,4 +834,69 @@ test("view detail line names the next phase length after a completed run", () =>
   const focus = { phase: "focus", plannedDurationMs: 1_500_000 };
   fixture.view.renderTimerClock(focus, { ...clock, status: "paused" });
   assert.equal(fixture.elements.timerDetail.textContent, "PAUSED / 25 MIN");
+});
+
+test("sunlight fades before the stars appear, and pauses hold the sky still", () => {
+  const { JSDOM } = require("jsdom");
+  const document = new JSDOM('<svg><g class="stars"><circle cx="38" cy="18" r=".5"/></g></svg>').window.document;
+  const stars = document.querySelector(".stars");
+  const sky = { ".phase-sky": fakeElement(), ".radiance": fakeElement(), ".daylight": fakeElement(), ".stars": stars };
+  const fixture = dialFixture(sky);
+  const clock = { timeText: "12:30", totalSeconds: 750, seconds: 30, minutes: 12 };
+  const render = (status, progress, phase = "focus", target = fixture) => {
+    target.view.renderTimerClock({ phase, plannedDurationMs: 1_500_000 }, { ...clock, status, progress });
+  };
+  for (const [status, progress, transform, visible] of [
+    ["running", 0, "translate(-16.00 2.00)", false],
+    ["running", 0.5, "translate(0.00 -2.00)", false],
+    ["paused", 0.5, "translate(0.00 -2.00)", false],
+    ["running", 0.8, "translate(9.60 -0.56)", false],
+    ["running", 1, "translate(16.00 2.00)", true],
+    ["idle", 0, "translate(0.00 -2.00)", false]
+  ]) {
+    render(status, progress);
+    assert.equal(sky[".phase-sky"].transform, transform);
+    assert.equal(Number(stars.getAttribute("opacity")), Number(visible));
+    assert.equal(Number(sky[".phase-sky"].opacity) > 0, !visible);
+  }
+  render("running", 0.5, "long_break");
+  assert.ok(Number(stars.firstChild.getAttribute("opacity")) > 0);
+  render("running", 0, "short_break");
+  assert.equal(Number(stars.firstChild.getAttribute("opacity")), 0);
+  render("running", 1, "focus", dialFixture(sky, true));
+  assert.equal(sky[".phase-sky"].transform, "translate(0.00 -2.00)");
+  assert.equal(stars.getAttribute("opacity"), "0");
+});
+
+test("duration settings fold once per run and respect manual changes and active edits", () => {
+  const { JSDOM } = require("jsdom");
+  const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, "app.html"), "utf8")).window;
+  const panel = document.querySelector(".durations");
+  const elements = {
+    durationForm: document.getElementById("durationForm"), dial: document.getElementById("dial"),
+    durationInputs: [...document.querySelectorAll(".stepper input")],
+    phaseButtons: [], stepButtons: [], autoStartBreaks: fakeElement()
+  };
+  const { view, state } = viewFixture({
+    elements, host: { document },
+    state: { ready: false, durationsMs: { focus: 1_500_000, short_break: 300_000, long_break: 900_000 } }
+  });
+  function render(status) {
+    state.timer.status = status;
+    view.renderDurations();
+    return panel.open;
+  }
+  assert.equal(render("idle"), true);
+  assert.equal(render("running"), false);
+  assert.equal(panel.querySelector(".duration-preview").textContent, "25 / 5 / 15");
+  assert.equal(render("paused"), true);
+  assert.equal(render("running"), false);
+  elements.dial.click();
+  assert.equal(render("running"), true);
+  panel.querySelector("summary").click();
+  assert.equal(render("paused"), false);
+  panel.querySelector("summary").click();
+  render("idle");
+  elements.durationInputs[0].focus();
+  assert.equal(render("running"), true);
 });

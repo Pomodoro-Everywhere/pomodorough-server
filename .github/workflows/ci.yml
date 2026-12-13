@@ -75,16 +75,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Cache Go build cache
-        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-            ~\AppData\Local\go-build
-          key: ci-gobuild-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            ci-gobuild-${{ runner.os }}-
       - name: Test
         run: go test ./...
       - name: Cross-build Windows server and store tests
@@ -142,17 +132,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Cache Go build cache
-        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-            ~\AppData\Local\go-build
-          key: ci-gobuild-race-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            ci-gobuild-race-${{ runner.os }}-${{ matrix.shard }}-
-            ci-gobuild-race-${{ runner.os }}-
       - name: Test with race detector (${{ matrix.shard }})
         shell: bash
         run: |
@@ -163,7 +142,7 @@ jobs:
               ;;
             store)
               # The single-threaded 10k-history replay runs in Go server's
-              # go test ./... on every push and under -race in scale-nightly.yml;
+              # go test ./... on every push and in scale-nightly.yml;
               # TestS68RetargetAfterPagedHistoryViaSync still exercises the same
               # paged replay + carry path under -race here.
               go test -race -timeout 12m -skip '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$' ./internal/store
@@ -197,25 +176,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Cache Go build cache
-        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-            ~\AppData\Local\go-build
-          key: ci-gobuild-race-${{ runner.os }}-repeat-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            ci-gobuild-race-${{ runner.os }}-repeat-
-            ci-gobuild-race-${{ runner.os }}-
       - name: Repeat Server race gate under package parallelism
         shell: bash
         run: |
           echo "Server race gate attempt ${{ matrix.attempt }}"
           go test -race -timeout 12m -count=1 -run '^TestLogicalProtocolClientsConvergeAcrossTimerTransitionTable$' ./internal/server &
           server_pid=$!
-          # The ten-thousand-history replay runs in Go server's go test ./...
-          # and under -race in the scheduled scale workflow (scale-nightly.yml).
+          # The single-threaded 10k-history replay runs in Go server's go test ./...
+          # and in the scheduled scale workflow (scale-nightly.yml), which also
+          # runs concurrent paged-sync and HLC-chunking scale paths under -race.
           go test -race -timeout 12m -count=1 -skip '^TestLifetimeReplayRetainsOverTenThousandHistoriesAndResurrectsOldSession$' ./internal/store &
           store_pid=$!
           server_status=0
@@ -226,8 +195,44 @@ jobs:
             exit 1
           fi
 
-  pwa:
-    name: PWA
+  pwa-unit:
+    name: PWA unit (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Check generated shared-core metadata
+        if: matrix.shard == '1/2'
+        run: python3 scripts/generate_shared_core_metadata.py --check
+      - name: Test
+        env:
+          POMODOROUGH_WEB_TEST_PHASE: parallel
+        run: npm run test:web -- --test-shard=${{ matrix.shard }}
+      - name: Check syntax
+        if: matrix.shard == '1/2'
+        run: npm run check:web
+
+  pwa-browser:
+    name: PWA browser
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -240,18 +245,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Cache Go build cache
-        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-            ~\AppData\Local\go-build
-          key: pwa-gobuild-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            pwa-gobuild-${{ runner.os }}-
-      - name: Warm Go toolchain and module cache for PWA HTTP fixture
-        run: go test ./internal/server -run '^TestCorePWA044HTTPFixture$' -count=1 -timeout=120s
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -259,14 +252,17 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Cache Playwright Chromium
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium-headless-shell
-      - name: Check generated shared-core metadata
-        run: python3 scripts/generate_shared_core_metadata.py --check
-      - name: Test
+        run: npx playwright install chromium-headless-shell
+      - name: Test browser legs
+        env:
+          POMODOROUGH_WEB_TEST_PHASE: browser
         run: npm run test:web
-      - name: Check syntax
-        run: npm run check:web
 
   dependency-review:
     name: Dependency review

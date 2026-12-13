@@ -27,6 +27,24 @@ func accountSharedCore(ctx context.Context) (*sharedcore.Core, error) {
 	return core, nil
 }
 
+func withAccountSharedCoreSession[T any](ctx context.Context, fn func(context.Context) (T, error)) (T, error) {
+	core, err := accountSharedCore(ctx)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	var result T
+	if err := core.WithSession(ctx, func(sessionCtx context.Context) error {
+		var fnErr error
+		result, fnErr = fn(sessionCtx)
+		return fnErr
+	}); err != nil {
+		var zero T
+		return zero, err
+	}
+	return result, nil
+}
+
 type coreEnvelope struct {
 	OK    *bool           `json:"ok"`
 	Value json.RawMessage `json:"value"`
@@ -191,6 +209,20 @@ type coreTimerCommand struct {
 	ObservedElapsedMs int64   `json:"observedElapsedMs"`
 }
 
+type coreTimerCommandWithoutTask struct {
+	ID                string `json:"id"`
+	DeviceID          string `json:"deviceId"`
+	DeviceSequence    int64  `json:"deviceSequence"`
+	TimerID           string `json:"timerId"`
+	Type              string `json:"type"`
+	Phase             string `json:"phase"`
+	PlannedDurationMs int64  `json:"plannedDurationMs"`
+	OccurredAt        string `json:"occurredAt"`
+	HLCWallMs         int64  `json:"hlcWallMs"`
+	HLCCounter        int64  `json:"hlcCounter"`
+	ObservedElapsedMs int64  `json:"observedElapsedMs"`
+}
+
 // S62: explicit null is significant only for retarget unassign
 // (openapi TimerCommand.taskId). Other types omit an empty task so the
 // wire matches the spec; Core tolerates null but the contract must not
@@ -200,16 +232,13 @@ func (command coreTimerCommand) MarshalJSON() ([]byte, error) {
 	if command.Type == "retarget" || command.TaskID != nil {
 		return json.Marshal(wire(command))
 	}
-	encoded, err := json.Marshal(wire(command))
-	if err != nil {
-		return nil, err
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		return nil, err
-	}
-	delete(fields, "taskId")
-	return json.Marshal(fields)
+	return json.Marshal(coreTimerCommandWithoutTask{
+		ID: command.ID, DeviceID: command.DeviceID, DeviceSequence: command.DeviceSequence,
+		TimerID: command.TimerID, Type: command.Type, Phase: command.Phase,
+		PlannedDurationMs: command.PlannedDurationMs, OccurredAt: command.OccurredAt,
+		HLCWallMs: command.HLCWallMs, HLCCounter: command.HLCCounter,
+		ObservedElapsedMs: command.ObservedElapsedMs,
+	})
 }
 
 type coreTimerSession struct {
@@ -242,19 +271,32 @@ type coreTimerOutcome struct {
 }
 
 func reduceTimerWithSharedCore(ctx context.Context, commands []timer.Command, now time.Time) (timer.Result, error) {
+	result, _, err := reduceTimerWithCheckpoint(ctx, commands, now)
+	return result, err
+}
+
+func reduceTimerWithCheckpoint(ctx context.Context, commands []timer.Command, now time.Time) (timer.Result, *timerReplayCheckpoint, error) {
 	if len(commands) > 256 {
 		// S57: Core 0.35.0 ships timer.replay.page.v1. Page live;
 		// paging errors stay fail-closed, no direct-reduce fallback.
-		return replayTimerPages(ctx, commands, now)
+		return replayTimerPagesWithCheckpoint(ctx, commands, now)
 	}
 	var output coreTimerResult
 	if err := callAccountSharedCore(ctx, "timer.reduce.v1", map[string]any{
 		"commands": coreTimerCommands(commands),
 		"now":      now.UTC().Format(time.RFC3339Nano),
 	}, &output); err != nil {
-		return timer.Result{}, err
+		return timer.Result{}, nil, err
 	}
-	return timerResultFromCore(output, commands)
+	result, err := timerResultFromCore(output, commands)
+	if err != nil {
+		return timer.Result{}, nil, err
+	}
+	checkpoint, err := buildTimerCheckpoint(commands, output, result)
+	if err != nil {
+		return timer.Result{}, nil, err
+	}
+	return result, checkpoint, nil
 }
 
 func coreTimerCommands(commands []timer.Command) []coreTimerCommand {

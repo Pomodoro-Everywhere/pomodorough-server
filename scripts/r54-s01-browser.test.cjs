@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { chromium } = require(process.env.POMODOROUGH_PLAYWRIGHT_MODULE || "playwright");
-const fixture = JSON.parse(readFileSync(0, "utf8"));
+const input = JSON.parse(readFileSync(0, "utf8"));
 const loginPath = /auth\/google\/start/;
 const deferredWarning = "Pomodorough server revocation deferred until reconnect:";
 
@@ -33,7 +33,7 @@ async function assertEmptyWorkspace(page) {
   assert.ok(counts.every(([, count]) => count === 0), JSON.stringify(counts));
 }
 
-async function openAuthenticatedApp(browser) {
+async function openAuthenticatedApp(browser, fixture) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: "allow" });
   await context.addCookies([
     { name: fixture.sessionCookie, value: fixture.sessionToken, httpOnly: true },
@@ -54,12 +54,12 @@ async function openAuthenticatedApp(browser) {
   await page.goto(`${fixture.url}/app`);
   await page.waitForFunction(() => PomodoroughAppTest.state.ready && !PomodoroughAppTest.state.bootstrapBlocked);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  return { context, page, logoutRequests, deferredWarnings };
+  return { fixture, context, page, logoutRequests, deferredWarnings };
 }
 
 // Startup session validation really fails, so the cached owner runs without CSRF
 // while the HttpOnly session cookie stays valid on the server.
-async function enterCachedOwnerWithoutCsrf({ context, page }) {
+async function enterCachedOwnerWithoutCsrf({ fixture, context, page }) {
   if (fixture.mode === "offline") await context.setOffline(true);
   else await context.route("**/api/v1/me", (route) => route.fulfill({ status: 503, body: "Unavailable" }));
   await page.reload();
@@ -69,7 +69,7 @@ async function enterCachedOwnerWithoutCsrf({ context, page }) {
   { csrf: null, authenticated: false, validated: false });
 }
 
-async function signOutWithoutCsrf({ page, logoutRequests, deferredWarnings }) {
+async function signOutWithoutCsrf({ fixture, page, logoutRequests, deferredWarnings }) {
   await page.locator("#logoutButton").click();
   if (fixture.mode === "transient") await page.waitForURL(loginPath);
   else await page.waitForFunction(() => location.pathname !== "/app"
@@ -91,7 +91,7 @@ async function signOutWithoutCsrf({ page, logoutRequests, deferredWarnings }) {
   assert.equal(await page.locator("#logoutButton").isVisible(), false);
 }
 
-async function recoverAndRevoke({ context, page, logoutRequests, deferredWarnings }) {
+async function recoverAndRevoke({ fixture, context, page, logoutRequests, deferredWarnings }) {
   assert.equal((await context.request.get(`${fixture.url}/api/v1/me`)).status(), 200);
   if (fixture.mode === "offline") await context.setOffline(false);
   else {
@@ -106,16 +106,29 @@ async function recoverAndRevoke({ context, page, logoutRequests, deferredWarning
   assert.equal(deferredWarnings.length, 1);
 }
 
-(async () => {
-  const browser = await chromium.launch({ headless: true, args: ["--ignore-certificate-errors"],
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+async function runCase(browser, fixture) {
+  const session = await openAuthenticatedApp(browser, fixture);
   try {
-    const session = await openAuthenticatedApp(browser);
     await enterCachedOwnerWithoutCsrf(session);
     await signOutWithoutCsrf(session);
     await recoverAndRevoke(session);
     console.log(`${fixture.mode}: real startup failure, local cleanup, retained markers, authenticated revoke, cleared markers, cookie rejected`);
-    await session.context.close();
     console.log(`R54-S01-OK ${fixture.mode}`);
+  } finally {
+    await session.context.close();
+  }
+}
+
+(async () => {
+  const cases = Array.isArray(input.cases) ? input.cases : [input];
+  const browser = await chromium.launch({ headless: true, args: ["--ignore-certificate-errors"],
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  try {
+    const results = await Promise.allSettled(cases.map((fixture) => runCase(browser, fixture)));
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length > 0) {
+      for (const failure of failures) console.error(failure.reason);
+      process.exitCode = 1;
+    }
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -4,7 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,14 +17,77 @@ import (
 	"pomodorough/internal/timer"
 )
 
+type migratedUserDBSeed struct {
+	data      []byte
+	lifecycle []byte
+}
+
+var cachedMigratedUserDB struct {
+	once sync.Once
+	seed migratedUserDBSeed
+	err  error
+}
+
+func migratedUserDBTemplate(t *testing.T) migratedUserDBSeed {
+	t.Helper()
+	cachedMigratedUserDB.once.Do(func() {
+		seedDir, err := os.MkdirTemp("", "pomodorough-store-seed-*")
+		if err != nil {
+			cachedMigratedUserDB.err = err
+			return
+		}
+		defer os.RemoveAll(seedDir)
+		defer os.RemoveAll(seedDir + "-deletion-ledger")
+		userStore, err := New(seedDir)
+		if err != nil {
+			cachedMigratedUserDB.err = err
+			return
+		}
+		seedUserID := authn.UserID([]byte(strings.Repeat("s", 32)), "https://accounts.google.com", "seed-template")
+		db, err := userStore.OpenUser(context.Background(), seedUserID)
+		if err != nil {
+			cachedMigratedUserDB.err = err
+			return
+		}
+		if err := db.Close(); err != nil {
+			cachedMigratedUserDB.err = err
+			return
+		}
+		cachedMigratedUserDB.seed.data, err = os.ReadFile(filepath.Join(seedDir, "users", seedUserID+".sqlite"))
+		if err != nil {
+			cachedMigratedUserDB.err = err
+			return
+		}
+		lifecyclePath, err := userStore.accountLifecyclePath(seedUserID)
+		if err != nil {
+			cachedMigratedUserDB.err = err
+			return
+		}
+		cachedMigratedUserDB.seed.lifecycle, cachedMigratedUserDB.err = os.ReadFile(lifecyclePath)
+	})
+	if cachedMigratedUserDB.err != nil {
+		t.Fatal(cachedMigratedUserDB.err)
+	}
+	return cachedMigratedUserDB.seed
+}
+
 func openTestUser(t *testing.T, subject string) (*Store, *sql.DB, string, time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	userStore, err := New(t.TempDir())
+	dataDir := t.TempDir()
+	userStore, err := New(dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	userID := authn.UserID([]byte(strings.Repeat("s", 32)), "https://accounts.google.com", subject)
+	seed := migratedUserDBTemplate(t)
+	if err := os.WriteFile(filepath.Join(dataDir, "users", userID+".sqlite"), seed.data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lifecyclePath := filepath.Join(dataDir+"-deletion-ledger", fmt.Sprintf("account-%x.json", sha256.Sum256([]byte(userID))))
+	if err := os.WriteFile(lifecyclePath, seed.lifecycle, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := userStore.OpenUser(ctx, userID)
 	if err != nil {
 		t.Fatal(err)

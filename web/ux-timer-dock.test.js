@@ -21,6 +21,7 @@ function geometryReports() {
     }
     observe(target) { this.targets.add(target); }
     unobserve(target) { this.targets.delete(target); }
+    disconnect() { this.targets.clear(); }
   }
   const report = (target, intersectionRatio) => {
     for (const observer of observers) {
@@ -187,6 +188,26 @@ function resizeDock(current, { dockHeight, viewportHeight = 375, panelTop = -400
   layOut(current, { panelTop, dockHeight, viewportHeight });
   current.window.dispatchEvent(new current.window.Event("resize"));
 }
+
+test("fixed phone tabs leave room below the dock until the desktop tabs return", async (t) => {
+  const current = await timerScreen(t);
+  const tabs = current.document.querySelector(".screen-nav");
+  current.host.getComputedStyle = (element) => element.style;
+  tabs.getBoundingClientRect = () => ({ height: 54 });
+  tabs.style.position = "fixed";
+  resizeDock(current, { dockHeight: 64 });
+  onScreen(current, 0);
+  const style = current.document.documentElement.style;
+  assert.equal(current.geometry.observers.at(-1).options.rootMargin, "0px 0px -54px 0px");
+  assert.equal(style.getPropertyValue("--bottom-tabs"), "54px");
+  assert.equal(dockPlace(current).reserve, "118px");
+
+  tabs.style.position = "static";
+  resizeDock(current, { dockHeight: 64 });
+  onScreen(current, 0);
+  assert.equal(style.getPropertyValue("--bottom-tabs"), "0px");
+  assert.equal(dockPlace(current).reserve, "64px");
+});
 
 function dockPlace(current) {
   const { timerDock, timerScreen: panel } = current.elements;

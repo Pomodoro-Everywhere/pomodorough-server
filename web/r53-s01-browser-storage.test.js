@@ -8,11 +8,21 @@ const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 const { accountUser } = require("./test/incarnation-fixture.js");
 
-async function browserPage(t) {
-  const browser = await chromium.launch({ headless: true,
+let sharedBrowser;
+
+test.before(async () => {
+  sharedBrowser = await chromium.launch({ headless: true,
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+});
+
+test.after(async () => {
+  if (sharedBrowser) await sharedBrowser.close();
+});
+
+async function browserPage(t) {
+  const context = await sharedBrowser.newContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error.message));
   await page.route("http://localhost/**", async (route) => {
     const name = new URL(route.request().url()).pathname.slice(1) || "app.html";

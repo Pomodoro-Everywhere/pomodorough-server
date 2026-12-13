@@ -8,6 +8,7 @@ import (
 )
 
 func TestPublicAuthenticationRateLimitReturns429AndRetryAfter(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.authIPLimiter = newWindowRateLimiter(1, time.Minute)
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -30,6 +31,7 @@ func TestPublicAuthenticationRateLimitReturns429AndRetryAfter(t *testing.T) {
 }
 
 func TestAuthenticatedAccountRateLimitIsPerAccount(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.accountLimiter = newWindowRateLimiter(1, time.Minute)
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -47,6 +49,7 @@ func TestAuthenticatedAccountRateLimitIsPerAccount(t *testing.T) {
 }
 
 func TestStreamConcurrentLimitReturns429(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	fixture.application.streamLimiter = newConcurrentLimiter(0)
 	request := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/stream", nil)
@@ -65,6 +68,7 @@ func TestStreamConcurrentLimitReturns429(t *testing.T) {
 }
 
 func TestClientIPDefaultsToDirectPeer(t *testing.T) {
+	t.Parallel()
 	request := httptest.NewRequest(http.MethodGet, "https://example.test", nil)
 	request.RemoteAddr = "127.0.0.1:9876"
 	request.Header.Set("X-Forwarded-For", "203.0.113.7, 127.0.0.1")

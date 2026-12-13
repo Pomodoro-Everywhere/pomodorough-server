@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#142c5c" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0c1b39" media="(prefers-color-scheme: dark)">
   <meta name="description" content="A local-first focus timer that continues across your devices.">
-  <meta name="pomodorough-version" content="0.58.0">
+  <meta name="pomodorough-version" content="0.59.0">
   <meta name="sentry-dsn" content="%POMODOROUGH_SENTRY_DSN%">
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=25">
+  <link rel="stylesheet" href="/app.css?v=28">
   <script src="/sentry-client.js?v=4" defer></script>
   <script src="/shared-core-metadata.js?v=9" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -30,41 +30,30 @@
   <script src="/app-sync.js?v=12" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
   <script src="/app-session.js?v=13" defer></script>
-  <script src="/app-view.js?v=17" defer></script>
-  <script src="/app.js?v=48" defer></script>
+  <script src="/app-view.js?v=19" defer></script>
+  <script src="/app.js?v=49" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
 
   <header class="masthead">
     <a class="wordmark" href="/app">
-      <span class="wordmark-symbol" aria-hidden="true">P</span>
+      <svg class="wordmark-symbol" viewBox="0 0 100 100" aria-hidden="true">
+        <path fill="currentColor" fill-rule="evenodd" d="M34 76V28H54C77 28 77 60 54 60H47V76ZM47 39V49H53C61 49 61 39 53 39Z"/>
+      </svg>
       <span class="wordmark-copy">
         <span class="wordmark-main">Pomodorough</span>
-        <span class="wordmark-sub" data-i18n="brand.tagline">Time, in transit</span>
       </span>
     </a>
 
     <div class="masthead-tools">
       <button id="installButton" class="install-button" type="button" hidden data-i18n="account.install">Install</button>
-      <div id="syncStatus" class="sync-status" data-state="loading" role="status" aria-live="polite">
-        <span class="sync-lamp" aria-hidden="true"></span>
-        <span class="sync-label">
-          <small data-i18n="sync.label">Line status</small>
-          <span id="syncStatusText" data-i18n="sync.checking">Checking line</span>
-        </span>
-      </div>
       <div id="profile" class="profile" hidden>
         <img id="profileAvatar" class="profile-avatar" src="/icon.svg" alt="" hidden>
-        <a class="text-button" href="/privacy" target="_blank" rel="noopener" data-i18n="account.privacy">Privacy</a>
         <button id="logoutButton" class="text-button" type="button" data-i18n="account.signOut">Sign out</button>
       </div>
     </div>
   </header>
-
-  <div class="registration-rule" aria-hidden="true">
-    <span></span><span></span><span></span><span></span><span></span>
-  </div>
 
   <dialog id="bootstrapDialog" class="bootstrap-dialog" aria-labelledby="bootstrapTitle" aria-describedby="bootstrapSummary" aria-modal="true" aria-busy="false">
     <div class="bootstrap-ticket">
@@ -115,11 +104,16 @@
     <nav class="screen-nav" aria-label="Pomodorough screens" data-i18n-aria-label="nav.screens">
       <div role="tablist" aria-label="Workspace" data-i18n-aria-label="nav.workspace">
         <button id="timerTab" type="button" role="tab" aria-selected="true" aria-controls="timerScreen" data-screen-button="timer">
-          <span data-i18n="nav.clock">Clock</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="14" r="8"/>
+            <path d="M10 2h4m-2 0v4m6 2 2-2m-8 4v4l3 2"/>
+          </svg>
           <strong data-i18n="nav.timer">Timer</strong>
         </button>
         <button id="tasksTab" type="button" role="tab" aria-selected="false" aria-controls="tasksScreen" data-screen-button="tasks" tabindex="-1">
-          <span data-i18n="nav.board">Board</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m3 6 2 2 4-4m-6 9 2 2 4-4m-6 9 2 2 4-4M13 6h8m-8 7h8m-8 7h8"/>
+          </svg>
           <strong data-i18n="nav.tasks">Tasks</strong>
         </button>
       </div>
@@ -139,6 +133,10 @@
     </aside>
 
     <div id="noticeStack" class="notice-stack">
+      <div id="syncStatus" class="sync-status" data-state="loading" role="status" aria-live="polite">
+        <span class="sync-lamp" aria-hidden="true"></span>
+        <span id="syncStatusText"></span>
+      </div>
       <div id="notice" class="notice" role="alert" aria-live="assertive" hidden>
         <span id="noticeText"></span>
         <span class="notice-actions">
@@ -160,31 +158,92 @@
 
     <div id="timerScreen" role="tabpanel" aria-labelledby="timerTab">
       <section id="timer-workbench" class="workbench" aria-labelledby="workbench-title" tabindex="-1">
-      <h1 id="workbench-title" class="visually-hidden" data-i18n="timer.heading">Pomodoro timer</h1>
-
       <article class="timer-machine" aria-describedby="timerInstruction">
-        <div class="machine-plate">
-          <span data-i18n="timer.currentService">Current service</span>
-        </div>
-
+        <h1 id="workbench-title" class="visually-hidden" data-i18n="timer.heading">Pomodoro timer</h1>
         <div id="dial" class="dial" data-status="idle">
           <svg class="dial-face" viewBox="0 0 280 280" aria-hidden="true">
-            <circle class="dial-rim" cx="140" cy="140" r="127"></circle>
+            <defs>
+              <linearGradient id="twilight" x2="0%" y2="100%">
+                <stop stop-color="#0c1b39"/>
+                <stop offset="56%" stop-color="#142c5c"/>
+                <stop offset="100%" stop-color="#33667d"/>
+              </linearGradient>
+              <linearGradient id="daylight" x2="0%" y2="100%">
+                <stop stop-color="#369fef"/>
+                <stop offset=".42" stop-color="#a3e2ff"/>
+                <stop offset=".77" stop-color="#fff5cd"/>
+              </linearGradient>
+              <linearGradient id="sunset" x2="0%" y2="100%">
+                <stop stop-color="#162554"/>
+                <stop offset=".16" stop-color="#54558b"/>
+                <stop offset=".28" stop-color="#ffada2"/>
+                <stop offset=".67" stop-color="#ffe4ad"/>
+              </linearGradient>
+              <linearGradient id="sunlight" x2="0%" y2="100%">
+                <stop stop-color="#fffbd2"/>
+                <stop offset="1" stop-color="#ffb121"/>
+              </linearGradient>
+              <radialGradient id="radiance">
+                <stop stop-color="currentColor"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="halo">
+                <stop stop-color="currentColor" stop-opacity=".38"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+              </radialGradient>
+              <clipPath id="horizon"><circle cx="50" cy="50" r="50"/></clipPath>
+            </defs>
+            <g transform="translate(8 8) scale(2.64)" clip-path="url(#horizon)">
+              <rect width="100" height="100" fill="url(#twilight)"/>
+              <rect class="sunset" width="100" height="100" fill="url(#sunset)"/>
+              <g class="daylight">
+                <rect width="100" height="100" fill="url(#daylight)"/>
+                <path fill="#fff" opacity=".85" d="M7 29Q8 26 13 26C14 20 22 20 23 26Q28 25 30 29Z"/>
+                <path fill="#fff" opacity=".7" d="M72 33Q74 29 78 30C80 22 89 24 90 30Q95 29 97 33Z"/>
+              </g>
+              <g class="stars" fill="#f7f8f2" opacity="0">
+                <circle cx="26" cy="20" r="0.43"/>
+                <circle cx="34" cy="15" r="0.32"/>
+                <circle cx="38" cy="18" r="0.5"/>
+                <circle cx="47" cy="12" r="0.27"/>
+                <circle cx="59" cy="16" r="0.26"/>
+                <circle cx="67" cy="21" r="0.5"/>
+                <circle cx="74" cy="18" r="0.35"/>
+                <circle cx="55" cy="22" r="0.25"/>
+              </g>
+              <g class="phase-sky" fill="currentColor">
+                <circle class="radiance" cx="50" cy="18" r="30" fill="url(#radiance)" opacity=".44"/>
+                <circle cx="50" cy="18" r="13" fill="url(#halo)"/>
+                <circle class="sun" cx="50" cy="18" r="4.6" fill="url(#sunlight)"/>
+                <g class="planet">
+                  <circle cx="50" cy="18" r="3.2"/>
+                  <ellipse cx="50" cy="18" rx="6" ry="1.3" transform="rotate(-20 50 18)" fill="none" stroke="currentColor" stroke-width=".5"/>
+                </g>
+                <path class="moon" d="M51 14C44 13 44 23 51 22Q54 21 54 19C51 21 48 17 51 14Z"/>
+              </g>
+              <polygon class="peaks" fill="#30496a" points="0,67 10,55 18,64 24,61 37,78 41,77 50,80 61,76 66,77 76,60 80,62 89,53 100,68 100,100 0,100"/>
+              <polygon class="snow" fill="currentColor" opacity=".65" points="10,55 18,64 12,60 12,62 9,58 6,60"/>
+              <polygon class="snow" fill="currentColor" opacity=".65" points="89,53 94,60 89,56 87,61 86,59 80,62"/>
+              <polygon class="valley" fill="#1e3556" points="0,75 17,62 21,67 25,66 40,78 54,80 69,73 80,65 84,67 93,60 100,64 100,100 0,100"/>
+              <polygon class="foothills" fill="#0c1b39" points="0,71 9,66 21,73 25,72 37,80 49,83 63,79 68,80 84,70 89,71 100,64 100,100 0,100"/>
+            </g>
+            <circle class="dial-rim" cx="140" cy="140" r="132"></circle>
             <g id="dialTicks" class="dial-ticks"></g>
-            <circle class="dial-track" cx="140" cy="140" r="108"></circle>
-            <circle id="dialProgress" class="dial-progress" cx="140" cy="140" r="108"></circle>
+            <g transform="translate(140 140) scale(1.19) translate(-140 -140)">
+              <circle class="dial-track" cx="140" cy="140" r="108"></circle>
+              <circle id="dialProgress" class="dial-progress" cx="140" cy="140" r="108"></circle>
+            </g>
           </svg>
           <div class="dial-center">
-            <span class="board-kicker" data-i18n="timer.nowTiming">Now timing</span>
             <span id="phaseLabel" class="dial-phase" aria-hidden="true" data-i18n="phase.focus">Focus</span>
             <time id="timerDisplay" class="timer-display" role="timer" datetime="PT25M">25:00</time>
-            <span id="timerDetail" class="timer-detail" aria-hidden="true">Idle / 25 min</span>
+            <span id="timerDetail" class="timer-detail" aria-hidden="true"></span>
             <span id="longBreakProgress" class="long-break-progress" role="img" aria-label="Pomodoro progress: 0 of 4 today">○○○○</span>
           </div>
           <span class="dial-pointer" aria-hidden="true"></span>
         </div>
 
-        <p id="timerInstruction" class="timer-instruction" data-i18n="timer.instruction.idle">Choose a pattern, then start the clock.</p>
+        <p id="timerInstruction" class="timer-instruction"></p>
 
         <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
           <button id="timerToggle" class="action-primary" type="button" data-i18n="timer.startFocus">Start focus</button>
@@ -197,75 +256,71 @@
       </article>
 
       <div id="durationForm" class="recipe-rail" role="group" aria-label="Timer durations" data-i18n-aria-label="pattern.durations">
-        <div class="rail-heading">
-          <span class="rail-number" data-i18n="pattern.route">Route</span>
-          <div>
-            <strong data-i18n="pattern.title">Service pattern</strong>
-            <small data-i18n="pattern.nextTimer">Changes apply to the next timer; controls lock while a timer is active.</small>
-          </div>
-        </div>
-
         <label class="task-selector-row" for="taskSelector">
           <span>
             <strong data-i18n="pattern.nextTask">Focus task</strong>
-            <small data-i18n="pattern.nextTask.detail">Applies to the current running focus timer and the next timer.</small>
+            <small class="visually-hidden" data-i18n="pattern.nextTask.detail">Applies to the current running focus timer and the next timer.</small>
           </span>
           <select id="taskSelector">
             <option value="" data-i18n="pattern.noTask">No task</option>
           </select>
         </label>
 
-        <fieldset>
-          <legend class="visually-hidden" data-i18n="pattern.choosePhase">Choose phase and duration</legend>
+        <details class="durations" open>
+          <summary class="rail-heading">
+            <strong data-i18n="pattern.durations">Timer durations</strong>
+            <span class="duration-preview" dir="ltr"></span>
+          </summary>
+          <small data-i18n="pattern.nextTimer">Changes apply to the next timer; controls lock while a timer is active.</small>
+          <fieldset>
+            <legend class="visually-hidden" data-i18n="pattern.choosePhase">Choose phase and duration</legend>
 
-          <div class="duration-row" data-phase-row="focus">
-            <button class="phase-button" type="button" data-phase="focus" aria-pressed="true">
-              <span class="phase-index" data-i18n="pattern.work">Work</span>
-              <span data-i18n="phase.focus">Focus</span>
-            </button>
-            <div class="stepper">
-              <button type="button" data-step="-1" data-for="focusDuration" aria-label="Reduce focus duration" data-i18n-aria-label="pattern.reduceFocus">&minus;</button>
-              <label>
-                <span class="visually-hidden" data-i18n="pattern.focusMinutes">Focus minutes</span>
-                <input id="focusDuration" name="focus" type="number" inputmode="numeric" min="1" max="180" value="25">
-                <span class="minute-unit" aria-hidden="true" data-i18n="pattern.minuteUnit">min</span>
-              </label>
-              <button type="button" data-step="1" data-for="focusDuration" aria-label="Increase focus duration" data-i18n-aria-label="pattern.increaseFocus">+</button>
+            <div class="duration-row" data-phase-row="focus">
+              <button class="phase-button" type="button" data-phase="focus" aria-pressed="true">
+                <span data-i18n="phase.focus">Focus</span>
+              </button>
+              <div class="stepper">
+                <button type="button" data-step="-1" data-for="focusDuration" aria-label="Reduce focus duration" data-i18n-aria-label="pattern.reduceFocus">&minus;</button>
+                <label>
+                  <span class="visually-hidden" data-i18n="pattern.focusMinutes">Focus minutes</span>
+                  <input id="focusDuration" name="focus" type="number" inputmode="numeric" min="1" max="180" value="25">
+                  <span class="minute-unit" aria-hidden="true" data-i18n="pattern.minuteUnit">min</span>
+                </label>
+                <button type="button" data-step="1" data-for="focusDuration" aria-label="Increase focus duration" data-i18n-aria-label="pattern.increaseFocus">+</button>
+              </div>
             </div>
-          </div>
 
-          <div class="duration-row" data-phase-row="short_break">
-            <button class="phase-button" type="button" data-phase="short_break" aria-pressed="false">
-              <span class="phase-index" data-i18n="pattern.reset">Reset</span>
-              <span data-i18n="phase.shortBreak">Short break</span>
-            </button>
-            <div class="stepper">
-              <button type="button" data-step="-1" data-for="shortBreakDuration" aria-label="Reduce short break duration" data-i18n-aria-label="pattern.reduceShortBreak">&minus;</button>
-              <label>
-                <span class="visually-hidden" data-i18n="pattern.shortBreakMinutes">Short break minutes</span>
-                <input id="shortBreakDuration" name="short_break" type="number" inputmode="numeric" min="1" max="180" value="5">
-                <span class="minute-unit" aria-hidden="true" data-i18n="pattern.minuteUnit">min</span>
-              </label>
-              <button type="button" data-step="1" data-for="shortBreakDuration" aria-label="Increase short break duration" data-i18n-aria-label="pattern.increaseShortBreak">+</button>
+            <div class="duration-row" data-phase-row="short_break">
+              <button class="phase-button" type="button" data-phase="short_break" aria-pressed="false">
+                <span data-i18n="phase.shortBreak">Short break</span>
+              </button>
+              <div class="stepper">
+                <button type="button" data-step="-1" data-for="shortBreakDuration" aria-label="Reduce short break duration" data-i18n-aria-label="pattern.reduceShortBreak">&minus;</button>
+                <label>
+                  <span class="visually-hidden" data-i18n="pattern.shortBreakMinutes">Short break minutes</span>
+                  <input id="shortBreakDuration" name="short_break" type="number" inputmode="numeric" min="1" max="180" value="5">
+                  <span class="minute-unit" aria-hidden="true" data-i18n="pattern.minuteUnit">min</span>
+                </label>
+                <button type="button" data-step="1" data-for="shortBreakDuration" aria-label="Increase short break duration" data-i18n-aria-label="pattern.increaseShortBreak">+</button>
+              </div>
             </div>
-          </div>
 
-          <div class="duration-row" data-phase-row="long_break">
-            <button class="phase-button" type="button" data-phase="long_break" aria-pressed="false">
-              <span class="phase-index" data-i18n="pattern.recover">Recover</span>
-              <span data-i18n="phase.longBreak">Long break</span>
-            </button>
-            <div class="stepper">
-              <button type="button" data-step="-1" data-for="longBreakDuration" aria-label="Reduce long break duration" data-i18n-aria-label="pattern.reduceLongBreak">&minus;</button>
-              <label>
-                <span class="visually-hidden" data-i18n="pattern.longBreakMinutes">Long break minutes</span>
-                <input id="longBreakDuration" name="long_break" type="number" inputmode="numeric" min="1" max="180" value="15">
-                <span class="minute-unit" aria-hidden="true" data-i18n="pattern.minuteUnit">min</span>
-              </label>
-              <button type="button" data-step="1" data-for="longBreakDuration" aria-label="Increase long break duration" data-i18n-aria-label="pattern.increaseLongBreak">+</button>
+            <div class="duration-row" data-phase-row="long_break">
+              <button class="phase-button" type="button" data-phase="long_break" aria-pressed="false">
+                <span data-i18n="phase.longBreak">Long break</span>
+              </button>
+              <div class="stepper">
+                <button type="button" data-step="-1" data-for="longBreakDuration" aria-label="Reduce long break duration" data-i18n-aria-label="pattern.reduceLongBreak">&minus;</button>
+                <label>
+                  <span class="visually-hidden" data-i18n="pattern.longBreakMinutes">Long break minutes</span>
+                  <input id="longBreakDuration" name="long_break" type="number" inputmode="numeric" min="1" max="180" value="15">
+                  <span class="minute-unit" aria-hidden="true" data-i18n="pattern.minuteUnit">min</span>
+                </label>
+                <button type="button" data-step="1" data-for="longBreakDuration" aria-label="Increase long break duration" data-i18n-aria-label="pattern.increaseLongBreak">+</button>
+              </div>
             </div>
-          </div>
-        </fieldset>
+          </fieldset>
+        </details>
 
         <label class="auto-start-row">
           <span class="auto-start-copy">
@@ -280,7 +335,7 @@
           </span>
         </label>
 
-        <p id="appVersion" class="app-version">Version 0.58.0</p>
+        <p id="appVersion" class="app-version">Version 0.59.0</p>
 
         <section id="accountSection" class="account-rail" aria-labelledby="accountTitle" hidden>
           <strong id="accountTitle" data-i18n="account.title">Account</strong>
@@ -293,7 +348,6 @@
       <section class="history-strip" aria-labelledby="history-title">
         <header class="history-heading">
           <div>
-            <span class="history-kicker" data-i18n="history.kicker">Run log / this account</span>
             <h2 id="history-title" data-i18n="history.title">Recent arrivals</h2>
           </div>
           <output id="historyCount" class="history-count" aria-label="Arrival count" data-i18n-aria-label="history.count">000</output>
@@ -307,7 +361,6 @@
     <section id="tasksScreen" class="tasks-screen" role="tabpanel" aria-labelledby="tasksTab tasks-title" hidden>
       <header class="tasks-heading">
         <div>
-          <span class="history-kicker" data-i18n="tasks.kicker">Focus manifest / today</span>
           <h1 id="tasks-title" data-i18n="tasks.title">Task board</h1>
           <p data-i18n="tasks.intro">Add a task, then assign it before starting a focus run. Recreating the same name restores its history.</p>
         </div>

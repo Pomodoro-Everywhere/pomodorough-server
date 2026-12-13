@@ -42,16 +42,16 @@ func (failure *readinessFailure) Error() string { return failure.err.Error() }
 func (failure *readinessFailure) Unwrap() error { return failure.err }
 
 var readinessAssets = []readinessAsset{
-	{"index.html", "337eab0be2c89d7931f2b7fdd8c6d0f190ad05e6da3c43e507ce5f3ec1de6379", false},
+	{"index.html", "033d65f86764571a979b34dd4c382f5275502c045c92734fc4f6d19ddb6e4abf", false},
 	{"privacy.html", "71d42ac26fe97a2b8bb367a76f092a4538d86b370acecd3e06e043da2a18096b", false},
-	{"signed-out.html", "53e3af006a540b09ae9e18273d8165db7860f29c22fe1fc4b7f2b2c2d70e8575", false},
-	{"not-found.html", "92b56299ea5bc02a12fd4886a60afcc5fc748245ad5313db8b8b3266b267b5fc", false},
+	{"signed-out.html", "b0a8e54c8746386fb0624e61d269db3cd57a9063d6855786301ba79ef13ba5c1", false},
+	{"not-found.html", "a706cdebab5c0d82285aa146681081dd1f24587cf65e7a41be2e1af7c607f8d2", false},
 	{"landing.css", "7bd9d770698f8a22b16709df76731a2b427f76e93fc3761b2ee3ca9643027078", false},
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
 	{"sentry-client.js", "3b2de4b44e019ebb8e623dc6f42f9c450fb05820446f36182bb0e02bb79a0c30", false},
-	{"app.html", "efb5f95783d1204014955b12ce262e82a55ce3085b9d195eb59ff2f5208c725d", false},
-	{"app.css", "928d22f31dcd8d815abacf241ced6d4fa1f74fc44b15346bcbee8f1454441de5", false},
+	{"app.html", "07983649beaa7894bdb2672dbe4620600de5dd7d97b43f9a6e8712a87f216635", false},
+	{"app.css", "638e18808e8fb93a5bcbb133b08bfe1ba826353e66f443e18a65be61ddecf0e1", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
 	{"pomodorough_core.wasm", "9b5241e700f24ffb2c9f547753d37197865ec1469de36e5f2e0054520cbdc19f", true},
@@ -72,11 +72,11 @@ var readinessAssets = []readinessAsset{
 	{"app-sync.js", "8d9561af2f6f222d072cb3fa47c8bc17caa65a3a3f4b80b385c88b9e049ab8c5", false},
 	{"app-bootstrap.js", "9e1600457f7dbb14c256b47a99da2581cda43428504be07bb8159334bea7fb36", false},
 	{"app-session.js", "af3294c2ecd7b569cd0f60245118c6bd9defa3655a6d1e68553342469b70e9dd", false},
-	{"app-view.js", "36e6e5f8392afa563c79a8b00ca926a66b29bf4b4ae87bce6437cbb16260fbe1", false},
-	{"app.js", "66aa47641a813fb683ae85dee7cfc90b25810b1f0d0f6a7069866eb61d1e438d", false},
+	{"app-view.js", "1acda76f1f3b911b25658f900c83625529000e5bb0151ffa0456ca83ced49e9e", false},
+	{"app.js", "5baf48fcae2c76b80c1e8d4bef0c30c32a09005d759ffc9d6bb7d04c16b28d22", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "1e75235640f7221e2a417441ef76a1a6df4cf78bdd28f4144fd137c695fb72fc", false},
+	{"sw.js", "eb0a1360f04e033ca8f9209e17a4951e2292dc5e3412af5f253d76145fa25e10", false},
 	{"openapi.yaml", "c6f03a70b6545665c9b91d8b48b81e0ce187786c77a0b891bc912526983e2dd9", false},
 }
 

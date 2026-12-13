@@ -33,6 +33,7 @@ func scanProtocolRevisions(ctx context.Context, body io.Reader, revisions chan<-
 }
 
 func TestProtocolRevisionScannerCancellationReleasesRepeatedBackpressure(t *testing.T) {
+	t.Parallel()
 	deadline := time.After(5 * time.Second)
 	for iteration := range 100 {
 		ctx, cancel := context.WithCancel(t.Context())

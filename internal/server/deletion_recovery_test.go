@@ -9,6 +9,7 @@ import (
 )
 
 func TestR48S03OriginalBearerReplayConfirmsAfterRestart(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	deleteWithBearer(t, fixture, fixture.accessToken, http.StatusNoContent)
@@ -21,6 +22,7 @@ func TestR48S03OriginalBearerReplayConfirmsAfterRestart(t *testing.T) {
 }
 
 func TestR48S03OriginalWebSessionCSRFReplayConfirmsAfterRestart(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	request, response := webDeletionRequest(t, fixture)
@@ -44,6 +46,7 @@ func TestR48S03OriginalWebSessionCSRFReplayConfirmsAfterRestart(t *testing.T) {
 }
 
 func TestR48S03Definitive401WithoutReceiptNeverClears(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	wrongToken, _, err := authn.NewOpaqueToken(fixture.userID)
 	if err != nil {
@@ -63,6 +66,7 @@ func TestR48S03Definitive401WithoutReceiptNeverClears(t *testing.T) {
 }
 
 func TestR48S03RecreatedAccountUnaffectedByStaleReceipt(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	dataDir := deletionFixtureDataDir(t, fixture)
 	deleteWithBearer(t, fixture, fixture.accessToken, http.StatusNoContent)
@@ -75,6 +79,7 @@ func TestR48S03RecreatedAccountUnaffectedByStaleReceipt(t *testing.T) {
 }
 
 func TestR48S03AppServesForDeletionReceiptToAllowRecovery(t *testing.T) {
+	t.Parallel()
 	fixture := newServerFixture(t)
 	request, response := webDeletionRequest(t, fixture)
 	fixture.handler.ServeHTTP(response, request)
