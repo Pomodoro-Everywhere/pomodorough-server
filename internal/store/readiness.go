@@ -186,19 +186,19 @@ func isDeletionRecordName(name string) bool {
 }
 
 func (s *Store) validateReadinessAccounts(ctx context.Context, entries []os.DirEntry) error {
-	accounts := make(map[string]bool)
+	accounts := make(map[string]struct{})
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return readinessError("storage_unavailable", err)
 		}
-		if err := s.collectReadinessAccount(entry, accounts); err != nil {
+		if err := collectReadinessAccount(entry, accounts); err != nil {
 			return readinessError("storage_unavailable", err)
 		}
 	}
 	return s.validateReadinessAccountInventory(ctx, accounts)
 }
 
-func (s *Store) collectReadinessAccount(entry os.DirEntry, accounts map[string]bool) error {
+func collectReadinessAccount(entry os.DirEntry, accounts map[string]struct{}) error {
 	name := entry.Name()
 	userID := accountStorageUserID(name)
 	if userID == "" {
@@ -207,28 +207,17 @@ func (s *Store) collectReadinessAccount(entry os.DirEntry, accounts map[string]b
 		}
 		return nil
 	}
-	if err := validateReadinessDatabaseFile(filepath.Join(s.usersDir, name)); err != nil {
-		return err
-	}
-	if strings.HasSuffix(name, ".sqlite") {
-		accounts[userID] = true
-	} else if _, exists := accounts[userID]; !exists {
-		accounts[userID] = false
-	}
+	accounts[userID] = struct{}{}
 	return nil
 }
 
-func (s *Store) validateReadinessAccountInventory(ctx context.Context, accounts map[string]bool) error {
+func (s *Store) validateReadinessAccountInventory(ctx context.Context, accounts map[string]struct{}) error {
 	userIDs := make([]string, 0, len(accounts))
 	for userID := range accounts {
 		userIDs = append(userIDs, userID)
 	}
 	sort.Strings(userIDs)
 	for _, userID := range userIDs {
-		hasDatabase := accounts[userID]
-		if !hasDatabase {
-			return readinessError("storage_unavailable", errors.New("account sidecar lacks its database"))
-		}
 		if err := s.validateReadinessAccount(ctx, userID); err != nil {
 			return err
 		}
@@ -241,14 +230,27 @@ func hasAccountStorageSuffix(name string) bool {
 }
 
 func (s *Store) validateReadinessAccount(ctx context.Context, userID string) error {
-	path := filepath.Join(s.usersDir, userID+".sqlite")
-	if err := validateReadinessDatabaseFile(path); err != nil {
+	if err := ctx.Err(); err != nil {
 		return readinessError("storage_unavailable", err)
 	}
-	db, err := openReadinessDatabase(path)
+	unlock := s.rlockUser(userID)
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return readinessError("storage_unavailable", err)
+	}
+	path := filepath.Join(s.usersDir, userID+".sqlite")
+	present, walExists, err := inspectReadinessAccountFiles(path)
+	if err != nil {
+		return err
+	}
+	if !present {
+		return nil
+	}
+	db, err := openReadinessDatabaseWithWAL(path, walExists)
 	if err != nil {
 		return readinessError("database_unavailable", err)
 	}
+	defer db.Close()
 	generation, checkErr := validateReadinessDatabase(ctx, db)
 	closeErr := db.Close()
 	if checkErr != nil {
@@ -263,29 +265,47 @@ func (s *Store) validateReadinessAccount(ctx context.Context, userID string) err
 	return nil
 }
 
-func validateReadinessDatabaseFile(path string) error {
-	info, err := os.Lstat(path)
+func inspectReadinessAccountFiles(path string) (bool, bool, error) {
+	dbExists, err := readinessStorageFileExists(path, "account database")
 	if err != nil {
-		return fmt.Errorf("inspect account database: %w", err)
+		return false, false, readinessError("storage_unavailable", err)
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-		return errors.New("account database has unsafe metadata")
+	walExists, err := readinessStorageFileExists(path+"-wal", "account database sidecar")
+	if err != nil {
+		return false, false, readinessError("storage_unavailable", err)
 	}
-	return nil
+	shmExists, err := readinessStorageFileExists(path+"-shm", "account database sidecar")
+	if err != nil {
+		return false, false, readinessError("storage_unavailable", err)
+	}
+	if !dbExists {
+		if walExists || shmExists {
+			return false, false, readinessError("storage_unavailable", errors.New("account sidecar lacks its database"))
+		}
+		return false, false, nil
+	}
+	if walExists != shmExists {
+		return false, false, readinessError("database_unavailable", errors.New("account database sidecars are incomplete"))
+	}
+	return true, walExists, nil
 }
 
 func openReadinessDatabase(path string) (*sql.DB, error) {
-	walExists, err := readinessSidecarExists(path + "-wal")
+	walExists, err := readinessStorageFileExists(path+"-wal", "account database sidecar")
 	if err != nil {
 		return nil, err
 	}
-	shmExists, err := readinessSidecarExists(path + "-shm")
+	shmExists, err := readinessStorageFileExists(path+"-shm", "account database sidecar")
 	if err != nil {
 		return nil, err
 	}
 	if walExists != shmExists {
 		return nil, errors.New("account database sidecars are incomplete")
 	}
+	return openReadinessDatabaseWithWAL(path, walExists)
+}
+
+func openReadinessDatabaseWithWAL(path string, walExists bool) (*sql.DB, error) {
 	options := "?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(1000)"
 	if !walExists {
 		options += "&immutable=1"
@@ -300,16 +320,16 @@ func openReadinessDatabase(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-func readinessSidecarExists(path string) (bool, error) {
+func readinessStorageFileExists(path, label string) (bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("inspect account database sidecar: %w", err)
+		return false, fmt.Errorf("inspect %s: %w", label, err)
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-		return false, errors.New("account database sidecar has unsafe metadata")
+		return false, fmt.Errorf("%s has unsafe metadata", label)
 	}
 	return true, nil
 }
