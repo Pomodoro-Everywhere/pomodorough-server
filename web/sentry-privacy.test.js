@@ -196,3 +196,17 @@ test("finite standard and application error names retain identity while custom n
     assertSafe(seam.envelopes.at(-1), "Error", "browser.automatic");
   }
 });
+
+test("final scrub preserves validated non-production environment and fails closed on invalid ones", () => {
+  let options;
+  const sdk = { replayIntegration: (value) => ({ options: value }), init: (value) => { options = value; } };
+  assert.equal(client.initializeSdk({ ...settings, environment: "staging" }, sdk), true);
+  const stagingEvent = options.beforeSend(privateEvent("TypeError"));
+  assert.equal(stagingEvent.environment, "staging");
+  assert.ok(!JSON.stringify(stagingEvent).includes(CANARY));
+
+  assert.equal(client.initializeSdk({ ...settings, environment: CANARY }, sdk), true);
+  const fallbackEvent = options.beforeSend(privateEvent("TypeError"));
+  assert.equal(fallbackEvent.environment, "production");
+  assert.ok(!JSON.stringify(fallbackEvent).includes(CANARY));
+});

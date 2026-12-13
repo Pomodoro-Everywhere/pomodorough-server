@@ -34,19 +34,48 @@ test("sentry DSN slot accepts only well-formed HTTPS DSNs", () => {
   assert.equal(client.isUsableDsn(null), false);
 });
 
+test("sentry environment validator accepts safe slugs and fails closed to production", () => {
+  for (const valid of ["production", "staging", "  production-eu  ", "qa_1.eu-west", "a".repeat(64)]) {
+    assert.equal(client.isUsableEnvironment(valid), true, valid);
+    assert.equal(client.normalizeEnvironment(valid), valid.trim(), valid);
+  }
+  const invalid = [
+    "", "   ", "%POMODOROUGH_SENTRY_ENVIRONMENT%", 'staging"><script>', "staging'><script>",
+    "staging env", "staging/eu", ".staging", "-staging", "a".repeat(65), null, undefined, 42
+  ];
+  for (const value of invalid) {
+    assert.equal(client.isUsableEnvironment(value), false, String(value));
+    assert.equal(client.normalizeEnvironment(value), "production", String(value));
+  }
+});
+
 test("sentry settings prefer the window slot over the meta tag", () => {
-  const document = fakeDocument({ meta: { "sentry-dsn": WEB_DSN } });
-  const settings = client.collectSettings({ document, window: { __SENTRY_DSN__: "https://other@o9.ingest.sentry.io/9" } });
+  const document = fakeDocument({ meta: { "sentry-dsn": WEB_DSN, "sentry-environment": "staging" } });
+  const settings = client.collectSettings({
+    document,
+    window: { __SENTRY_DSN__: "https://other@o9.ingest.sentry.io/9", __SENTRY_ENVIRONMENT__: "canary" }
+  });
   assert.equal(settings.dsn, "https://other@o9.ingest.sentry.io/9");
+  assert.equal(settings.environment, "canary");
 });
 
 test("sentry settings fall back to the server-rendered meta tag", () => {
   const document = fakeDocument({
-    meta: { "sentry-dsn": `  ${WEB_DSN}  `, "pomodorough-version": "0.14.0" }
+    meta: { "sentry-dsn": `  ${WEB_DSN}  `, "sentry-environment": "  staging  ", "pomodorough-version": "0.14.0" }
   });
   const settings = client.collectSettings({ document, window: {} });
   assert.equal(settings.dsn, WEB_DSN);
   assert.equal(settings.release, "pomodorough-web@0.14.0");
+  assert.equal(settings.environment, "staging");
+});
+
+test("sentry settings default environment to production when unset, placeholder, or invalid", () => {
+  for (const metaEnv of [undefined, "", "   ", "%POMODOROUGH_SENTRY_ENVIRONMENT%", 'staging"><script>']) {
+    const meta = { "sentry-dsn": WEB_DSN };
+    if (metaEnv !== undefined) meta["sentry-environment"] = metaEnv;
+    const settings = client.collectSettings({ document: fakeDocument({ meta }), window: {} });
+    assert.equal(settings.environment, "production", String(metaEnv));
+  }
 });
 
 test("sentry settings stay disabled without a usable DSN", () => {
@@ -77,6 +106,44 @@ test("sentry init pins replay sampling and masks recorded content", () => {
     options.integrations.map((integration) => integration.options),
     [{ maskAllText: true, maskAllInputs: true, blockAllMedia: true }]
   );
+});
+
+test("sentry init and beforeSend forward configured environment and fail closed on invalid values", () => {
+  const calls = [];
+  const sentry = {
+    replayIntegration: (options) => ({ name: "replay", options }),
+    init: (options) => calls.push(options)
+  };
+  assert.equal(
+    client.initializeSdk({ dsn: WEB_DSN, release: "pomodorough-web@0.59.0", environment: "staging" }, sentry),
+    true
+  );
+  assert.equal(calls[0].environment, "staging");
+  assert.equal(calls[0].beforeSend({ level: "error" }).environment, "staging");
+
+  assert.equal(
+    client.initializeSdk({ dsn: WEB_DSN, release: "pomodorough-web@0.59.0", environment: 'staging"><script>' }, sentry),
+    true
+  );
+  assert.equal(calls[1].environment, "production");
+  assert.equal(calls[1].beforeSend({ level: "error" }).environment, "production");
+});
+
+test("sentry start passes meta sentry-environment into SDK init on script load", () => {
+  const document = fakeDocument({ meta: { "sentry-dsn": WEB_DSN, "sentry-environment": "staging" } });
+  client.start({ document, window: {} });
+  const previous = globalThis.Sentry;
+  const calls = [];
+  globalThis.Sentry = { replayIntegration: () => ({ name: "replay" }), init: (options) => calls.push(options) };
+  try {
+    document.appended[0].onload();
+  } finally {
+    if (previous === undefined) delete globalThis.Sentry;
+    else globalThis.Sentry = previous;
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].environment, "staging");
+  assert.equal(calls[0].beforeSend({ level: "warning" }).environment, "staging");
 });
 
 test("sentry init refuses to start without the SDK replay integration", () => {
