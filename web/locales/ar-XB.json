@@ -231,6 +231,7 @@
   "tasks.column.action": "‏⟦Åctïön⟧‏",
   "tasks.empty": "‏⟦Nö tàsks yët⟧‏",
   "tasks.empty.detail": "‏⟦Ådd à tàsk, thën àssïgn ït bëförë stàrtïng föcûs.⟧‏",
+  "tasks.focusNamed": "‏⟦Föcûs tàsk, {title}⟧‏",
   "tasks.deleteNamed": "‏⟦Dëlëtë {title}⟧‏",
   "tasks.renameNamed": "‏⟦Rënàmë {title}⟧‏",
   "tasks.saveNamed": "‏⟦Sàvë thë nëw nàmë för {title}⟧‏",

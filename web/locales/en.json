@@ -212,6 +212,7 @@
   "tasks.column.action": "Action",
   "tasks.empty": "No tasks yet",
   "tasks.empty.detail": "Add a task, then assign it before starting focus.",
+  "tasks.focusNamed": "Focus task, {title}",
   "tasks.deleteNamed": "Delete {title}",
   "tasks.renameNamed": "Rename {title}",
   "tasks.saveNamed": "Save the new name for {title}",
