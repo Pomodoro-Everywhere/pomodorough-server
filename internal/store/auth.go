@@ -412,6 +412,11 @@ func (s *Store) AuthenticateUser(ctx context.Context, userID string, tokenHash [
 	if info, ok, err := s.authenticateUserReadOnly(ctx, userID, tokenHash, expectedKind, now); ok || err != nil {
 		return info, err
 	}
+	unlock := s.LockUser(userID)
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return AuthInfo{}, err
+	}
 	db, err := s.OpenExistingUser(ctx, userID)
 	if err != nil {
 		return AuthInfo{}, err
