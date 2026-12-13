@@ -12,7 +12,14 @@ import (
 	"pomodorough/internal/server"
 )
 
-const defaultErrorMonitoringEnvironment = "production"
+const (
+	defaultErrorMonitoringEnvironment = "production"
+	repeatBreadcrumbCategory          = "error.repeat"
+	repeatBreadcrumbDefaultMessage    = "suppressed repeat"
+	repeatBreadcrumbMessagePrefix     = "suppressed repeat "
+	maxRepeatBreadcrumbMessageLen     = 128
+	maxRepeatBreadcrumbCount          = 1_000_000
+)
 
 var sentryInTest = testing.Testing
 
@@ -77,20 +84,87 @@ func sentryBeforeSend(event *sentry.Event, hint *sentry.EventHint) *sentry.Event
 	return event
 }
 
-// keepLastBreadcrumb retains only the newest breadcrumb. Repeat bursts
-// carry one static marker; SDK-attached trails can carry URLs or tokens.
+// keepLastBreadcrumb retains only the newest error.repeat breadcrumb so
+// suppressed bursts keep their static operation and bounded repeat count
+// while SDK-attached trails and arbitrary data keys are dropped.
 func keepLastBreadcrumb(crumbs []*sentry.Breadcrumb) []*sentry.Breadcrumb {
-	if len(crumbs) == 0 {
+	for i := len(crumbs) - 1; i >= 0; i-- {
+		crumb := crumbs[i]
+		if crumb == nil || crumb.Category != repeatBreadcrumbCategory {
+			continue
+		}
+		return []*sentry.Breadcrumb{{
+			Category:  repeatBreadcrumbCategory,
+			Message:   sanitizedRepeatBreadcrumbMessage(crumb.Message),
+			Data:      sanitizedRepeatBreadcrumbData(crumb.Data),
+			Level:     sentry.LevelWarning,
+			Timestamp: crumb.Timestamp,
+		}}
+	}
+	return nil
+}
+
+func sanitizedRepeatBreadcrumbMessage(message string) string {
+	if message == repeatBreadcrumbDefaultMessage {
+		return repeatBreadcrumbDefaultMessage
+	}
+	if len(message) > maxRepeatBreadcrumbMessageLen || !strings.HasPrefix(message, repeatBreadcrumbMessagePrefix) {
+		return repeatBreadcrumbDefaultMessage
+	}
+	operation := message[len(repeatBreadcrumbMessagePrefix):]
+	if operation == "" || strings.Contains(operation, "..") || !isStaticOperationText(operation) {
+		return repeatBreadcrumbDefaultMessage
+	}
+	return message
+}
+
+func isStaticOperationText(text string) bool {
+	for i := 0; i < len(text); i++ {
+		ch := text[i]
+		isLetter := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+		isDigit := ch >= '0' && ch <= '9'
+		isPunct := ch == ' ' || ch == '_' || ch == '-' || ch == '.'
+		if !isLetter && !isDigit && !isPunct {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizedRepeatBreadcrumbData(data map[string]interface{}) map[string]interface{} {
+	if len(data) == 0 {
 		return nil
 	}
-	last := crumbs[len(crumbs)-1]
-	if last == nil {
+	count, ok := boundedRepeatCount(data["repeats"])
+	if !ok {
 		return nil
 	}
-	scrubbed := *last
-	scrubbed.Message = "suppressed repeat"
-	scrubbed.Data = nil
-	return []*sentry.Breadcrumb{&scrubbed}
+	return map[string]interface{}{"repeats": count}
+}
+
+func boundedRepeatCount(raw interface{}) (int, bool) {
+	switch value := raw.(type) {
+	case int:
+		if value <= 0 {
+			return 0, false
+		}
+		return min(value, maxRepeatBreadcrumbCount), true
+	case int32:
+		if value <= 0 {
+			return 0, false
+		}
+		return min(int(value), maxRepeatBreadcrumbCount), true
+	case int64:
+		if value <= 0 {
+			return 0, false
+		}
+		if value > maxRepeatBreadcrumbCount {
+			return maxRepeatBreadcrumbCount, true
+		}
+		return int(value), true
+	default:
+		return 0, false
+	}
 }
 
 // captureMainPanic reports a panic escaping main to monitoring, then

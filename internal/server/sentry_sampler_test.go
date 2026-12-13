@@ -131,3 +131,74 @@ func TestInternalErrorTagsIdempotencyPresenceOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestInternalErrorSuppressedRepeatsAttachBreadcrumbToSubsequentEvent(t *testing.T) {
+	transport := initMockSentry(t)
+	now := time.Now()
+	oldNow, oldJitter := errorSampleNow, errorSampleJitter
+	errorSampleNow = func() time.Time { return now }
+	errorSampleJitter = func() float64 { return 0.5 }
+	defer func() { errorSampleNow = oldNow; errorSampleJitter = oldJitter }()
+	server := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	var secrets []string
+	for range 4 {
+		request, reqSecrets := newPIIRequest()
+		secrets = reqSecrets
+		server.internalAPIError(httptest.NewRecorder(), request, "sync account mutations", errors.New("store unavailable"))
+	}
+	now = now.Add(errorRepeatMaxBackoff + time.Second)
+	request, _ := newPIIRequest()
+	server.internalAPIError(httptest.NewRecorder(), request, "sync account mutations", errors.New("store unavailable"))
+	sentry.Flush(2 * time.Second)
+	events := transport.Events()
+	if len(events) != 2 {
+		t.Fatalf("events = %d, want 2", len(events))
+	}
+	if len(events[0].Breadcrumbs) != 0 {
+		t.Fatalf("first event breadcrumbs = %d, want 0", len(events[0].Breadcrumbs))
+	}
+	assertRepeatBreadcrumbs(t, events[1].Breadcrumbs, "suppressed repeat sync account mutations", 3)
+	assertEventHasNoPII(t, events[1], secrets)
+}
+
+func TestInternalErrorSuppressedRepeatPreservesPerEventTagIsolation(t *testing.T) {
+	transport := initMockSentry(t)
+	server := &Server{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for range 2 {
+		request, _ := newPIIRequest()
+		server.internalAPIError(httptest.NewRecorder(), request, "sync account mutations", errors.New("boom"))
+	}
+	other := httptest.NewRequest(http.MethodGet, "https://pomodorough.egigoka.me/api/v1/bootstrap", nil)
+	other.Pattern = "GET /api/v1/bootstrap"
+	server.internalAPIError(httptest.NewRecorder(), other, "read bootstrap snapshot", errors.New("boom"))
+	sentry.Flush(2 * time.Second)
+	events := transport.Events()
+	if len(events) != 2 {
+		t.Fatalf("events = %d, want 2", len(events))
+	}
+	if events[1].Tags["http.method"] != http.MethodGet || events[1].Tags["http.route"] != "GET /api/v1/bootstrap" {
+		t.Fatalf("second event route tags polluted: %+v", events[1].Tags)
+	}
+	if events[1].Tags["error.operation"] != "read bootstrap snapshot" {
+		t.Fatalf("second event error.operation = %q, want read bootstrap snapshot", events[1].Tags["error.operation"])
+	}
+	assertRepeatBreadcrumbs(t, events[1].Breadcrumbs, "suppressed repeat sync account mutations", 1)
+}
+
+func assertRepeatBreadcrumbs(t *testing.T, crumbs []*sentry.Breadcrumb, wantMessage string, wantCount int) {
+	t.Helper()
+	if len(crumbs) != wantCount {
+		t.Fatalf("breadcrumbs = %d, want %d", len(crumbs), wantCount)
+	}
+	for i, crumb := range crumbs {
+		if crumb.Category != "error.repeat" || crumb.Level != sentry.LevelWarning {
+			t.Fatalf("crumb[%d] = (%q, %q), want (error.repeat, warning)", i, crumb.Category, crumb.Level)
+		}
+		if crumb.Message != wantMessage {
+			t.Fatalf("crumb[%d].Message = %q, want %q", i, crumb.Message, wantMessage)
+		}
+		if got, ok := crumb.Data["repeats"].(int); !ok || got != i+1 {
+			t.Fatalf("crumb[%d].Data[repeats] = %#v, want %d", i, crumb.Data["repeats"], i+1)
+		}
+	}
+}
