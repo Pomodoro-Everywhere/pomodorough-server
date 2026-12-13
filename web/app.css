@@ -894,7 +894,6 @@ main {
      lies under the fold. The automatic right margin keeps the box on the
      first segment in right-to-left pages too. Inline, the dock is part of
      the Timer content inside main and already sits in that segment. */
-  .screen-nav,
   .timer-dock:not(.timer-dock-inline) {
     width: env(viewport-segment-width 0 0, 100%);
     max-width: env(viewport-segment-width 0 0, 100%);
@@ -3037,6 +3036,41 @@ main {
   }
 
   .timer-dock:not(.timer-dock-inline) {
+    padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* R56-S10: on narrow dual-segment viewports (<= 640px), keep .screen-nav
+   in-flow inside first-segment main instead of letting the single-screen
+   fixed bottom-bar rule detach it (especially in RTL where inset-inline: 0
+   pins a segment-0-width fixed element to the second segment). Restore
+   .timer-dock first-segment anchoring and bottom safe-area padding because
+   no fixed tab bar sits beneath it. */
+@media (max-width: 640px) and (horizontal-viewport-segments: 2) {
+  .screen-nav {
+    position: static;
+    inset: auto;
+    z-index: auto;
+    width: auto;
+    max-width: 100%;
+    margin: 0 0 min(2cqi, 1.25rem);
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .screen-nav [role="tablist"] {
+    width: fit-content;
+    padding: 0.25em;
+    display: flex;
+  }
+
+  .timer-dock:not(.timer-dock-inline) {
+    width: env(viewport-segment-width 0 0, 100%);
+    max-width: env(viewport-segment-width 0 0, 100%);
+    margin-left: env(viewport-segment-left 0 0, 0px);
+    margin-right: auto;
     padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
   }
 }
