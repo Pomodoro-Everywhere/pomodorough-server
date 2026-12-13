@@ -892,6 +892,8 @@ test("duration settings fold once per run and respect manual changes and active 
   assert.equal(render("paused"), true);
   assert.equal(render("running"), false);
   elements.dial.click();
+  assert.equal(render("running"), false);
+  panel.querySelector("summary").click();
   assert.equal(render("running"), true);
   panel.querySelector("summary").click();
   assert.equal(render("paused"), false);

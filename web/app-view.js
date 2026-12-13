@@ -215,9 +215,6 @@
       this.durations = this.elements.durationForm?.querySelector?.(".durations");
       this.durationPreview = this.durations?.querySelector(".duration-preview");
       this.durations?.querySelector("summary")?.addEventListener("click", () => { this.restoreDurations = false; });
-      this.elements.dial?.addEventListener?.("click", () => {
-        if (this.running && this.durations) this.durations.open = true;
-      });
     }
 
     actions() {
@@ -1309,7 +1306,9 @@
       button.type = "button";
       button.className = "task-focus";
       button.textContent = use.tr("phase.focus", {}, "Focus");
-      button.setAttribute("aria-label", `${use.tr("pattern.nextTask", {}, "Focus task")}, ${task.title}`);
+      button.setAttribute("aria-label", use.tr(
+        "tasks.focusNamed", { title: task.title }, `Focus task, ${task.title}`
+      ));
       button.setAttribute("aria-pressed", String(state.selectedTaskId === task.id));
       button.title = use.tr("pattern.nextTask.detail", {}, "Applies to the current running focus timer and the next timer.");
       button.disabled = blocked;
