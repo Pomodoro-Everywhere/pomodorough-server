@@ -77,7 +77,7 @@
 
   // The controls of a task row, by class. A render rebuilds the row, so a
   // control is known by its class and its row's task, not by its node.
-  const TASK_CONTROLS = Object.freeze(["task-focus", "task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
+  const TASK_CONTROLS = Object.freeze(["task-start", "task-complete", "task-focus", "task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
 
   // Whether two task controls (taskControlAt) are the same control of the
   // same task; null is no control.
@@ -215,6 +215,21 @@
       this.durations = this.elements.durationForm?.querySelector?.(".durations");
       this.durationPreview = this.durations?.querySelector(".duration-preview");
       this.durations?.querySelector("summary")?.addEventListener("click", () => { this.restoreDurations = false; });
+      const reveal = () => {
+        if (!this.immersive) return;
+        this.setImmersive(false);
+      };
+      this.document?.addEventListener?.("click", (event) => {
+        if (!event.target.closest?.("button, a, input, select, summary, dialog, label")) reveal();
+      });
+      this.document?.addEventListener?.("keydown", (event) => {
+        if (event.key === "Escape" || event.key === "Tab") reveal();
+      });
+    }
+
+    setImmersive(active) {
+      this.immersive = active;
+      this.document?.body?.classList?.toggle("immersive", active);
     }
 
     actions() {
@@ -312,10 +327,11 @@
     renderDurationPanel(status) {
       if (!this.durations) return;
       const minutes = this.elements.durationInputs.map((input) => this.state.durationsMs[input.name] / 60_000);
-      setTextOnChange(this.durationPreview, minutes.join(" / "));
+      setTextOnChange(this.durationPreview, minutes.join(" · "));
       const running = status === "running";
       if (this.running === running) return;
       this.running = running;
+      this.setImmersive(running && !this.elements.durationForm.contains(this.document.activeElement));
       // Leave an open editor alone when a different device starts a session.
       if (running) {
         this.restoreDurations = this.durations.open && !this.durations.contains(this.document.activeElement);
@@ -687,9 +703,47 @@
       return { remaining, progress, totalSeconds, minutes, seconds, timeText, status };
     }
 
+    renderDigits(view) {
+      const display = this.elements.timerDisplay;
+      if (display.textContent === view.timeText) return;
+      const previous = display.textContent || "";
+      if (!display.ownerDocument || !display.replaceChildren || this.reducedMotion?.matches || view.status !== "running") {
+        this.elements.timerDisplay.textContent = view.timeText;
+        return;
+      }
+      const digits = Array.from(view.timeText, (digit, index) => {
+        const span = this.document.createElement("span");
+        span.textContent = digit;
+        if (previous[index] !== digit) span.className = "tick-digit";
+        return span;
+      });
+      display.replaceChildren(...digits);
+    }
+
+    renderSessionFeedback(timer, view) {
+      const task = this.document?.getElementById?.("runningTask");
+      if (task) {
+        const id = timer.taskId || this.state.selectedTaskId;
+        const title = timer.phase === "focus" && ["running", "paused"].includes(view.status)
+          ? this.state.tasks.find((item) => item.id === id)?.title : "";
+        setTextOnChange(task, title || "");
+      }
+      const alert = this.use.activeCompletionAlertTimerId();
+      if (alert && this.lastAlert !== undefined && alert !== this.lastAlert) {
+        const dial = this.elements.dial;
+        if (!this.reducedMotion?.matches) {
+          dial.classList?.add("sunrise");
+          this.host.setTimeout(() => dial.classList?.remove("sunrise"), 1600);
+        }
+        if (this.document?.visibilityState === "visible") this.host.navigator?.vibrate?.(35);
+      }
+      this.lastAlert = alert || null;
+    }
+
     renderTimerClock(timer, view) {
       const { state, use, elements } = this;
-      if (elements.timerDisplay.textContent !== view.timeText) elements.timerDisplay.textContent = view.timeText;
+      this.renderDigits(view);
+      this.renderSessionFeedback(timer, view);
       const dateTime = `PT${Math.floor(view.totalSeconds / 60)}M${view.seconds}S`;
       if (elements.timerDisplay.dateTime !== dateTime) elements.timerDisplay.dateTime = dateTime;
       elements.timerDisplay.setAttribute("aria-label", this.timerClockLabel(timer, view));
@@ -698,6 +752,10 @@
       setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
       const breakProgress = state.readModel?.cadence.longBreakProgress ?? 0;
       setTextOnChange(elements.longBreakProgress, `${"●".repeat(breakProgress)}${"○".repeat(4 - breakProgress)}`);
+      if (elements.longBreakProgress.dataset) {
+        const count = breakProgress ? `${breakProgress} / 4` : "";
+        if (elements.longBreakProgress.dataset.count !== count) elements.longBreakProgress.dataset.count = count;
+      }
       elements.longBreakProgress.setAttribute("aria-label", use.tr(
         "timer.pomodoroProgress", { count: breakProgress, total: 4 },
         `Pomodoro progress: ${breakProgress} of 4 today`
@@ -712,7 +770,7 @@
       this.renderDocumentTitle(timer, view);
     }
 
-    // Only the center stays clear of stars, snow and dark ridges. Use a backing
+    // Only the center stays clear of stars, snow and dark ridges. Spread the shadow
     // wherever a wrapped translation or large text reaches beyond that area.
     watchDialLabels(dial) {
       const board = dial?.querySelector?.(".dial-center");
@@ -726,7 +784,7 @@
           const y = (board.offsetTop + board.clientTop + label.offsetTop - top) / diameter;
           const bottom = y + label.offsetHeight / diameter;
           const width = label.offsetWidth / diameter;
-          const limit = bottom <= 0.54 ? 0.76 : bottom <= 0.62 ? 0.55 : bottom <= 0.66 ? 0.42 : 0.22;
+          const limit = bottom <= 0.54 ? 0.76 : bottom <= 0.60 ? 0.62 : bottom <= 0.66 ? 0.42 : 0.22;
           label.classList.toggle("clear-sky", y >= 0.26 && bottom <= 0.75 && width <= limit);
         }
       });
@@ -1074,6 +1132,11 @@
       super(state, external, use);
       this.notice = notice;
       this.mergeQuestion = mergeQuestion;
+      this.boardToggle = this.document?.getElementById?.("completedTasks");
+      this.boardToggle?.addEventListener?.("click", () => {
+        this.board.expanded = !this.board.expanded;
+        this.renderTasks();
+      });
       this.pendingTaskDeletion = null;
       this.taskDeletionSettling = null;
       this.taskRename = null;
@@ -1251,6 +1314,7 @@
       controls.className = "task-actions";
       controls.append(...this.taskRowControls(task, blocked));
       row.append(this.taskTitleCell(task), ...this.taskStatCells(summary), controls);
+      if (this.board && !this.taskRename && !blocked) this.installTaskDrag(row, task.id);
       return row;
     }
 
@@ -1284,6 +1348,132 @@
       spoken.textContent = sentence;
       cell.append(shown, spoken);
       return cell;
+    }
+
+    installTaskGrip(row, id) {
+      // Only the grip captures touch. The title and stats still scroll the list.
+      const grip = this.document.createElement("span");
+      grip.className = "task-grip";
+      grip.setAttribute("aria-hidden", "true");
+      row.querySelector(".task-name").prepend(grip);
+      let over;
+      const highlight = (target) => {
+        over?.classList.remove("drop-target");
+        over = target;
+        over?.classList.add("drop-target");
+      };
+      grip.addEventListener("pointerdown", (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        grip.setPointerCapture(event.pointerId);
+      });
+      grip.addEventListener("pointermove", (event) => {
+        if (!grip.hasPointerCapture(event.pointerId)) return;
+        const target = this.document.elementFromPoint(event.clientX, event.clientY)?.closest(".task-row");
+        highlight(target !== row ? target : null);
+      });
+      grip.addEventListener("lostpointercapture", () => highlight(null));
+      grip.addEventListener("pointercancel", () => highlight(null));
+      grip.addEventListener("pointerup", (event) => {
+        if (!grip.hasPointerCapture(event.pointerId) || !over) return;
+        const target = over.dataset.taskId;
+        highlight(null);
+        this.moveTask(id, target);
+      });
+    }
+
+    installTaskDrag(row, id) {
+      this.installTaskGrip(row, id);
+      row.draggable = true;
+      row.addEventListener("dragstart", (event) => {
+        event.dataTransfer.setData("application/x-pomodorough-task", id);
+        event.dataTransfer.effectAllowed = "move";
+      });
+      row.addEventListener("dragover", (event) => event.preventDefault());
+      row.addEventListener("drop", (event) => {
+        event.preventDefault();
+        const source = event.dataTransfer.getData("application/x-pomodorough-task");
+        this.moveTask(source, id);
+      });
+      row.addEventListener("keydown", (event) => {
+        if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const neighbor = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+        if (neighbor) this.moveTask(id, neighbor.dataset.taskId);
+      });
+    }
+
+    moveTask(source, target) {
+      if (source === target || this.taskRename || this.board.done.includes(source) !== this.board.done.includes(target)) return;
+      const ids = this.visibleTasks().map((item) => item.id);
+      if (!ids.includes(source) || !ids.includes(target) || this.use.controlsBlocked()) return;
+      const index = ids.indexOf(target);
+      ids.splice(ids.indexOf(source), 1);
+      ids.splice(index, 0, source);
+      this.board.order = ids;
+      this.saveBoard();
+    }
+
+    canStartTask(id, owner) {
+      const { state, use } = this;
+      return !use.controlsBlocked() && owner === use.workspaceOwnerId()
+        && state.tasks.some((task) => task.id === id) && use.getWorkspaceReadModel().availableIntents.includes("start");
+    }
+
+    async selectTaskForFocus(id, owner) {
+      const { state, use } = this;
+      // Recheck the workspace and timer after every operation that can yield to sync.
+      if (!this.canStartTask(id, owner)) return false;
+      if (state.selectedTaskId !== id && !await use.issueSelectedTaskOperation(id)) return false;
+      if (!this.canStartTask(id, owner) || state.selectedTaskId !== id) return false;
+      if (state.selectedPhase !== "focus" && !await use.issuePhaseSelection("focus")) return false;
+      return this.canStartTask(id, owner) && state.selectedTaskId === id && state.selectedPhase === "focus";
+    }
+
+    async startTask(id) {
+      const { use, elements } = this;
+      const owner = use.workspaceOwnerId();
+      if (this.startingTask || !this.canStartTask(id, owner)) return;
+      this.startingTask = true;
+      try {
+        use.primeCompletionAlerts();
+        await this.flushTaskDeletion();
+        if (!await this.selectTaskForFocus(id, owner)) return;
+        if (await use.issueCommand("start", { focusTaskId: id }) && owner === use.workspaceOwnerId()) {
+          elements.screenButtons.find((button) => button.dataset.screenButton === "timer").click();
+          elements.timerToggle.focus();
+        }
+      } finally {
+        this.startingTask = false;
+      }
+    }
+
+    taskBoardControls(task, blocked) {
+      if (!this.board) return [];
+      const done = this.board.done.includes(task.id);
+      const button = (kind, title, symbol, action) => {
+        const control = this.document.createElement("button");
+        control.className = kind;
+        control.type = "button";
+        control.textContent = symbol;
+        control.title = title;
+        control.setAttribute("aria-label", `${title}, ${task.title}`);
+        control.disabled = blocked;
+        control.addEventListener("click", () => {
+          if (!this.use.controlsBlocked() && !this.taskRenameUnsettled(task.id)) action();
+        });
+        return control;
+      };
+      const toggle = button("task-complete", this.use.tr("history.completed", {}, "Completed"), done ? "✓" : "○", () => {
+        this.board.done = done ? this.board.done.filter((id) => id !== task.id) : [...this.board.done, task.id];
+        if (!done) this.board.expanded = false;
+        this.saveBoard();
+        if (!done) this.boardToggle.focus();
+      });
+      toggle.setAttribute("aria-pressed", String(done));
+      if (done || !this.state.readModel?.availableIntents?.includes("start")) return [toggle];
+      return [button("task-start", this.use.tr("timer.startFocus", {}, "Start focus"), "▶",
+        () => this.startTask(task.id)), toggle];
     }
 
     taskDeleteButton(task, blocked) {
@@ -1343,7 +1533,7 @@
     taskRowControls(task, blocked) {
       if (this.taskRename?.taskId !== task.id) {
         const buttons = [
-          this.taskFocusButton(task, blocked), this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)
+          ...this.taskBoardControls(task, blocked), this.taskFocusButton(task, blocked), this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)
         ];
         if (this.taskRenameUnsettled(task.id)) for (const button of buttons) button.setAttribute("aria-disabled", "true");
         return buttons;
@@ -1829,9 +2019,51 @@
       reserveScrollEdge(this.document, "scrollPaddingTop", elements.noticeStack);
     }
 
+    loadBoard() {
+      if (!this.boardToggle) return;
+      const key = "pomodorough.board." + (this.use.workspaceOwnerId() || "local");
+      if (key === this.board?.key) return;
+      this.board = { key, order: [], done: [], expanded: false };
+      try {
+        const saved = JSON.parse(this.host.localStorage?.getItem(key) || "{}");
+        for (const field of ["order", "done"]) {
+          if (Array.isArray(saved[field])) this.board[field] = saved[field].filter((id) => typeof id === "string");
+        }
+      } catch (error) {
+        this.host.console.warn("Task display preferences unavailable", error.name);
+      }
+    }
+
+    saveBoard() {
+      const { key, order, done } = this.board;
+      try {
+        this.host.localStorage?.setItem(key, JSON.stringify({ order, done }));
+      } catch (error) {
+        this.host.console.warn("Task display preferences are temporary", error.name);
+      }
+      this.renderTasks();
+    }
+
+    boardRows(tasks) {
+      if (!this.board) return tasks;
+      const done = new Set(this.board.done);
+      const finished = tasks.filter((task) => done.has(task.id));
+      const hidden = finished.length === 0;
+      if (this.boardToggle.hidden !== hidden) this.boardToggle.hidden = hidden;
+      if (this.boardToggle.getAttribute("aria-expanded") !== String(this.board.expanded)) {
+        this.boardToggle.setAttribute("aria-expanded", String(this.board.expanded));
+      }
+      const title = this.use.tr("history.completed", {}, "Completed");
+      setTextOnChange(this.boardToggle, `${title} (${finished.length}) ${this.board.expanded ? "▴" : "▾"}`);
+      return tasks.filter((task) => !done.has(task.id)).concat(this.board.expanded ? finished : []);
+    }
+
     visibleTasks() {
       const pendingId = this.pendingTaskDeletion?.taskId;
-      return this.state.tasks.filter((task) => task.id !== pendingId);
+      const tasks = this.state.tasks.filter((task) => task.id !== pendingId);
+      if (!this.board) return tasks;
+      const ranks = new Map(this.board.order.map((id, rank) => [id, rank]));
+      return tasks.sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity));
     }
 
     focusedTaskControl() {
@@ -1868,12 +2100,13 @@
       this.mergeQuestion?.closeForeignQuestion();
       const focus = this.focusedTaskControl();
       const blocked = use.controlsBlocked();
+      this.loadBoard();
       const tasks = this.visibleTasks();
       setTextOnChange(elements.taskCount, String(tasks.length).padStart(2, "0"));
       elements.taskInput.disabled = blocked;
       elements.taskForm.querySelector("button[type='submit']").disabled = blocked;
       const kept = this.keptTaskRenameRow();
-      this.placeTaskRows(this.shownTaskRows(this.taskListRows(tasks, blocked, kept)), kept);
+      this.placeTaskRows(this.shownTaskRows(this.taskListRows(this.boardRows(tasks), blocked, kept)), kept);
       this.restoreTaskControlFocus(focus, blocked);
     }
 
@@ -1906,7 +2139,8 @@
         const index = Array.from(this.elements.taskList.children).indexOf(kept);
         rows.splice(Math.min(index, rows.length), 0, kept);
       }
-      return rows.length === 0 ? [this.emptyTaskListItem()] : rows;
+      return rows.length === 0 && !this.boardToggle?.hidden && this.board ? []
+        : rows.length === 0 ? [this.emptyTaskListItem()] : rows;
     }
 
     // Only a stat cell whose shown value or sentence changed is replaced: the
@@ -2491,6 +2725,14 @@
     }
 
     setupTimerEvents() {
+      this.document?.addEventListener?.("keydown", (event) => {
+        if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey
+          || event.metaKey || event.shiftKey || this.elements.timerScreen.hidden
+          || event.target.closest?.("button, input, textarea, select, summary, a, dialog, [contenteditable]")) return;
+        if (event.code !== "Space" || this.document.querySelector("dialog[open]")) return;
+        event.preventDefault();
+        this.elements.timerToggle.click();
+      });
       const { state, use, elements, view } = this;
       const issuePrimaryCommand = () => {
         const kind = use.getWorkspaceReadModel().availableIntents.find((intent) =>

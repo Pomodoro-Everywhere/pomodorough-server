@@ -886,9 +886,11 @@ test("duration settings fold once per run and respect manual changes and active 
     view.renderDurations();
     return panel.open;
   }
-  assert.equal(render("idle"), true);
+  assert.equal(render("idle"), false);
+  panel.querySelector("summary").click();
+  assert.equal(panel.open, true);
   assert.equal(render("running"), false);
-  assert.equal(panel.querySelector(".duration-preview").textContent, "25 / 5 / 15");
+  assert.equal(panel.querySelector(".duration-preview").textContent, "25 · 5 · 15");
   assert.equal(render("paused"), true);
   assert.equal(render("running"), false);
   elements.dial.click();

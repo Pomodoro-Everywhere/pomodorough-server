@@ -347,7 +347,8 @@
     // A timer command that waited for the lock still applies only when core
     // still offers it: a second Start behind the first would restart the timer.
     async issueCommand(type, options = {}) {
-      const stillApplies = () => this.commandStillOffered(type);
+      const stillApplies = () => this.commandStillOffered(type) && (!options.focusTaskId
+        || (this.state.selectedPhase === "focus" && this.state.selectedTaskId === options.focusTaskId));
       return this.issueWorkspaceIntent({ kind: type }, {}, "actions.timer.save-failed", stillApplies);
     }
 

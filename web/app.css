@@ -1468,15 +1468,30 @@ main {
   color: #0c2446;
 }
 
-.dial-center > :not(.clear-sky) {
-  background: rgb(12 27 57 / 92%);
-  border-radius: 0.2em;
-  box-shadow: 0 0 0 0.08em rgb(12 27 57 / 92%);
+.dial-center {
+  --dial-shadow: #0c1b39;
+  --label-gap: min(0.5rem, 2cqi);
 }
 
-.dial:not([data-phase$="_break"]) .dial-center > :not(.clear-sky) {
-  background: rgb(238 249 255 / 88%);
-  box-shadow: 0 0 0 0.08em rgb(238 249 255 / 88%);
+.dial:not([data-phase$="_break"]) .dial-center {
+  --dial-shadow: #eef9ff;
+}
+
+.dial-center > * {
+  position: relative;
+  text-shadow: 0 0 0.32em var(--dial-shadow);
+}
+
+/* Let the shadow spread beyond long labels that cross the snow or stars.
+   Only the shadow blurs. The glyphs keep their sharp edges. */
+.dial-center > :not(.clear-sky)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4cqi;
+  background: var(--dial-shadow);
+  filter: blur(3.5cqi);
+  pointer-events: none;
 }
 
 .dial:not([data-phase$="_break"]) .peaks { fill: #6798b7; }
@@ -1630,7 +1645,7 @@ main {
 }
 
 .timer-display {
-  margin: 0.08em 0 0;
+  margin: var(--label-gap) 0 0;
   color: var(--ticket);
   font-family: var(--display);
   /* Leave room for a six-character countdown and the minute ticks. */
@@ -1643,7 +1658,7 @@ main {
 
 .timer-detail {
   max-width: 90%;
-  margin-top: 0.7rem;
+  margin-top: var(--label-gap);
   overflow: hidden;
   color: var(--sky);
   font-size: clamp(0.8125rem, 1vw, 0.95rem);
@@ -1652,7 +1667,7 @@ main {
 }
 
 .long-break-progress {
-  margin-top: 0.45rem;
+  margin-top: var(--label-gap);
   color: var(--ticket);
   font-size: clamp(0.8rem, 1.4vw, 1rem);
   letter-spacing: 0.22em;
@@ -2676,10 +2691,6 @@ main {
     font-size: min(clamp(3.5rem, 18vw, 5.65rem), 21cqi);
   }
 
-  .timer-detail {
-    margin-top: 0.4rem;
-  }
-
   .action-bank {
     grid-template-columns: 1.35fr 0.85fr;
     gap: 0.55rem;
@@ -2929,15 +2940,9 @@ main {
 }
 
 @container timer-actions (max-width: 17rem) {
-  .dial:not([data-phase$="_break"]) .dial-center {
-    background: rgb(238 249 255 / 88%);
-  }
-
   .dial-center {
     --board-padding-inline: min(0.5rem, 4cqi);
     align-self: center;
-    background: rgb(12 27 57 / 82%);
-    border-radius: 1.2rem;
   }
 }
 
@@ -3399,4 +3404,91 @@ main {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+#runningTask {
+  max-inline-size: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  margin-block-end: 1em;
+}
+
+#runningTask:empty,
+.immersive .recipe-rail,
+.immersive .completion-limit {
+  display: none;
+}
+
+.immersive .timer-machine {
+  grid-column: 1 / -1;
+}
+
+.immersive .timer-machine .dial {
+  width: min(100%, 55svh);
+}
+
+.immersive .timer-display {
+  font-size: 21cqi;
+}
+
+.long-break-progress[data-count]:not([data-count=""])::after {
+  content: "  " attr(data-count);
+  letter-spacing: normal;
+}
+
+@media (forced-colors: none) {
+  .immersive:has(#timerScreen:not([hidden])) .screen-nav:not(:hover, :focus-within) {
+    opacity: 0.8;
+  }
+}
+
+.task-start, .task-complete, #completedTasks {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  border: 1px solid var(--steel);
+  color: var(--page-text);
+  background: var(--surface-alt);
+  border-radius: 1em;
+  font-weight: 700;
+}
+.task-start { background: var(--ticket); color: var(--platform-deep); }
+.task-row[draggable="true"] .task-name { cursor: grab; }
+
+.task-grip {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  color: var(--muted);
+}
+
+.task-grip::before { content: "⠿"; }
+.task-grip:active { cursor: grabbing; }
+.task-row.drop-target { outline: 2px solid currentColor; outline-offset: -2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .screen-nav { transition: opacity 320ms ease; }
+  .dial { transition: width 360ms ease; }
+  .tick-digit { animation: new-digit 180ms ease-out; }
+  .dial.sunrise::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    background: radial-gradient(ellipse 38% 18% at 50% 80%, #fff5bc, #ff994490 36%, transparent 80%);
+    animation: sunrise 1.55s ease-in-out both;
+  }
+  @keyframes sunrise {
+    from { opacity: 0; transform: translateY(9%); }
+    40% { opacity: 0.9; }
+    to { opacity: 0; transform: translateY(-2%); }
+  }
+  @keyframes new-digit { from { opacity: 0.68; } }
 }

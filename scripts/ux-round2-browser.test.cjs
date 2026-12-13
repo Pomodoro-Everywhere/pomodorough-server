@@ -355,6 +355,7 @@ function shownDockTop(page) {
 }
 
 async function checkDurationNotice(page, scene) {
+  if (!await page.isVisible("#focusDuration")) await page.click(".durations summary");
   await page.focus("#focusDuration");
   await page.fill("#focusDuration", "0");
   await page.keyboard.press("Enter");
@@ -615,11 +616,14 @@ async function checkOfflineScene(browser, scene) {
   const deleted = await addTask(page, `Offline delete ${stamp}`);
   await synchronized(page, "before going offline");
   const status = page.locator("#syncStatus");
-  assert.equal(await status.isVisible(), false, "successful sync stays hidden");
+  // Playwright considers a clipped live region visible because it still has a layout box.
+  const statusClip = () => status.evaluate((node) => getComputedStyle(node).clipPath);
+  assert.equal(await statusClip(), "inset(50%)", "successful sync stays visually hidden");
   await context.setOffline(true);
   await until(page, "the status did not say offline", () => !navigator.onLine
     && /\bOffline \//.test(document.getElementById("syncStatus").textContent));
   assert.equal(await status.isVisible(), true, "offline status is visible");
+  assert.equal(await statusClip(), "none", "offline status is readable without clipping");
   assert.equal(await page.evaluate(() => document.getElementById("notice").hidden), true, "offline adds no notice");
   await deleteRow(page, deleted);
   await clickInView(page, "undoToastDismiss", "Delete now");
@@ -629,7 +633,7 @@ async function checkOfflineScene(browser, scene) {
   assert.equal(await page.evaluate(() => document.getElementById("notice").hidden), true, "the offline delete adds no notice");
   await context.setOffline(false);
   await synchronized(page, "after the connection returned");
-  assert.equal(await status.isVisible(), false, "connection recovery clears the overlay");
+  assert.equal(await statusClip(), "inset(50%)", "connection recovery clears the overlay");
   await page.reload();
   await ready(page);
   await synchronized(page, "after the reload");
@@ -1008,6 +1012,55 @@ test("L7: offline shows its own status and an offline delete reaches the server 
 test("Core 0.56.0: a renamed task keeps today's run in the PWA and in the server history", async (t) => {
   const browser = await launchBrowser(t);
   await checkRenameScene(browser, SCENES[0]);
+});
+
+async function dragTask(page, source, target, pair) {
+  const start = await source.boundingBox();
+  const end = await target.boundingBox();
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await until(page, "the task order did not change", ([a, b]) => {
+    const rows = [...document.querySelectorAll(".task-row")].map((item) => item.dataset.taskId);
+    return rows.indexOf(b) >= 0 && rows.indexOf(a) > rows.indexOf(b);
+  }, pair);
+}
+
+test("Focus mode starts from a task and keeps pause and finish reachable", async (t) => {
+  const { page, context, errors } = await openApp(await launchBrowser(t), SCENES[0]);
+  t.after(() => context.close());
+  assert.equal(await page.isVisible("#focusDuration"), false);
+  assert.match(await page.textContent(".duration-preview"), /^\d+ · \d+ · \d+$/);
+  await openTasks(page);
+  const first = await addTask(page, "Check the trail");
+  const second = await addTask(page, "Pack a flask");
+  const row = (id) => page.locator(`.task-row[data-task-id="${id}"]`);
+  await synchronized(page, "before reordering");
+  // Earlier scenes leave tasks here. Drag adjacent rows so both fit on the smallest phone.
+  const pair = await page.locator(".task-row").evaluateAll((rows) => rows.slice(0, 2).map((item) => item.dataset.taskId));
+  await row(pair[1]).evaluate((item) => item.scrollIntoView({ block: "end", behavior: "instant" }));
+  await dragTask(page, row(pair[0]).locator(".task-name"), row(pair[1]).locator(".task-name"), pair);
+  await dragTask(page, row(pair[1]).locator(".task-grip"), row(pair[0]).locator(".task-name"), [...pair].reverse());
+  await row(second).locator(".task-complete").click();
+  assert.equal(await row(second).count(), 0);
+  await page.click("#completedTasks");
+  assert.equal(await row(second).locator(".task-complete").getAttribute("aria-pressed"), "true");
+  await row(first).locator(".task-start").click();
+  await until(page, "focus mode was not entered", () => document.body.classList.contains("immersive")
+    && !document.getElementById("timerScreen").hidden);
+  assert.equal(await page.textContent("#runningTask"), "Check the trail");
+  assert.equal(await page.isVisible("#durationForm"), false);
+  assert.ok(await page.isEnabled("#timerToggle") && await page.isEnabled("#finishButton"));
+  await page.click("#timerDisplay");
+  assert.ok(await page.isVisible("#durationForm"));
+  await page.click(".durations summary");
+  assert.ok(await page.isVisible("#focusDuration"));
+  await page.click("#timerToggle");
+  await until(page, "task pause failed", () => window.PomodoroughAppTest.state.timer.status === "paused");
+  await page.click("#finishButton");
+  await synchronized(page, "after task focus");
+  assert.deepEqual(errors, []);
 });
 
 // Sign-out revokes the session every other leg opens the app with, so this
