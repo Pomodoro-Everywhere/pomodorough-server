@@ -12,9 +12,15 @@ import (
 	"strings"
 )
 
-const defaultPublicURL = "https://pomodorough.egigoka.me"
+const (
+	defaultPublicURL         = "https://pomodorough.egigoka.me"
+	DefaultSentryEnvironment = "production"
+)
 
-var sentryDSNPattern = regexp.MustCompile(`^https://[A-Za-z0-9_-]+@[A-Za-z0-9.-]+/[0-9]+$`)
+var (
+	sentryDSNPattern         = regexp.MustCompile(`^https://[A-Za-z0-9_-]+@[A-Za-z0-9.-]+/[0-9]+$`)
+	sentryEnvironmentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+)
 
 type Config struct {
 	ListenAddr              string
@@ -29,6 +35,7 @@ type Config struct {
 	GoogleNativeClientIDSet map[string]struct{}
 	SentryDSN               string
 	SentryWebDSN            string
+	SentryEnvironment       string
 	TrustedProxyCIDRs       []netip.Prefix
 	TrustedProxyHops        int
 }
@@ -45,6 +52,7 @@ func Load() (Config, error) {
 		GoogleWebClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_WEB_CLIENT_SECRET")),
 		SentryDSN:             strings.TrimSpace(os.Getenv("SENTRY_DSN")),
 		SentryWebDSN:          strings.TrimSpace(os.Getenv("SENTRY_DSN_WEB")),
+		SentryEnvironment:     NormalizeSentryEnvironment(os.Getenv("SENTRY_ENVIRONMENT")),
 	}
 	if len(cfg.AppSecret) < 32 {
 		return Config{}, errors.New("APP_SECRET must contain at least 32 bytes")
@@ -75,6 +83,17 @@ func validSentryDSN(value string) bool {
 		return true
 	}
 	return sentryDSNPattern.MatchString(value)
+}
+
+// NormalizeSentryEnvironment trims and validates a Sentry environment slug.
+// Unset, blank, or invalid values fail closed to DefaultSentryEnvironment so
+// backend events and rendered HTML entrypoints stay aligned and attribute-safe.
+func NormalizeSentryEnvironment(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if !sentryEnvironmentPattern.MatchString(trimmed) {
+		return DefaultSentryEnvironment
+	}
+	return trimmed
 }
 
 func trustedProxySettings() ([]netip.Prefix, int, error) {

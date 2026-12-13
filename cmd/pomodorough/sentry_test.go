@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,10 @@ func TestErrorMonitoringEnvironmentHonorsEnv(t *testing.T) {
 		{"explicit", "staging", true, "staging"},
 		{"trimmed", "  production-eu  ", true, "production-eu"},
 		{"blank falls back", "   ", true, "production"},
+		{"placeholder falls back", "%POMODOROUGH_SENTRY_ENVIRONMENT%", true, "production"},
+		{"unsafe html falls back", `staging"><script>`, true, "production"},
+		{"spaces fall back", "staging env", true, "production"},
+		{"overlong falls back", strings.Repeat("a", 65), true, "production"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -42,15 +42,15 @@ func (failure *readinessFailure) Error() string { return failure.err.Error() }
 func (failure *readinessFailure) Unwrap() error { return failure.err }
 
 var readinessAssets = []readinessAsset{
-	{"index.html", "babf0cbd17b2795b9060d8d5765a05aba65d8ed73c5b7f03f1066393bb0d4782", false},
+	{"index.html", "b65cd7d05533052db2b204df8d45b2f7bc996b6bd43cdbf62487b7c9dc387a77", false},
 	{"privacy.html", "71d42ac26fe97a2b8bb367a76f092a4538d86b370acecd3e06e043da2a18096b", false},
 	{"signed-out.html", "68928b514fd2d5c2c79c8b14a9769385757182cd356738c5c9c6b836a5bd2d11", false},
 	{"not-found.html", "e28fcfd63f4aefd2f35acfcfe91638a7e2353800074ac43e26c763922935231d", false},
 	{"landing.css", "7bd9d770698f8a22b16709df76731a2b427f76e93fc3761b2ee3ca9643027078", false},
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
-	{"sentry-client.js", "3b2de4b44e019ebb8e623dc6f42f9c450fb05820446f36182bb0e02bb79a0c30", false},
-	{"app.html", "b46b16a431ebf9927594f5aac278b5caf0151ea4dc64457b6909d3b1c0f0308d", false},
+	{"sentry-client.js", "6c204bf4a57a5b35941d07e6dce05b326c0f7b1f2c2bdc82f391c092890f2be5", false},
+	{"app.html", "f5c0d818f2fdc6b5306534ef2f89cd70553ac7afececbd8ed6c9469c1edc7073", false},
 	{"app.css", "9e575d91b3a62995a99111a3abf7560f131129c4b40bcc9d061da92725ed4593", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
@@ -76,7 +76,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "5baf48fcae2c76b80c1e8d4bef0c30c32a09005d759ffc9d6bb7d04c16b28d22", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "abe2f705bd005a9ea1f5e5ca45b4a0ff60827bd8237669e1cf0c8ffaa689b084", false},
+	{"sw.js", "721d44f72cd6cec5c5f098f190957c33bd4d71be20dcef1a31d26eb5a3fb9541", false},
 	{"openapi.yaml", "c6f03a70b6545665c9b91d8b48b81e0ce187786c77a0b891bc912526983e2dd9", false},
 }
 

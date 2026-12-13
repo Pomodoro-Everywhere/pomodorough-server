@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"pomodorough/internal/config"
 )
 
 var hashedAssetPattern = regexp.MustCompile(`(?:^|[._-])[a-f0-9]{8,}(?:[._-]|$)`)
@@ -21,6 +23,10 @@ var hashedAssetPattern = regexp.MustCompile(`(?:^|[._-])[a-f0-9]{8,}(?:[._-]|$)`
 // HTML entrypoints. Entrypoint files on disk keep the placeholder, so an
 // empty configuration disables browser monitoring without a rebuild.
 const sentryDSNPlaceholder = "%POMODOROUGH_SENTRY_DSN%"
+
+// sentryEnvironmentPlaceholder is replaced with the validated Sentry
+// environment when serving HTML entrypoints, failing closed to "production".
+const sentryEnvironmentPlaceholder = "%POMODOROUGH_SENTRY_ENVIRONMENT%"
 
 // signInPathPlaceholder is replaced with the escaped sign-in start path on
 // the signed-out page, so its Sign in link returns to the requested route.
@@ -202,8 +208,9 @@ func isServedEntrypoint(relative string) bool {
 }
 
 // serveEntrypoint renders an HTML entrypoint with the configured web DSN and
-// serves the rendered bytes. Files without the placeholder pass through
-// unchanged, so existing fixtures and unconfigured deployments behave as before.
+// Sentry environment and serves the rendered bytes. Files without the
+// placeholders pass through unchanged, so existing fixtures and unconfigured
+// deployments behave as before.
 func (s *Server) serveEntrypoint(w http.ResponseWriter, r *http.Request, file *os.File, info os.FileInfo, relative string) {
 	encoded, err := io.ReadAll(file)
 	if err != nil {
@@ -211,9 +218,15 @@ func (s *Server) serveEntrypoint(w http.ResponseWriter, r *http.Request, file *o
 		http.Error(w, "Application unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	rendered := bytes.ReplaceAll(encoded, []byte(sentryDSNPlaceholder), []byte(entrypointAttributeEscaper.Replace(s.cfg.SentryWebDSN)))
+	rendered := renderEntrypoint(encoded, s.cfg)
 	setStaticHeaders(w, relative)
 	http.ServeContent(w, r, filepath.Base(relative), info.ModTime(), bytes.NewReader(rendered))
+}
+
+func renderEntrypoint(encoded []byte, cfg config.Config) []byte {
+	rendered := bytes.ReplaceAll(encoded, []byte(sentryDSNPlaceholder), []byte(entrypointAttributeEscaper.Replace(cfg.SentryWebDSN)))
+	environment := config.NormalizeSentryEnvironment(cfg.SentryEnvironment)
+	return bytes.ReplaceAll(rendered, []byte(sentryEnvironmentPlaceholder), []byte(entrypointAttributeEscaper.Replace(environment)))
 }
 
 func setStaticHeaders(w http.ResponseWriter, relative string) {

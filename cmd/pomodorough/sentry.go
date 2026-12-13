@@ -9,25 +9,22 @@ import (
 
 	"github.com/getsentry/sentry-go"
 
+	"pomodorough/internal/config"
 	"pomodorough/internal/server"
 )
 
 const (
-	defaultErrorMonitoringEnvironment = "production"
-	repeatBreadcrumbCategory          = "error.repeat"
-	repeatBreadcrumbDefaultMessage    = "suppressed repeat"
-	repeatBreadcrumbMessagePrefix     = "suppressed repeat "
-	maxRepeatBreadcrumbMessageLen     = 128
-	maxRepeatBreadcrumbCount          = 1_000_000
+	repeatBreadcrumbCategory       = "error.repeat"
+	repeatBreadcrumbDefaultMessage = "suppressed repeat"
+	repeatBreadcrumbMessagePrefix  = "suppressed repeat "
+	maxRepeatBreadcrumbMessageLen  = 128
+	maxRepeatBreadcrumbCount       = 1_000_000
 )
 
 var sentryInTest = testing.Testing
 
 func errorMonitoringEnvironment() string {
-	if value := strings.TrimSpace(os.Getenv("SENTRY_ENVIRONMENT")); value != "" {
-		return value
-	}
-	return defaultErrorMonitoringEnvironment
+	return config.NormalizeSentryEnvironment(os.Getenv("SENTRY_ENVIRONMENT"))
 }
 
 func errorMonitoringBlockedInTests() bool {

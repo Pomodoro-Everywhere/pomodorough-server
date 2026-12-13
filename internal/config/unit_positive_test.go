@@ -19,6 +19,7 @@ func TestLoadValidConfiguration(t *testing.T) {
 	t.Setenv("GOOGLE_NATIVE_CLIENT_IDS", " ios-client, android-client, ios-client,  ")
 	t.Setenv("SENTRY_DSN", " https://backend-key@o1.ingest.sentry.io/1 ")
 	t.Setenv("SENTRY_DSN_WEB", " https://web-key@o1.ingest.sentry.io/2 ")
+	t.Setenv("SENTRY_ENVIRONMENT", " staging ")
 
 	cfg, err := Load()
 	if err != nil {
@@ -61,6 +62,9 @@ func TestLoadValidConfiguration(t *testing.T) {
 	if cfg.SentryWebDSN != "https://web-key@o1.ingest.sentry.io/2" {
 		t.Fatalf("SentryWebDSN = %q, want trimmed web DSN", cfg.SentryWebDSN)
 	}
+	if cfg.SentryEnvironment != "staging" {
+		t.Fatalf("SentryEnvironment = %q, want trimmed environment", cfg.SentryEnvironment)
+	}
 }
 
 func TestLoadUsesDefaultsForBlankOptionalValues(t *testing.T) {
@@ -84,6 +88,9 @@ func TestLoadUsesDefaultsForBlankOptionalValues(t *testing.T) {
 	if cfg.SentryDSN != "" || cfg.SentryWebDSN != "" {
 		t.Fatalf("error monitoring unexpectedly enabled: %#v", cfg)
 	}
+	if cfg.SentryEnvironment != DefaultSentryEnvironment {
+		t.Fatalf("SentryEnvironment = %q, want %q", cfg.SentryEnvironment, DefaultSentryEnvironment)
+	}
 }
 
 func setConfigEnvironment(t *testing.T) {
@@ -91,7 +98,7 @@ func setConfigEnvironment(t *testing.T) {
 	t.Setenv("APP_SECRET", strings.Repeat("s", 32))
 	for _, name := range []string{
 		"LISTEN_ADDR", "DATA_DIR", "DELETION_LEDGER_DIR", "WEB_ROOT", "PUBLIC_URL", "GOOGLE_WEB_CLIENT_ID",
-		"GOOGLE_WEB_CLIENT_SECRET", "GOOGLE_NATIVE_CLIENT_IDS", "SENTRY_DSN", "SENTRY_DSN_WEB",
+		"GOOGLE_WEB_CLIENT_SECRET", "GOOGLE_NATIVE_CLIENT_IDS", "SENTRY_DSN", "SENTRY_DSN_WEB", "SENTRY_ENVIRONMENT",
 		"TRUSTED_PROXY_CIDRS", "TRUSTED_PROXY_HOPS",
 	} {
 		t.Setenv(name, "")

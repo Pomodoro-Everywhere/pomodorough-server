@@ -11,6 +11,7 @@
   const SESSION_SAMPLE_RATE = 0.1;
   const ERROR_SAMPLE_RATE = 1.0;
   const ENVIRONMENT = "production";
+  const ENVIRONMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
   const FRONTEND_ERROR_WINDOW_MS = 60_000;
   const FRONTEND_ERROR_MAX_PER_WINDOW = 10;
   const FRONTEND_ERROR_MESSAGE_MAX = 500;
@@ -65,6 +66,18 @@
     return meta && typeof meta.content === "string" ? meta.content : "";
   }
 
+  function isUsableEnvironment(value) {
+    return typeof value === "string" && ENVIRONMENT_PATTERN.test(value.trim());
+  }
+
+  function normalizeEnvironment(value) {
+    return isUsableEnvironment(value) ? value.trim() : ENVIRONMENT;
+  }
+
+  function environmentFromDocument(document) {
+    return normalizeEnvironment(readMetaContent(document, "sentry-environment"));
+  }
+
   function releaseFromDocument(document) {
     const version = readMetaContent(document, "pomodorough-version").trim();
     return `pomodorough-web@${version || "unknown"}`;
@@ -103,12 +116,15 @@
   function collectSettings(host) {
     const scope = (host && host.window) || {};
     const document = host && host.document;
+    const environment = isUsableEnvironment(scope.__SENTRY_ENVIRONMENT__)
+      ? scope.__SENTRY_ENVIRONMENT__.trim()
+      : environmentFromDocument(document);
     if (isUsableDsn(scope.__SENTRY_DSN__)) {
-      return { dsn: scope.__SENTRY_DSN__.trim(), release: releaseFromDocument(document) };
+      return { dsn: scope.__SENTRY_DSN__.trim(), release: releaseFromDocument(document), environment };
     }
     const metaDsn = readMetaContent(document, "sentry-dsn");
     if (isUsableDsn(metaDsn)) {
-      return { dsn: metaDsn.trim(), release: releaseFromDocument(document) };
+      return { dsn: metaDsn.trim(), release: releaseFromDocument(document), environment };
     }
     return { dsn: "" };
   }
@@ -116,11 +132,12 @@
   function initializeSdk(settings, sentry) {
     if (!sentry || typeof sentry.init !== "function") return false;
     if (typeof sentry.replayIntegration !== "function") return false;
+    const environment = normalizeEnvironment(settings && settings.environment);
     sentry.init({
       dsn: settings.dsn,
       release: settings.release,
-      environment: ENVIRONMENT,
-      beforeSend: (event) => scrubFinalEvent(event, settings.release),
+      environment,
+      beforeSend: (event) => scrubFinalEvent(event, settings.release, environment),
       beforeBreadcrumb: scrubBreadcrumb,
       replaysSessionSampleRate: SESSION_SAMPLE_RATE,
       replaysOnErrorSampleRate: ERROR_SAMPLE_RATE,
@@ -148,13 +165,13 @@
   }
 
   // Rebuild rather than blacklist: SDK processors can attach new private fields at any depth.
-  function scrubFinalEvent(event, release) {
+  function scrubFinalEvent(event, release, environment = ENVIRONMENT) {
     try {
       const operation = SAFE_OPERATIONS.has(event.tags?.["error.operation"])
         ? event.tags["error.operation"] : "browser.automatic";
       const values = event.exception?.values;
       const clean = {
-        platform: "javascript", environment: ENVIRONMENT, release,
+        platform: "javascript", environment: normalizeEnvironment(environment), release,
         level: ["fatal", "error", "warning", "info", "debug"].includes(event.level) ? event.level : "error",
         tags: { "error.operation": operation },
         exception: { values: (Array.isArray(values) && values.length ? values.slice(0, 5) : [{}])
@@ -451,7 +468,8 @@
     FRONTEND_ERROR_WINDOW_MS, FRONTEND_ERROR_MAX_PER_WINDOW, FRONTEND_ERROR_MESSAGE_MAX,
     FRONTEND_ERROR_DEDUP_MS, FRONTEND_ERROR_DEDUP_MAX_MS, SDK_LOAD_MAX_ATTEMPTS, SDK_LOAD_TIMEOUT_MS,
     PENDING_REPORT_MAX,
-    isUsableDsn, readMetaContent, releaseFromDocument, collectSettings, initializeSdk, start,
+    isUsableDsn, isUsableEnvironment, normalizeEnvironment, readMetaContent,
+    environmentFromDocument, releaseFromDocument, collectSettings, initializeSdk, start,
     isDevHostName, hostNameFromHost, isDevHost, frontendErrorBackoff,
     scrubFrontendErrorMessage, reportFrontendError, resetFrontendErrorRateLimitForTest
   });
