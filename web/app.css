@@ -268,16 +268,18 @@ summary:focus-visible {
   clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0 100%);
 }
 
-/* A sync problem floats below actionable notices without moving the dial. */
+/* R56-S08: keep the sync status live region mounted in the accessibility tree
+   in every state (never display: none) so screen readers do not drop updates
+   when a sync problem appears, and keep visible sync problems in normal flow
+   inside .notice-stack instead of floating over .timer-machine or .task-form. */
 .sync-status {
-  display: none;
-  position: absolute;
-  top: 100%;
-  inset-inline-end: 0;
-  max-width: 100%;
+  display: flex;
+  position: static;
   align-items: center;
   gap: 0.65em;
-  padding: 0.65em 1em;
+  max-width: 100%;
+  margin: 0 0 0.75rem;
+  padding: 0.65em min(1em, 6.25cqi);
   color: var(--porcelain);
   background: var(--platform-deep);
   border: 1px solid var(--ticket);
@@ -285,11 +287,23 @@ summary:focus-visible {
   box-shadow: 0 0.3em 1em rgb(12 27 57 / 20%);
   font-weight: 700;
   overflow-wrap: anywhere;
-  pointer-events: none;
 }
 
-.sync-status:is([data-state="error"], [data-state="offline"], [data-state="conflict"]) {
-  display: flex;
+.sync-status:not([data-state="error"], [data-state="offline"], [data-state="conflict"]) {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
 }
 
 .sync-lamp {

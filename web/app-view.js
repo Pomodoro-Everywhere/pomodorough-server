@@ -2088,9 +2088,12 @@
 
     // The status is a polite live region: an unchanged state writes nothing.
     showSyncStatus(syncState, label) {
-      const { syncStatus, syncStatusText } = this.elements;
-      if (syncStatus.dataset.state !== syncState) syncStatus.dataset.state = syncState;
+      const { syncStatus, syncStatusText, noticeStack } = this.elements;
+      const stateChanged = syncStatus.dataset.state !== syncState;
+      const textChanged = Boolean(syncStatusText && syncStatusText.textContent !== label);
+      if (stateChanged) syncStatus.dataset.state = syncState;
       setTextOnChange(syncStatusText, label);
+      if (stateChanged || textChanged) reserveScrollEdge(this.document, "scrollPaddingTop", noticeStack);
     }
 
     renderConflict() {
