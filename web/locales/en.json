@@ -142,6 +142,8 @@
   "timer.endedLabel": "{minutes} minutes {seconds} seconds, {phase}, {status}",
   "timer.remainingLabel": "{minutes} minutes {seconds} seconds remaining, {phase}, {status}",
   "timer.detail": "{status} / {minutes} MIN",
+  "timer.endsAt": "Ends at {time}",
+  "timer.endsAtNext": "Ends at {time} · {phase} next",
   "timer.detailNext": "NEXT / {minutes} MIN",
   "timer.pomodoroProgress": "Pomodoro progress: {count} of {total} today",
   "timer.status.idle": "Idle",

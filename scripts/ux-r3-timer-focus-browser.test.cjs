@@ -76,6 +76,13 @@ async function assertKeyHandsFocusToPrimary(page, id, key) {
 async function assertShownControlKeepsFocus(page) {
   await startRun(page);
   await page.locator("#finishButton").focus();
+  const instruction = page.locator("#timerInstruction");
+  const end = await page.evaluate(() => {
+    const deadline = window.PomodoroughAppTest.state.readModel.canonical.deadlineAt;
+    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(deadline));
+  });
+  assert.ok(await instruction.isVisible());
+  assert.ok((await instruction.innerText()).startsWith(`Ends at ${end}`));
   // The running timer renders every second; two renders must leave focus alone.
   await page.waitForTimeout(2_200);
   assert.equal(await focusedId(page), "finishButton", "a bank control that stays shown keeps focus");

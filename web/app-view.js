@@ -927,7 +927,31 @@
         const label = use.phaseLabel(timer.phase).toLowerCase();
         elements.timerToggle.textContent = use.tr("timer.start", { phase: label }, `Start ${label}`);
       }
-      setTextOnChange(elements.timerInstruction, this.terminalTimerInstruction(status));
+      const instruction = status === "running"
+        ? this.runningTimerInstruction(timer) : this.terminalTimerInstruction(status);
+      setTextOnChange(elements.timerInstruction, instruction);
+    }
+
+    runningTimerInstruction(timer) {
+      const { state, use } = this;
+      const deadline = Date.parse(state.readModel?.canonical?.deadlineAt);
+      if (!state.ready || !Number.isFinite(deadline) || timer.remainingMs <= 0) return "";
+      const end = new Date(deadline);
+      const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(end);
+      const next = this.upcomingBreak(timer, end);
+      if (!next) return use.tr("timer.endsAt", { time }, `Ends at ${time}`);
+      const phase = use.phaseLabel(next);
+      return use.tr("timer.endsAtNext", { time, phase }, `Ends at ${time} · ${phase} next`);
+    }
+
+    // Core's skip destination previews the automatic break only for a
+    // focus ending on the local day used to compute its cadence.
+    upcomingBreak(timer, end) {
+      const { state } = this;
+      if (timer.phase !== "focus" || state.completionState?.selection?.explicit) return null;
+      if (end.toDateString() !== new Date(state.readModelNowMs).toDateString()) return null;
+      const next = state.readModel.cadence?.skipDestination;
+      return ["short_break", "long_break"].includes(next) ? next : null;
     }
 
     terminalTimerInstruction(status) {
