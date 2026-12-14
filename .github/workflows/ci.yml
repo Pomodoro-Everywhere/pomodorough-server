@@ -223,6 +223,9 @@ jobs:
       - name: Check generated shared-core metadata
         if: matrix.shard == '1/2'
         run: python3 scripts/generate_shared_core_metadata.py --check
+      # Either shard can get the HTTP fixture. Keep cold builds outside its startup deadline.
+      - name: Compile the Go HTTP fixture
+        run: go test -c -o /dev/null ./internal/server
       - name: Test
         env:
           POMODOROUGH_WEB_TEST_PHASE: parallel
