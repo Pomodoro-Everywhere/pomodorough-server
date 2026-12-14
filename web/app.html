@@ -22,7 +22,7 @@
   <script src="/workspace-core.js?v=2" defer></script>
   <script src="/workspace-transaction.js?v=4" defer></script>
   <script src="/sync-storage.js?v=37" defer></script>
-  <script src="/i18n.js?v=11" defer></script>
+  <script src="/i18n.js?v=12" defer></script>
   <script src="/app-runtime.js?v=1" defer></script>
   <script src="/account-operation.js?v=1" defer></script>
   <script src="/app-state.js?v=13" defer></script>
@@ -31,7 +31,7 @@
   <script src="/app-sync.js?v=12" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
   <script src="/app-session.js?v=13" defer></script>
-  <script src="/app-view.js?v=23" defer></script>
+  <script src="/app-view.js?v=24" defer></script>
   <script src="/app.js?v=49" defer></script>
 </head>
 <body>
@@ -55,6 +55,21 @@
       </div>
     </div>
   </header>
+
+  <dialog id="timerTaskDialog" class="bootstrap-dialog" aria-labelledby="timerTaskTitle">
+    <form class="bootstrap-ticket">
+      <h2 id="timerTaskTitle" data-i18n="tasks.new">New task</h2>
+      <label class="confirmation-field">
+        <span data-i18n="tasks.placeholder">Task name</span>
+        <input class="bootstrap-dialog-input" type="text" autocomplete="off" maxlength="512" required autofocus aria-describedby="timerTaskError">
+      </label>
+      <p class="confirmation-error" id="timerTaskError" role="alert" hidden></p>
+      <div class="bootstrap-dialog-actions">
+        <button class="bootstrap-signout" type="button" data-i18n="action.cancel">Cancel</button>
+        <button class="bootstrap-retry" type="submit" data-i18n="tasks.create" disabled>Create</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="bootstrapDialog" class="bootstrap-dialog" aria-labelledby="bootstrapTitle" aria-describedby="bootstrapSummary" aria-modal="true" aria-busy="false">
     <div class="bootstrap-ticket">
