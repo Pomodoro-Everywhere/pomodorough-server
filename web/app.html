@@ -12,7 +12,7 @@
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=37">
+  <link rel="stylesheet" href="/app.css?v=38">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=10" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -31,8 +31,8 @@
   <script src="/app-sync.js?v=12" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
   <script src="/app-session.js?v=13" defer></script>
-  <script src="/app-view.js?v=24" defer></script>
-  <script src="/app.js?v=49" defer></script>
+  <script src="/app-view.js?v=25" defer></script>
+  <script src="/app.js?v=50" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
@@ -415,6 +415,10 @@
 
   <div id="timerDock" class="timer-dock" role="group" aria-label="Timer quick control" data-i18n-aria-label="timer.dock" hidden>
     <span id="timerDockDisplay" class="timer-dock-display" aria-hidden="true"></span>
+    <button id="timerDockReturn" class="timer-dock-return" type="button" aria-labelledby="timerTab timerDockClock timerDockTask" hidden>
+      <span id="timerDockClock" class="timer-dock-display"></span>
+      <span id="timerDockTask" dir="auto"></span>
+    </button>
     <button id="timerDockToggle" class="action-primary" type="button"></button>
   </div>
 </body>

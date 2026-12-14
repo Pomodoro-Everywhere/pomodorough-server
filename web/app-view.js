@@ -494,6 +494,7 @@
       this.timerDockWaiting = false;
       this.timerDockReserves = null;
       this.timerDockInline = false;
+      this.timerDockActive = false;
       this.timerDockEdgeHeight = null;
       this.timerDockMeasureDue = true;
     }
@@ -581,11 +582,15 @@
       this.renderTimerDock();
     }
 
-    // The dock belongs to the Timer panel. Until the panel reaches the dock's
+    timerDockPanel() {
+      return this.state.activeScreen === "tasks" ? this.elements.tasksScreen : this.elements.timerScreen;
+    }
+
+    // Until the current panel reaches the dock's
     // place at the bottom edge, that strip holds the screen tabs or the
     // masthead, and the dock waits instead of lying over them.
     timerDockWaits(dock) {
-      const panelTop = this.elements.timerScreen.getBoundingClientRect?.().top;
+      const panelTop = this.timerDockPanel().getBoundingClientRect?.().top;
       const dockHeight = dock.getBoundingClientRect?.().height;
       const viewportHeight = this.document.documentElement?.clientHeight;
       if (![panelTop, dockHeight, viewportHeight].every(Number.isFinite)) return false;
@@ -622,12 +627,12 @@
       return height;
     }
 
-    // Inline, the dock is the last part of the Timer content; otherwise it is
+    // Inline, the dock is the last part of the current panel; otherwise it is
     // the last element of the page, where it sticks to the bottom edge.
     // Moving an element drops its focus, so a focused control takes it back.
     placeTimerDock(dock, inline) {
       const { document } = this;
-      const home = inline ? this.elements.timerScreen : document.body;
+      const home = inline ? this.timerDockPanel() : document.body;
       const focused = dock.contains?.(document.activeElement) ? document.activeElement : null;
       this.timerDockInline = inline;
       dock.classList?.toggle("timer-dock-inline", inline);
@@ -640,12 +645,19 @@
       const dock = elements.timerDock;
       if (!dock) return;
       const onTimer = state.activeScreen !== "tasks";
-      const inline = onTimer && this.timerDockOversized(dock);
-      if (this.timerDockInline !== inline) this.placeTimerDock(dock, inline);
+      if (elements.timerDockReturn.hidden !== onTimer) {
+        elements.timerDockReturn.hidden = onTimer;
+        elements.timerDockDisplay.hidden = !onTimer;
+        this.timerDockMeasureDue = true;
+      }
+      const inline = (onTimer || this.timerDockActive) && this.timerDockOversized(dock);
+      if (this.timerDockInline !== inline || (inline && dock.parentElement !== this.timerDockPanel())) {
+        this.placeTimerDock(dock, inline);
+      }
       const originalOffScreen = [...this.timerDockOnScreen.values()].includes(false);
       // An inline dock is part of the page flow. Showing it only while an
       // original is off screen would move the page and flip that report.
-      const hidden = !onTimer || (!inline && !originalOffScreen);
+      const hidden = onTimer ? !inline && !originalOffScreen : !this.timerDockActive;
       const focused = dock.contains?.(document.activeElement);
       if (dock.hidden !== hidden) dock.hidden = hidden;
       this.renderTimerDockEdge(dock, { atEdge: !hidden && !inline, focused });
@@ -658,9 +670,13 @@
       const waits = atEdge && this.timerDockWaits(dock);
       const reserves = atEdge && !waits;
       const reserved = reserves ? this.timerDockEdgeHeight + this.bottomTabsHeight : null;
+      if (focused && (dock.hidden || waits)) {
+        const target = this.state.activeScreen === "tasks"
+          ? this.elements.screenButtons.find((button) => button.dataset.screenButton === "tasks")
+          : this.elements.timerToggle;
+        target.focus?.({ preventScroll: true });
+      }
       if (this.timerDockReserves === reserved && this.timerDockWaiting === waits) return;
-      // A dock that is not shown cannot keep focus; the original control takes it over.
-      if (focused && (dock.hidden || waits)) this.elements.timerToggle.focus?.({ preventScroll: true });
       dock.classList?.toggle("timer-dock-waiting", waits);
       this.timerDockWaiting = waits;
       this.timerDockReserves = reserved;
@@ -668,9 +684,14 @@
     }
 
     // The 250 ms render loop calls this, so the dock changes only on a difference.
-    mirrorTimerDock(view) {
+    mirrorTimerDock(view, timer) {
       const { elements } = this;
       if (!elements.timerDockToggle) return;
+      this.timerDockActive = view.status === "running" || view.status === "paused";
+      const task = this.timerDockActive && timer.phase === "focus" && timer.taskId
+        ? this.state.tasks.find((item) => item.id === timer.taskId)?.title : "";
+      setTextOnChange(elements.timerDockTask, task || this.use.phaseLabel(timer.phase));
+      setTextOnChange(elements.timerDockClock, view.timeText);
       // A new label or a clock of another length can change the dock's height
       // at the bottom edge. A clock that only counts keeps its length.
       if (elements.timerDockToggle.textContent !== elements.timerToggle.textContent
@@ -1048,7 +1069,7 @@
       this.renderTimerClock(timer, view);
       this.renderTimerInstruction(timer, status);
       this.renderTimerControls(timer, view);
-      this.mirrorTimerDock(view);
+      this.mirrorTimerDock(view, timer);
       this.renderCompletionLimit();
       this.syncWakeLock(status);
     }
@@ -2808,15 +2829,20 @@
         this.elements.timerToggle.click();
       });
       const { state, use, elements, view } = this;
-      const issuePrimaryCommand = () => {
+      const issuePrimaryCommand = (event) => {
         const kind = use.getWorkspaceReadModel().availableIntents.find((intent) =>
           ["start", "pause", "resume"].includes(intent));
-        if (!kind) return;
+        const fromTasks = state.activeScreen === "tasks" && event.currentTarget === elements.timerDockToggle;
+        if (!kind || (kind === "start" && fromTasks)) return;
         use.primeCompletionAlerts();
         use.issueCommand(kind);
       };
       elements.timerToggle.addEventListener("click", issuePrimaryCommand);
       elements.timerDockToggle?.addEventListener("click", issuePrimaryCommand);
+      elements.timerDockReturn?.addEventListener("click", () => {
+        view.activateScreen(elements.screenButtons.find((button) => button.dataset.screenButton === "timer"));
+        elements.timerToggle.focus();
+      });
       view.watchTimerDock();
       elements.skipButton.addEventListener("click", () => use.issueSkip());
       elements.finishButton.addEventListener("click", () => use.finishTimer(false));

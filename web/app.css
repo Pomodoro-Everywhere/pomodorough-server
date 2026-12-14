@@ -520,7 +520,7 @@ main {
 }
 
 /* A dock taller than a third of the viewport would cover too much of the
-   page, so it sits inline as the last part of the Timer content instead. */
+   page, so it sits inline as the last part of the current panel instead. */
 .timer-dock-inline {
   position: static;
   padding: 0.6rem clamp(0.9rem, 4vw, 4.5rem);
@@ -553,6 +553,28 @@ main {
   font-family: var(--display);
   font-size: 1rem;
   letter-spacing: normal;
+}
+
+.timer-dock .timer-dock-return {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: start;
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+#timerDockTask {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--body);
+}
+
+.timer-dock-return:not([hidden]) + button {
+  flex-grow: 0;
 }
 
 .timer-dock button:disabled {
