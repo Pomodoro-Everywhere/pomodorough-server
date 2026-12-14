@@ -9,7 +9,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { viewFixture, waitFor, spy } = require("./test/ux-view-fixture.js");
+const { viewFixture, waitFor, spy, forceDisplayStatus } = require("./test/ux-view-fixture.js");
 
 // Stands in for the browser's IntersectionObserver: tests report geometry.
 function geometryReports() {
@@ -93,7 +93,27 @@ test("the dock control issues the same command as the primary control and follow
   assert.equal(timerDockToggle.disabled, timerToggle.disabled);
 });
 
-test("the dock is a Timer screen control: Tasks hides it and Timer measures again", async (t) => {
+test("Tasks keeps the active clock and toggle, then returns focus to Timer", async (t) => {
+  const current = await timerScreen(t);
+  const { timerDock, timerToggle, timerDockToggle, timerDockReturn, timerDockClock, timerDisplay } = current.elements;
+  timerToggle.click();
+  assert.equal(await current.commands[0].result, true);
+  current.view.render();
+  current.showScreen("tasks");
+  assert.equal(timerDock.hidden, false);
+  assert.equal(timerDockReturn.hidden, false);
+  assert.equal(timerDockClock.textContent, timerDisplay.textContent);
+  timerDockToggle.click();
+  assert.equal(await current.commands[1].result, true);
+  current.view.render();
+  assert.equal(timerDockToggle.textContent, "Resume");
+  timerDockReturn.click();
+  assert.equal(current.document.activeElement, timerToggle);
+  assert.equal(timerDockReturn.hidden, true);
+  assert.equal(current.elements.timerScreen.hidden, false);
+});
+
+test("Tasks hides the idle dock and Timer measures again", async (t) => {
   const current = await timerScreen(t);
   onScreen(current, 0);
   current.showScreen("tasks");
@@ -275,7 +295,24 @@ test("focus stays on the dock control when the dock moves inline", async (t) => 
   assert.equal(current.document.activeElement, current.elements.timerDockToggle);
 });
 
-test("the Tasks screen hides an inline dock and returns it to the bottom edge", async (t) => {
+test("an oversized active dock follows Tasks and hands focus back on expiry", async (t) => {
+  const current = await timerScreen(t);
+  const { timerToggle, timerDock, timerDockToggle, tasksScreen } = current.elements;
+  timerToggle.click();
+  assert.equal(await current.commands[0].result, true);
+  current.view.render();
+  resizeDock(current, { dockHeight: 126 });
+  current.showScreen("tasks");
+  assert.equal(timerDock.parentElement, tasksScreen);
+  assert.equal(timerDock.hidden, false);
+  timerDockToggle.focus();
+  forceDisplayStatus(current, "completed");
+  current.view.render();
+  assert.equal(timerDock.hidden, true);
+  assert.equal(current.document.activeElement.id, "tasksTab");
+});
+
+test("the Tasks screen hides an idle inline dock and returns it to the bottom edge", async (t) => {
   const current = await timerScreen(t);
   onScreen(current, 0);
   resizeDock(current, { dockHeight: 126 });
