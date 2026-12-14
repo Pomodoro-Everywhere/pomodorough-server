@@ -205,6 +205,7 @@
   "tasks.title": "Task board",
   "tasks.intro": "Add a task, then assign it before starting a focus run. Recreating the same name restores its history.",
   "tasks.count": "Active task count",
+  "tasks.create": "Create",
   "tasks.new": "New task",
   "tasks.placeholder": "Task name",
   "tasks.add": "Add task",

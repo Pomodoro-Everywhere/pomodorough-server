@@ -378,6 +378,10 @@
         option.textContent = task.title;
         options.push(option);
       }
+      const create = document.createElement("option");
+      create.value = "create-task";
+      create.textContent = use.tr("tasks.new", {}, "New task");
+      options.push(create);
       elements.taskSelector.replaceChildren(...options);
       elements.taskSelector.value = selectedTaskId;
       elements.taskSelector.disabled = use.controlsBlocked();
@@ -2704,8 +2708,54 @@
       });
       this.setupScreenNavigation();
       elements.taskSelector.addEventListener("change", () => {
+        if (elements.taskSelector.value === "create-task") {
+          elements.taskSelector.value = state.selectedTaskId || "";
+          if (!use.controlsBlocked()) this.openTimerTaskDialog();
+          return;
+        }
         use.issueSelectedTaskOperation(elements.taskSelector.value || null);
       });
+    }
+
+    openTimerTaskDialog() {
+      const { use, view, elements } = this;
+      const dialog = this.document.getElementById("timerTaskDialog");
+      const form = dialog.querySelector("form");
+      const input = form.querySelector("input");
+      const cancel = form.querySelector('[type="button"]');
+      const create = form.querySelector('[type="submit"]');
+      const message = form.querySelector('[role="alert"]');
+      const account = use.captureAccountContext();
+      const owner = use.workspaceOwnerId();
+      const current = () => owner === use.workspaceOwnerId() && accountOperation.isCurrent(account);
+      form.reset();
+      input.oninput = () => {
+        create.disabled = !input.value.trim();
+        message.hidden = true;
+      };
+      input.oninput();
+      cancel.onclick = () => dialog.close();
+      dialog.oncancel = (event) => { if (input.disabled) event.preventDefault(); };
+      dialog.onclose = () => { form.reset(); elements.taskSelector.focus(); };
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        if (input.disabled || !input.value.trim()) return;
+        if (!current()) return dialog.close();
+        input.disabled = create.disabled = cancel.disabled = true;
+        try {
+          await view.flushTaskDeletion();
+          if (!current()) return dialog.close();
+          if (await use.addTask(input.value)) return dialog.close();
+          message.textContent = use.tr("notice.taskSaveFailed", {}, "Task change could not be saved.");
+        } catch (error) {
+          message.textContent = this.taskAddFailureNotice(error);
+        } finally {
+          input.disabled = create.disabled = cancel.disabled = false;
+        }
+        message.hidden = false;
+        input.focus();
+      };
+      dialog.showModal();
     }
 
     setupTaskEvents() {

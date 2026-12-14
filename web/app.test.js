@@ -560,7 +560,8 @@ test("task projection clears unavailable selection and restores it when task rea
   assert.equal(selectedTaskIdForNextFocus(), null);
   app.renderTaskSelector();
   assert.deepEqual(app.taskSelectorOptions(), [
-    { value: "", textContent: "No task", disabled: false }
+    { value: "", textContent: "No task", disabled: false },
+    { value: "create-task", textContent: "New task", disabled: false }
   ]);
 
   state.pendingTaskOperations.push({

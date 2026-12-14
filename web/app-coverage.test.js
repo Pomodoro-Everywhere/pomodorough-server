@@ -260,7 +260,7 @@ test("view task selector preserves an unavailable selection without enabling it"
     state: { selectedTaskId: "deleted", tasks: [{ id: "live", title: "Live task" }] }
   });
   fixture.view.renderTaskSelector();
-  assert.equal(fixture.elements.taskSelector.children.length, 3);
+  assert.equal(fixture.elements.taskSelector.children.length, 4);
   assert.equal(fixture.elements.taskSelector.children[0].textContent, "No task");
   assert.equal(fixture.elements.taskSelector.children[1].value, "deleted");
   assert.equal(fixture.elements.taskSelector.children[1].disabled, true);

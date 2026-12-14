@@ -73,6 +73,21 @@ async function assertKeyHandsFocusToPrimary(page, id, key) {
   console.log(`focus after ${key} on ${id}: timerToggle`);
 }
 
+async function assertTaskCreationReturnsFocus(page) {
+  const picker = page.locator("#taskSelector");
+  await picker.selectOption("create-task");
+  const title = page.locator("#timerTaskDialog input");
+  await title.waitFor({ state: "visible" });
+  assert.ok(await title.evaluate((input) => input === document.activeElement));
+  await title.fill("Prepare slides");
+  await title.press("Enter");
+  await title.waitFor({ state: "hidden" });
+  await waitForIdle(page);
+  await page.waitForFunction(() => document.activeElement?.id === "taskSelector", null, WAIT);
+  assert.equal(await picker.locator("option:checked").textContent(), "Prepare slides");
+  assert.ok(await page.locator("#cancelButton").isHidden());
+}
+
 async function assertShownControlKeepsFocus(page) {
   await startRun(page);
   await page.locator("#finishButton").focus();
@@ -105,6 +120,7 @@ test("PWA-20 a timer control that hides hands keyboard focus to the start/pause 
     assert.equal(response.status(), 200);
     await waitForReady(page);
     await waitForIdle(page);
+    await assertTaskCreationReturnsFocus(page);
     const failures = [];
     for (const key of KEYS) {
       for (const id of ["cancelButton", "finishButton", "clearButton"]) {
