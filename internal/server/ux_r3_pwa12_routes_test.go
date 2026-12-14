@@ -106,7 +106,7 @@ func TestPWA12UnknownPathsShowNotFoundPageForEveryVisitor(t *testing.T) {
 func TestPWA12PublicTranslationsAndPrivateAssets(t *testing.T) {
 	t.Parallel()
 	fixture := pwa12Fixture(t)
-	for _, requestPath := range []string{"/i18n.js?v=10", "/locales/en.json?v=9"} {
+	for _, requestPath := range []string{"/i18n.js?v=11", "/locales/en.json?v=10"} {
 		if response := pwa12Get(fixture, http.MethodGet, requestPath, false); response.Code != http.StatusOK {
 			t.Fatalf("%s status = %d, want 200 without a session", requestPath, response.Code)
 		}

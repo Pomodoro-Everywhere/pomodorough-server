@@ -83,7 +83,8 @@
       pending: [], pendingTaskOperations: [], pendingDurationOperations: [],
       pendingAutoStartOperations: [], pendingSelectedTaskOperations: [],
       deliveryProof: null, canonicalHead: null, projectionPending: null, outgoingSync: null,
-      timerDependencies: null, workspaceObservation: null, workspaceBlocked: false, readModel: null,
+      timerDependencies: null, workspaceObservation: null, workspaceBlocked: false,
+      readModel: null, readModelNowMs: null,
       completionState: null
     };
   }
@@ -318,6 +319,7 @@
           : { nowMs: monotonicMs, continuityId: this.clock.clockContinuityId(),
             anchor: this.state.workspaceObservation.monotonicAnchor } });
       this.state.readModel = readModel;
+      this.state.readModelNowMs = nowMs;
       return readModel;
     }
 

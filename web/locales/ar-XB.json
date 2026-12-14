@@ -161,6 +161,8 @@
   "timer.endedLabel": "‏⟦{minutes} mïnûtës {seconds} sëcönds, {phase}, {status}⟧‏",
   "timer.remainingLabel": "‏⟦{minutes} mïnûtës {seconds} sëcönds rëmàïnïng, {phase}, {status}⟧‏",
   "timer.detail": "‏⟦{status} / {minutes} MÏN⟧‏",
+  "timer.endsAt": "‏⟦Ënds àt {time}⟧‏",
+  "timer.endsAtNext": "‏⟦Ënds àt {time} · {phase} nëxt⟧‏",
   "timer.detailNext": "‏⟦NËXT / {minutes} MÏN⟧‏",
   "timer.pomodoroProgress": "‏⟦Pömödörö prögrëss: {count} öf {total} tödày⟧‏",
   "timer.status.idle": "‏⟦Ïdlë⟧‏",
