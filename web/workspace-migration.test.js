@@ -669,8 +669,8 @@ test("migration timer and preference routes invoke official workspace planners",
   assert.doesNotMatch(source, /buildTimerCommand\(|buildRetargetCommand\(/);
 });
 
-test("migration version provenance is the immutable official 0.51 release", async (t) => {
+test("migration uses the pinned Core version and canonical artifact size", async (t) => {
   const { core } = await prepared(t);
   assert.equal(core.call("core.version", {}).coreVersion, "0.60.0");
-  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 3104387);
+  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 3104350);
 });

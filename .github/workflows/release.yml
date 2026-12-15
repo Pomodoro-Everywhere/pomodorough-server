@@ -65,9 +65,9 @@ jobs:
           python3 shared-core/scripts/verify_wasm_artifact.py "$rebuilt"
           python3 shared-core/scripts/verify_wasm_artifact.py \
             internal/sharedcore/pomodorough_core.wasm \
-            --sha256 cc5b9528357f5988a1cadc33c67dc374a03899c5dcb0c744c124496a1d995a5b
+            --sha256 7fda231b3b7bf812765f15e89e60cd46913ef3cadb4e4d16c7958e9c3ce15b83
           python3 scripts/verify_shared_core_provenance.py \
-            --sha256 cc5b9528357f5988a1cadc33c67dc374a03899c5dcb0c744c124496a1d995a5b \
+            --sha256 7fda231b3b7bf812765f15e89e60cd46913ef3cadb4e4d16c7958e9c3ce15b83 \
             "$rebuilt" \
             internal/sharedcore/pomodorough_core.wasm \
             web/pomodorough_core.wasm

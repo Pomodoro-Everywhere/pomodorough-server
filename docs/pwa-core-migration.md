@@ -6,7 +6,7 @@ Updated 2026-12-14. The PWA and server share a pinned source build based on Core
 
 - Source base: `v0.60.0` from `Pomodoro-Everywhere/pomodorough-core`.
 - Source commit: `fb5011ae0741755e2190fdd586c2b6581b856346`.
-- Both `web/pomodorough_core.wasm` and `internal/sharedcore/pomodorough_core.wasm` have SHA-256 `cc5b9528357f5988a1cadc33c67dc374a03899c5dcb0c744c124496a1d995a5b`.
+- Both `web/pomodorough_core.wasm` and `internal/sharedcore/pomodorough_core.wasm` have SHA-256 `7fda231b3b7bf812765f15e89e60cd46913ef3cadb4e4d16c7958e9c3ce15b83`.
 - `internal/sharedcore/CORE_COMMIT`, generated browser metadata, and readiness provenance identify the bundled artifact. Run `python3 scripts/generate_shared_core_metadata.py --check` and the configured provenance checks when changing it.
 
 CI rebuilds the pinned revision and compares both copies byte for byte. Update provenance together with the artifact. The application version and Core version remain separate contracts.
