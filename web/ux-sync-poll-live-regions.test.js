@@ -167,7 +167,7 @@ const LOCAL_CHANGES = {
 };
 
 for (const [name, change] of Object.entries(LOCAL_CHANGES)) {
-  test(`R55-W04 a poll that sends ${name} shows Syncing, then In sync, each once`, async (t) => {
+  test(`R55-W04 a poll that sends ${name} shows Syncing, then Synced just now, each once`, async (t) => {
     const current = await pollFixture(t);
     current.server = { ...current.server, revision: 4, ...await change(current) };
     const rows = [...current.elements.taskList.children];
@@ -175,10 +175,10 @@ for (const [name, change] of Object.entries(LOCAL_CHANGES)) {
     await poll(current);
     assert.equal(current.requests[0].body.taskOperations.length, 1, "the poll sent the change");
     assert.deepEqual(current.requests[0].statusWhileSent, ["syncing", "Syncing"], "sending shows Syncing");
-    assert.deepEqual(statusOf(current), ["synced", "In sync"], "the acknowledged send ends In sync");
+    assert.deepEqual(statusOf(current), ["synced", "Synced just now"], "the acknowledged send shows when it synced");
     const texts = live.records().filter((record) => record.region === "syncStatus" && record.type === "childList")
       .map((record) => record.added.map((node) => node.textContent).join(""));
-    assert.deepEqual(texts, ["Syncing", "In sync"], "each state is written once");
+    assert.deepEqual(texts, ["Syncing", "Synced just now"], "each state is written once");
     assertSameNodes([...current.elements.taskList.children], rows, "the acknowledged rows stay in place");
     live.stop();
   });
@@ -252,7 +252,7 @@ test("R55-W04 a poll that sends only the selected task shows Syncing", async (t)
   assert.deepEqual([body.commands, body.taskOperations, body.durationOperations, body.autoStartOperations]
     .map((operations) => operations?.length ?? 0), [0, 0, 0, 0], "the batch carries only the selected task");
   assert.deepEqual(statusWhileSent, ["syncing", "Syncing"]);
-  assert.deepEqual(statusOf(current), ["synced", "In sync"]);
+  assert.deepEqual(statusOf(current), ["synced", "Synced just now"]);
 });
 
 // The open editor's row is the anchor that the other rows are placed around,

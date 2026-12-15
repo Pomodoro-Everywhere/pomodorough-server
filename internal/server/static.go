@@ -78,6 +78,9 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resolveWebRequest(w http.ResponseWriter, r *http.Request, requestPath string) (string, bool, bool) {
+	if requestPath == "/app" && r.URL.RawQuery == "local=1" {
+		return "app.html", true, true
+	}
 	relative, public := publicWebFile(requestPath)
 	if public {
 		return relative, true, true
@@ -250,23 +253,24 @@ func setStaticHeaders(w http.ResponseWriter, relative string) {
 }
 
 func publicWebFile(requestPath string) (string, bool) {
+	// Only the versioned client shell is shared with signed-out local users.
+	// Keep entrypoints, test files and arbitrary files behind their own routes.
+	for _, asset := range readinessAssets {
+		if requestPath != "/"+asset.name {
+			continue
+		}
+		switch path.Ext(asset.name) {
+		case ".js", ".css", ".wasm", ".webmanifest":
+			return asset.name, true
+		}
+	}
 	switch requestPath {
 	case "/", "/index.html":
 		return "index.html", true
-	case "/landing.css":
-		return "landing.css", true
-	case "/platform-selector.js":
-		return "platform-selector.js", true
-	case "/sentry-client.js":
-		return "sentry-client.js", true
-	case "/landing.js":
-		return "landing.js", true
 	case "/icon.svg":
 		return "icon.svg", true
 	case "/privacy", "/privacy.html":
 		return "privacy.html", true
-	case "/i18n.js":
-		return "i18n.js", true
 	case "/locales/en.json":
 		return "locales/en.json", true
 	case "/locales/ar-XB.json":

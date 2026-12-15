@@ -69,7 +69,7 @@
 
   function initialOwnershipState() {
     return {
-      revision: 0,
+      revision: 0, taskPlanning: null, lastSyncAt: null,
       selectedPhase: "focus",
       baseSelectedTaskId: null,
       selectedTaskId: null,
@@ -102,7 +102,7 @@
 
   function createState(host = globalThis) {
     return {
-      ready: false, authenticated: false, sessionIdentityValidated: false,
+      ready: false, authenticated: false, sessionIdentityValidated: false, localOnly: host.location?.search === "?local=1",
       logoutRecoveryRequired: false, logoutRecoveryBusy: false, logoutRecoveryFailure: null,
       offlineOwnerMode: false, user: null, csrfToken: null, deviceId: null,
       deviceSequence: 0, hlcWallMs: 0, hlcCounter: 0, clockOffset: null,

@@ -17,7 +17,7 @@ const { viewFixture } = require("./test/ux-view-fixture.js");
 const appCss = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
 const appHtml = fs.readFileSync(path.join(__dirname, "app.html"), "utf8");
 
-const HEALTHY_STATES = Object.freeze(["loading", "synced", "syncing"]);
+const HEALTHY_STATES = Object.freeze(["loading", "synced", "syncing", "local"]);
 const PROBLEM_STATES = Object.freeze(["error", "offline", "conflict"]);
 
 function extractBlock(css, marker) {
@@ -49,10 +49,10 @@ function styledAppDom(t) {
 
 test("R56-S08 .sync-status CSS never uses display: none or position: absolute; top: 100%", () => {
   const baseBlock = extractBlock(appCss, ".sync-status {");
-  const hiddenSelector = '.sync-status:not([data-state="error"], [data-state="offline"], [data-state="conflict"]) {';
-  const hiddenBlock = extractBlock(appCss, hiddenSelector);
+  const healthySelector = '.sync-status:not([data-state="error"], [data-state="offline"], [data-state="conflict"]) {';
+  const healthyBlock = extractBlock(appCss, healthySelector);
 
-  for (const [label, block] of [[".sync-status", baseBlock], [hiddenSelector, hiddenBlock]]) {
+  for (const [label, block] of [[".sync-status", baseBlock], [healthySelector, healthyBlock]]) {
     assert.doesNotMatch(block, /display:\s*none/, `${label} must not toggle display: none`);
     assert.doesNotMatch(block, /visibility:\s*hidden/, `${label} must not hide from the accessibility tree`);
     assert.doesNotMatch(block, /top:\s*100%/, `${label} must not float below .notice-stack at top: 100%`);
@@ -62,8 +62,7 @@ test("R56-S08 .sync-status CSS never uses display: none or position: absolute; t
   assert.match(baseBlock, /position:\s*static;/);
   assert.doesNotMatch(baseBlock, /position:\s*absolute/, "visible .sync-status must stay in normal flow");
   assert.doesNotMatch(baseBlock, /pointer-events:\s*none/, "visible .sync-status must not float over controls");
-  assert.match(hiddenBlock, /clip-path:\s*inset\(50%\);/);
-  assert.match(hiddenBlock, /overflow:\s*hidden;/);
+  assert.doesNotMatch(healthyBlock, /clip-path:|overflow:\s*hidden/);
 });
 
 test("R56-S08 #syncStatus stays mounted in the accessibility tree and sits in-flow for problem states", (t) => {
@@ -79,9 +78,8 @@ test("R56-S08 #syncStatus stays mounted in the accessibility tree and sits in-fl
     const style = getComputedStyle(syncStatus);
     assert.notEqual(style.display, "none", `${state} must keep #syncStatus mounted`);
     assert.notEqual(style.visibility, "hidden", `${state} must keep #syncStatus exposed to screen readers`);
-    assert.equal(style.width, "1px", `${state} visually collapses #syncStatus`);
-    assert.equal(style.height, "1px", `${state} takes no visual height`);
-    assert.equal(style.overflow, "hidden");
+    assert.equal(style.position, "static", `${state} shows save status in normal flow`);
+    assert.notEqual(style.overflow, "hidden");
   }
 
   for (const state of PROBLEM_STATES) {

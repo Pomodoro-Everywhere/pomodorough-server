@@ -277,9 +277,12 @@
       return this.issueWorkspaceIntent({ kind: "setAutoStart", enabled }, { preference: true, context, ownerId: expectedUserId }, "actions.auto-start.save-failed");
     }
 
-    async issueSelectedTaskOperation(taskId, expectedUserId = this.syncCore.accountOwnerId(this.state.user) || this.state.localOwnerId || null) {
+    async issueSelectedTaskOperation(taskId, expectedUserId = this.syncCore.accountOwnerId(this.state.user) || this.state.localOwnerId || null,
+      assignment = null) {
       const context = this.use.captureAccountContext();
-      return this.issueWorkspaceIntent({ kind: "selectTask", taskId }, { preference: true, context, ownerId: expectedUserId }, "actions.selected-task.save-failed");
+      const kind = assignment ? (assignment.next ? "selectNextTask" : "switchCurrentTask") : "selectTask";
+      return this.issueWorkspaceIntent({ kind, taskId }, { preference: true, context, ownerId: expectedUserId },
+        "actions.selected-task.save-failed", assignment?.current);
     }
 
     taskIntent(type, task) {
@@ -304,7 +307,7 @@
     // Core accepts a name made only of spaces, so a blank draft is refused
     // here. A draft with any other character is sent as typed: edge spaces
     // are part of a task's identity.
-    async addTask(title) {
+    async addTask(title, assignment = null) {
       const context = this.use.captureAccountContext();
       if (String(title || "").trim() === "") {
         throw new TaskTitleError(this.use.tr("notice.taskPrintable", {}, "Enter a printable task name."), "empty");
@@ -318,8 +321,10 @@
         reportFrontendError(error, "actions.task.identity-failed");
         throw error;
       }
-      return this.issueWorkspaceIntent({ kind: "addAndSelectTask", title: String(title || "") },
-        { preference: true, context }, TASK_SAVE_NOTICE);
+      if (assignment && !assignment.current()) return false;
+      const kind = assignment ? (assignment.next ? "addAndSelectNextTask" : "addAndSwitchCurrentTask") : "addAndSelectTask";
+      return this.issueWorkspaceIntent({ kind, title: String(title || "") },
+        { preference: true, context }, TASK_SAVE_NOTICE, assignment?.current);
     }
 
     // A delete ends an undo window, so nothing asks for it a second time.
@@ -347,7 +352,7 @@
     // A timer command that waited for the lock still applies only when core
     // still offers it: a second Start behind the first would restart the timer.
     async issueCommand(type, options = {}) {
-      const stillApplies = () => this.commandStillOffered(type) && (!options.focusTaskId
+      const stillApplies = () => this.commandStillOffered(type) && (!Object.hasOwn(options, "focusTaskId")
         || (this.state.selectedPhase === "focus" && this.state.selectedTaskId === options.focusTaskId));
       return this.issueWorkspaceIntent({ kind: type }, {}, "actions.timer.save-failed", stillApplies);
     }
@@ -410,7 +415,7 @@
             this.use.showNotice(error.message);
             return false;
           }
-          return intent.kind === "addAndSelectTask";
+          return ["addAndSelectTask", "addAndSelectNextTask", "addAndSwitchCurrentTask"].includes(intent.kind);
         }
         this.use.render();
         context.assertCurrent();
@@ -586,7 +591,7 @@
       }
     }
 
-    async primeCompletionAlerts() {
+    async primeCompletionAlerts({ requestPermission = true } = {}) {
       const AudioContextType = this.host.AudioContext || this.host.webkitAudioContext;
       if (!this.completionAlertContext && AudioContextType) {
         try { this.completionAlertContext = new AudioContextType(); } catch (error) {
@@ -604,7 +609,7 @@
         }
       }
       const NotificationType = this.host.Notification;
-      if (NotificationType?.permission === "default") {
+      if (requestPermission && NotificationType?.permission === "default") {
         try { await NotificationType.requestPermission(); } catch (error) {
           // S60: denied-permission failures stay visible in diagnostics;
           // audio + retry paths still alert.

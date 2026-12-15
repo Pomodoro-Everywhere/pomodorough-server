@@ -11,8 +11,8 @@ const workerSource = fs.readFileSync(path.join(webDirectory, "sw.js"), "utf8");
 const landingSource = fs.readFileSync(path.join(webDirectory, "index.html"), "utf8");
 const appSource = fs.readFileSync(path.join(webDirectory, "app.html"), "utf8");
 const applicationScriptFiles = [
-  "app.js", "app-state.js", "app-storage.js", "app-actions.js", "app-sync.js",
-  "app-bootstrap.js", "app-session.js", "app-view.js"
+  "app.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
+  "app-bootstrap.js", "app-session.js", "history-view.js", "app-view.js"
 ];
 const appCompositionSource = fs.readFileSync(path.join(webDirectory, "app.js"), "utf8");
 const appStorageSource = fs.readFileSync(path.join(webDirectory, "app-storage.js"), "utf8");
@@ -39,7 +39,7 @@ function workerFixture(initialCacheNames, cachedApp = null, cachedLanding = null
     Promise,
     fetch: () => Promise.reject(new Error("Unexpected fetch.")),
     importScripts(url) {
-      assert.equal(url, "/shared-core-metadata.js?v=10");
+      assert.equal(url, "/shared-core-metadata.js?v=11");
       context.self.PomodoroughSharedCoreMetadata = sharedCoreMetadata;
     },
     caches: {
@@ -54,7 +54,7 @@ function workerFixture(initialCacheNames, cachedApp = null, cachedLanding = null
         return { addAll: async () => {}, put: async () => {} };
       },
       async match(request) {
-        if (request === "/app") return cachedApp;
+        if (request === "/app?local=1") return cachedApp;
         if (request === "/" || request === "/index.html") return cachedLanding;
         if (Object.hasOwn(cachedAssets, request)) return cachedAssets[request];
         return null;
@@ -103,14 +103,14 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 
 test("shell entry assets use cache-busting version URLs", () => {
   for (const asset of ["app.css"]) {
-    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=38`));
-    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=38`));
+    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=39`));
+    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=39`));
   }
-  assert.match(appSource, /\/app\.js\?v=50/);
-  assert.match(workerSource, /\/app\.js\?v=50/);
-  assert.match(appSource, /\/shared-core-metadata\.js\?v=10/);
+  assert.match(appSource, /\/app\.js\?v=51/);
+  assert.match(workerSource, /\/app\.js\?v=51/);
+  assert.match(appSource, /\/shared-core-metadata\.js\?v=11/);
   assert.match(appSource, /\/shared-core\.js\?v=7/);
-  assert.match(workerSource, /\/shared-core-metadata\.js\?v=10/);
+  assert.match(workerSource, /\/shared-core-metadata\.js\?v=11/);
   assert.match(workerSource, /\/shared-core\.js\?v=7/);
   assert.doesNotMatch(workerSource, /aec9688661f39b92f21de8a26231419f0a2839ab7629bd158af5a46d49632ddf/);
   assert.match(appScriptSource, /sharedCoreHost\.SharedCore\.load/);
@@ -121,28 +121,29 @@ test("shell entry assets use cache-busting version URLs", () => {
       < appCompositionSource.indexOf('await call(application, "loadLocalState", context)')
   );
   assert.match(appScriptSource, /\.taskIdentity\(/);
-  assert.match(appSource, /\/sync-core\.js\?v=30/);
-  assert.match(workerSource, /\/sync-core\.js\?v=30/);
-  assert.match(appSource, /\/sync-storage\.js\?v=37/);
-  assert.match(workerSource, /\/sync-storage\.js\?v=37/);
-  assert.match(appSource, /\/i18n\.js\?v=12/);
-  for (const asset of ["/i18n.js?v=12", "/locales/en.json?v=11", "/locales/ar-XB.json?v=11"]) {
+  assert.match(appSource, /\/sync-core\.js\?v=31/);
+  assert.match(workerSource, /\/sync-core\.js\?v=31/);
+  assert.match(appSource, /\/sync-storage\.js\?v=38/);
+  assert.match(workerSource, /\/sync-storage\.js\?v=38/);
+  assert.match(appSource, /\/i18n\.js\?v=13/);
+  for (const asset of ["/i18n.js?v=13", "/locales/en.json?v=12", "/locales/ar-XB.json?v=12"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
-    "app-state.js": 13, "app-storage.js": 16, "app-actions.js": 15, "app-sync.js": 12,
-    "app-bootstrap.js": 9, "app-session.js": 13, "app-view.js": 25
+    "app-state.js": 14, "app-storage.js": 17, "app-actions.js": 16, "app-sync.js": 13,
+    "app-bootstrap.js": 9, "app-session.js": 14, "app-view.js": 26
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v98-/);
+  assert.match(workerSource, /pomodorough-shell-v99-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);
-  assert.match(workerSource, /"\/app"/);
+  assert.match(workerSource, /"\/app\?local=1"/);
+  assert.doesNotMatch(workerSource.split("];")[0], /"\/app"/);
   for (const asset of ["/landing.css?v=5", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
@@ -158,7 +159,8 @@ test("web shell provides direction-aware focus and control styling", () => {
 test("timer copy discloses next-timer and browser completion semantics", () => {
   assert.match(appSource, /Changes apply to the next timer/);
   assert.match(appSource, /Focus task/);
-  assert.match(appSource, /current running focus timer/);
+  assert.match(appSource, /Switching moves all time already spent to this task/);
+  assert.match(appSource, /Using it next keeps this session with its current task/);
   assert.doesNotMatch(appSource, /active timer keeps its assignment/);
   assert.match(appSource, /require an active browser or installed PWA/);
 });

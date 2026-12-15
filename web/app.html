@@ -12,27 +12,29 @@
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=38">
+  <link rel="stylesheet" href="/app.css?v=39">
   <script src="/sentry-client.js?v=5" defer></script>
-  <script src="/shared-core-metadata.js?v=10" defer></script>
+  <script src="/shared-core-metadata.js?v=11" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
-  <script src="/sync-core.js?v=30" defer></script>
+  <script src="/sync-core.js?v=31" defer></script>
   <script src="/sync-authority.js?v=1" defer></script>
   <script src="/sync-storage-uuid.js?v=1" defer></script>
   <script src="/workspace-core.js?v=2" defer></script>
   <script src="/workspace-transaction.js?v=4" defer></script>
-  <script src="/sync-storage.js?v=37" defer></script>
-  <script src="/i18n.js?v=12" defer></script>
+  <script src="/sync-storage.js?v=38" defer></script>
+  <script src="/i18n.js?v=13" defer></script>
   <script src="/app-runtime.js?v=1" defer></script>
   <script src="/account-operation.js?v=1" defer></script>
-  <script src="/app-state.js?v=13" defer></script>
-  <script src="/app-storage.js?v=16" defer></script>
-  <script src="/app-actions.js?v=15" defer></script>
-  <script src="/app-sync.js?v=12" defer></script>
+  <script src="/app-state.js?v=14" defer></script>
+  <script src="/app-storage.js?v=17" defer></script>
+  <script src="/app-actions.js?v=16" defer></script>
+  <script src="/task-planning.js?v=1" defer></script>
+  <script src="/app-sync.js?v=13" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
-  <script src="/app-session.js?v=13" defer></script>
-  <script src="/app-view.js?v=25" defer></script>
-  <script src="/app.js?v=50" defer></script>
+  <script src="/app-session.js?v=14" defer></script>
+  <script src="/history-view.js?v=1" defer></script>
+  <script src="/app-view.js?v=26" defer></script>
+  <script src="/app.js?v=51" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
@@ -48,6 +50,7 @@
     </a>
 
     <div class="masthead-tools">
+      <button class="text-button" id="enableSync" type="button" hidden data-i18n="account.enableSync">Set up sync</button>
       <button id="installButton" class="install-button" type="button" hidden data-i18n="account.install">Install</button>
       <div id="profile" class="profile" hidden>
         <img id="profileAvatar" class="profile-avatar" src="/icon.svg" alt="" hidden>
@@ -55,6 +58,18 @@
       </div>
     </div>
   </header>
+
+  <dialog id="assignmentDialog" class="bootstrap-dialog" aria-labelledby="assignmentTitle" aria-describedby="assignmentDetail">
+    <form method="dialog" class="bootstrap-ticket">
+      <h2 id="assignmentTitle" data-i18n="tasks.assign">When should this task start?</h2>
+      <p id="assignmentDetail" data-i18n="tasks.assignDetail">Switching moves all time already spent to this task. Using it next keeps this session with its current task.</p>
+      <div class="bootstrap-actions">
+        <button class="bootstrap-retry" value="current" data-i18n="tasks.switch">Switch current session</button>
+        <button class="bootstrap-retry" value="next" data-i18n="tasks.next">Use next session</button>
+        <button class="bootstrap-signout" value="" autofocus data-i18n="action.cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="timerTaskDialog" class="bootstrap-dialog" aria-labelledby="timerTaskTitle">
     <form class="bootstrap-ticket">
@@ -87,15 +102,15 @@
 
       <div id="bootstrapChoices" class="bootstrap-choices">
         <button type="button" data-bootstrap-strategy="replace_remote">
-          <strong data-i18n="bootstrap.keepLocal">Keep Local</strong>
+          <strong data-i18n="bootstrap.keepLocal">Use this device</strong>
           <span data-i18n="bootstrap.keepLocal.detail">Replace account data with this device's timer, history, tasks, settings, and queued changes.</span>
         </button>
         <button type="button" data-bootstrap-strategy="keep_remote">
-          <strong data-i18n="bootstrap.keepRemote">Keep Remote</strong>
+          <strong data-i18n="bootstrap.keepRemote">Use account history</strong>
           <span data-i18n="bootstrap.keepRemote.detail">Replace this device's timer, history, tasks, settings, and queued changes with account data.</span>
         </button>
         <button type="button" data-bootstrap-strategy="merge">
-          <strong data-i18n="bootstrap.keepBoth">Keep Both</strong>
+          <strong data-i18n="bootstrap.keepBoth">Merge changes</strong>
           <span data-i18n="bootstrap.keepBoth.detail">Merge queued local changes into account data. Conflicts or rejected changes are possible.</span>
         </button>
       </div>
@@ -151,6 +166,7 @@
     <div id="noticeStack" class="notice-stack">
       <div id="syncStatus" class="sync-status" data-state="loading" role="status" aria-live="polite">
         <span class="sync-lamp" aria-hidden="true"></span>
+        <span data-i18n="sync.label">Sync</span>
         <span id="syncStatusText"></span>
       </div>
       <div id="notice" class="notice" role="alert" aria-live="assertive" hidden>
@@ -262,21 +278,28 @@
         <strong id="runningTask" dir="auto"></strong>
         <p id="timerInstruction" class="timer-instruction"></p>
 
+        <p class="timer-hint" id="finishHint" hidden data-i18n="timer.finishHint">Finish counts elapsed focus time. Cancel leaves it out of completed focus totals.</p>
         <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
           <button id="timerToggle" class="action-primary" type="button" data-i18n="timer.startFocus">Start focus</button>
           <button id="skipButton" class="action-key action-skip" type="button" disabled hidden>Skip</button>
-          <button id="finishButton" class="action-key" type="button" disabled hidden data-i18n="action.finish">Finish</button>
-          <button id="cancelButton" class="action-key action-danger" type="button" disabled hidden data-i18n="action.cancel">Cancel</button>
+          <button id="finishButton" aria-describedby="finishHint" class="action-key" type="button" disabled hidden data-i18n="action.finish">Finish</button>
+          <button id="cancelButton" aria-describedby="finishHint" class="action-key action-danger" type="button" disabled hidden data-i18n="action.cancel">Cancel</button>
           <button id="clearButton" class="action-clear" type="button" disabled hidden data-i18n="action.stopSound">Stop sound</button>
+        </div>
+        <p class="timer-hint" id="breakCountdown"></p>
+        <div class="timer-tools">
+          <button id="showControls" class="text-button" type="button" aria-controls="durationForm" hidden data-i18n="timer.showControls">Show controls</button>
+          <button id="popOut" class="text-button" type="button" hidden data-i18n="timer.popOut">Pop out timer</button>
         </div>
         <p id="completionLimit" class="completion-limit" role="note" data-i18n="timer.completionLimit">Completion sound and notifications require an active browser or installed PWA. Overdue timers reconcile when you reopen it.</p>
       </article>
 
       <div id="durationForm" class="recipe-rail" role="group" aria-label="Timer durations" data-i18n-aria-label="pattern.durations">
+        <button type="button" id="continueTask" class="text-button" hidden></button>
         <label class="task-selector-row" for="taskSelector">
           <span>
             <strong data-i18n="pattern.nextTask">Focus task</strong>
-            <small class="visually-hidden" data-i18n="pattern.nextTask.detail">Applies to the current running focus timer and the next timer.</small>
+            <small class="visually-hidden" data-i18n="pattern.nextTask.detail">During focus, choose whether to switch now or use this task next.</small>
           </span>
           <select id="taskSelector">
             <option value="" data-i18n="pattern.noTask">No task</option>
@@ -352,6 +375,7 @@
           </span>
         </label>
 
+        <button class="text-button" id="enableAlerts" type="button" hidden data-i18n="timer.enableAlerts">Enable notifications</button>
         <p id="appVersion" class="app-version">Version 0.60.0</p>
 
         <section id="accountSection" class="account-rail" aria-labelledby="accountTitle" hidden>
@@ -365,12 +389,23 @@
       <section class="history-strip" aria-labelledby="history-title">
         <header class="history-heading">
           <div>
-            <h2 id="history-title" data-i18n="history.title">Recent arrivals</h2>
+            <h2 id="history-title" data-i18n="history.title">History</h2>
           </div>
-          <output id="historyCount" class="history-count" aria-label="Arrival count" data-i18n-aria-label="history.count">000</output>
+          <output id="historyCount" class="history-count" aria-label="Session count" data-i18n-aria-label="history.count">000</output>
         </header>
+        <section class="week-report" aria-labelledby="weekSummary">
+          <h3 id="weekSummary"></h3>
+          <ol id="weekTasks" hidden></ol>
+        </section>
+        <section class="daily-schedule" aria-labelledby="dailyTitle">
+          <label for="historyDay" id="dailyTitle" data-i18n="history.timetable">Daily timetable</label>
+          <input id="historyDay" type="date">
+          <div dir="ltr" class="day-axis" aria-hidden="true"><span>00:00</span><span>12:00</span><span>24:00</span></div>
+          <div dir="ltr" id="dayChart"></div>
+          <p id="sessionDetail" role="status"></p>
+        </section>
         <ol id="historyList" class="history-list">
-          <li class="history-empty"><strong data-i18n="history.empty">No arrivals yet</strong><span data-i18n="history.empty.detail">Your first run appears here.</span></li>
+          <li class="history-empty"><strong data-i18n="history.empty">No sessions yet</strong><span data-i18n="history.empty.detail">Your first run appears here.</span></li>
         </ol>
       </section>
     </div>
@@ -392,6 +427,11 @@
         </div>
       </form>
 
+      <div class="task-filters">
+        <label for="taskSearch" data-i18n="tasks.search">Search tasks</label>
+        <input id="taskSearch" type="search" autocomplete="off">
+        <button id="toggleBacklog" type="button" aria-expanded="true" aria-controls="taskList" hidden></button>
+      </div>
       <div class="task-board" aria-live="polite">
         <div class="task-board-head" aria-hidden="true">
           <span data-i18n="tasks.column.task">Task</span>

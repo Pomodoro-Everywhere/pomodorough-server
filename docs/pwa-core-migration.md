@@ -1,21 +1,22 @@
 # PWA Core migration status
 
-Updated 2026-12-13. The PWA embeds official Core 0.60.0. Workspace decisions, legacy preference and dependency migration, completion lifecycle, and ownership release use Core planners. This inventory replaces the historical Core 0.46 snapshot; it is not independent release acceptance.
+Updated 2026-12-14. The PWA and server share a pinned source build based on Core 0.60.0. Workspace decisions, legacy preference and dependency migration, completion lifecycle, and ownership release use Core planners. This inventory replaces the historical Core 0.46 snapshot; it is not independent release acceptance.
 
 ## Embedded artifact
 
-- Release: `v0.60.0` from `Pomodoro-Everywhere/pomodorough-core`.
-- Source commit: `3680bc814377307213d4f1b87e67ebdb8c7e3f0c`.
-- Both `web/pomodorough_core.wasm` and `internal/sharedcore/pomodorough_core.wasm` have SHA-256 `e85cd407ec3fdbdd252f4c1de5012971942e83921e84c39a60b971062f2dc629`.
+- Source base: `v0.60.0` from `Pomodoro-Everywhere/pomodorough-core`.
+- Source commit: `fb5011ae0741755e2190fdd586c2b6581b856346`.
+- Both `web/pomodorough_core.wasm` and `internal/sharedcore/pomodorough_core.wasm` have SHA-256 `cc5b9528357f5988a1cadc33c67dc374a03899c5dcb0c744c124496a1d995a5b`.
 - `internal/sharedcore/CORE_COMMIT`, generated browser metadata, and readiness provenance identify the bundled artifact. Run `python3 scripts/generate_shared_core_metadata.py --check` and the configured provenance checks when changing it.
 
-Do not substitute a local build or update provenance independently of the artifact. The application version and Core version remain separate contracts.
+CI rebuilds the pinned revision and compares both copies byte for byte. Update provenance together with the artifact. The application version and Core version remain separate contracts.
 
 ## Core-owned decisions and browser responsibilities
 
 | Core operation | Decision |
 | --- | --- |
-| `workspace.intent.v1` | Timer, phase, task, selection, duration, and auto-start mutations. |
+| `workspace.intent.v1` | Timer, phase, task, current or next focus assignment, duration, and auto-start mutations. |
+| `task.completions.v1` | Server-side validation and convergence for legacy, offline and concurrent completion edits. |
 | `workspace.completionMutation.v1` | Finish, generated Start, dependency graph, completion evidence, and ownership writes. |
 | `workspace.ownershipPlan.v1` | Installation, renewal, stale removal, explicit release, and ordered owner writes. |
 | `workspace.project.v1`, `workspace.readModel.v1` | Retained projection, elapsed time, countdown, cadence, available intents, and task totals. |

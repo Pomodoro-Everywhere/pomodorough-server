@@ -38,6 +38,7 @@ function blockOf(pattern, from = 0) {
 function historyUse() {
   return {
     tr: (_k, _v, fallback) => fallback,
+    controlsBlocked: () => false,
     phaseLabel: (phase) => phase,
     phaseShortLabel: (phase) => phase.slice(0, 1).toUpperCase(),
     phaseConfig: () => ({ focus: 1, short_break: 1 }),
@@ -226,7 +227,7 @@ test("R50-S07 empty control stays, narrow/inset rules preserved", (t) => {
   assert.equal(f.elements.historyList.children.length, 1);
   assert.equal(f.elements.historyList.children[0].className, "history-empty");
   assert.match(appHtml, /<ol id="historyList" class="history-list">/);
-  assert.match(appHtml, /<li class="history-empty"><strong[^>]*>No arrivals yet<\/strong>/);
+  assert.match(appHtml, /<li class="history-empty"><strong[^>]*>No sessions yet<\/strong>/);
   const narrowStart = appCss.indexOf("@media (max-width: 640px)");
   assert.ok(narrowStart >= 0, "narrow fallback exists");
   const narrow = appCss.slice(narrowStart, narrowStart + 7000);

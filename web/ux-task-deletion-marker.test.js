@@ -478,7 +478,7 @@ async function addTaskInApp(current, title) {
   current.element("taskInput").value = title;
   current.element("taskForm").dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   await waitForApp(() => current.state.tasks.some((task) => task.title === title), `task ${title}`);
-  await waitForApp(() => current.state.actionLocked === false, "the add to settle");
+  await waitForApp(() => !current.state.actionLocked && !current.state.bootstrapBlocked, "the add to settle");
   return current.state.tasks.find((task) => task.title === title);
 }
 
@@ -497,8 +497,14 @@ test("the task list's Delete button writes the marker in the running application
 test("startup replays the markers once the workspace is loaded", async (t) => {
   const indexedDB = new IDBFactory();
   const first = await openWorkspace(t, { indexedDB });
+  // A resolution restarts bootstrap before the first sync. Finish it before
+  // reusing this tab's gate token in the reloaded document.
+  await waitForApp(() => first.control.requests.some(({ url }) => url === "/api/v1/sync")
+    && !first.state.syncing, "the initial sync to finish");
+  const marker = appMarker(first);
+  first.window.close();
   const reloaded = await openApp(t, { indexedDB, tabId: APP_TAB, historyResolveStatus: 200,
-    storage: { [MARKER_KEY]: appMarker(first) } });
+    storage: { [MARKER_KEY]: marker } });
   assert.equal(reloaded.state.ready && !reloaded.state.bootstrapBlocked, true, "the reloaded workspace is open");
   await waitForApp(() => reloaded.window.localStorage.getItem(MARKER_KEY) === null, "the startup replay");
   assert.deepEqual(reloaded.control.reports.filter(([, operation]) => operation === "storage.failure"), []);

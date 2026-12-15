@@ -45,7 +45,7 @@ test("PWA-21 history status follows the phase inline and the task context sits b
   const row = current.elements.historyList.querySelector(".history-item");
   const label = row.querySelector(".history-phase");
   const parts = [...label.children].map((child) => child.className);
-  assert.deepEqual(parts, ["history-status", "history-task"]);
+  assert.deepEqual(parts, ["history-status", "history-task", "text-button repeat-session"]);
   assert.match(label.querySelector(".history-status").textContent, /^ \/ \S/);
   assert.equal(label.querySelector(".history-task").textContent, "Alpha");
 });

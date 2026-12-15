@@ -240,6 +240,11 @@
       });
       this.assertAuthorizedCleanup(identity, context);
       if (this.db !== database) throw new this.syncStorage.AccountOwnershipError();
+      try {
+        this.host.localStorage?.removeItem("pomodorough.board." + (identity.expectedUserId || "local"));
+      } catch (error) {
+        this.host.console.warn("Legacy board cleanup unavailable", error.name);
+      }
       database.close();
       this.setDatabaseForTest(null);
       // Capture completion at our own close, before an awaiting caller can resume
@@ -532,6 +537,7 @@
       context.assertCurrent();
       this.use.rebuildOptimisticState();
       this.use.quarantineOwnerState();
+      if (this.state.localOnly) this.state.user = null;
       return this.connection.captureDatabaseContext();
     }
 

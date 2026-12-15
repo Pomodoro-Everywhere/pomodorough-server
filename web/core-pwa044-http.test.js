@@ -61,11 +61,18 @@ test("Core 0.44 real Go HTTP Start and terminal Finish survive lost response, ex
   const server = await httpFixture(t);
   const { client, core, user } = await clientForHTTP(t, server);
   const requests = [];
+  const completions = [];
   let loseResponse = false;
   client.external.host.fetch = async (url, input) => {
     const response = await fetch(server.url + url, { ...input,
       headers: { ...input.headers, Authorization: `Bearer ${server.accessToken}` } });
     const responseRaw = await response.clone().text();
+    if (url === "/api/v1/task-completions") {
+      assert.equal(response.status, 200, responseRaw);
+      assert.equal(input.headers["X-Pomodorough-Account-Incarnation"], user.accountIncarnation);
+      completions.push(JSON.parse(input.body));
+      return response;
+    }
     requests.push({ url, body: input.body, status: response.status, responseRaw });
     assert.equal(response.status, 200, responseRaw);
     if (loseResponse) { loseResponse = false; throw new Error("Response lost after actual HTTP acceptance"); }
@@ -115,6 +122,7 @@ test("Core 0.44 real Go HTTP Start and terminal Finish survive lost response, ex
   database.transaction = transaction;
   await client.use.syncNow();
   const after = await dump(client.use.database());
+  assert.deepEqual(completions, [{ changes: [] }, { changes: [] }]);
   assert.equal(requests[2].body, claim.body);
   assert.equal(requests[1].body, requests[2].body);
   assert.equal(requests[2].body, requests[3].body);

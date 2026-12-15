@@ -70,6 +70,7 @@
       crypto: root.crypto, sessionStorage: root.sessionStorage, localStorage: root.localStorage,
       performance: root.performance, console: root.console, location: page.location,
       Notification: root.Notification, EventSource: root.EventSource,
+      documentPictureInPicture: page.documentPictureInPicture, matchMedia: (query) => page.matchMedia?.(query),
       IntersectionObserver: root.IntersectionObserver, ResizeObserver: root.ResizeObserver,
       getComputedStyle: (element) => page.getComputedStyle?.(element),
       scrollTo: (options) => page.scrollTo?.(options),

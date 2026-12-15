@@ -1,13 +1,13 @@
 "use strict";
 
-importScripts("/shared-core-metadata.js?v=10");
+importScripts("/shared-core-metadata.js?v=11");
 
 const CORE_METADATA = self.PomodoroughSharedCoreMetadata;
 if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v98-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v99-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -17,30 +17,32 @@ const SHELL = [
   "/platform-selector.js?v=1",
   "/landing.js?v=2",
   "/sentry-client.js?v=5",
-  "/app",
-  "/app.css?v=38",
-  "/shared-core-metadata.js?v=10",
+  "/app?local=1",
+  "/app.css?v=39",
+  "/shared-core-metadata.js?v=11",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
-  "/sync-core.js?v=30",
+  "/sync-core.js?v=31",
   "/sync-authority.js?v=1",
   "/sync-storage-uuid.js?v=1",
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
-  "/sync-storage.js?v=37",
-  "/i18n.js?v=12",
-  "/locales/en.json?v=11",
-  "/locales/ar-XB.json?v=11",
+  "/sync-storage.js?v=38",
+  "/i18n.js?v=13",
+  "/locales/en.json?v=12",
+  "/locales/ar-XB.json?v=12",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
-  "/app-state.js?v=13",
-  "/app-storage.js?v=16",
-  "/app-actions.js?v=15",
-  "/app-sync.js?v=12",
+  "/app-state.js?v=14",
+  "/app-storage.js?v=17",
+  "/app-actions.js?v=16",
+  "/task-planning.js?v=1",
+  "/app-sync.js?v=13",
   "/app-bootstrap.js?v=9",
-  "/app-session.js?v=13",
-  "/app-view.js?v=25",
-  "/app.js?v=50",
+  "/app-session.js?v=14",
+  "/history-view.js?v=1",
+  "/app-view.js?v=26",
+  "/app.js?v=51",
   "/manifest.webmanifest",
   "/icon.svg"
 ];
@@ -114,7 +116,7 @@ async function networkFirstNavigation(request) {
       throw error;
     }
     if (url.pathname !== "/app" && !url.pathname.startsWith("/app/")) throw error;
-    const cached = await caches.match("/app");
+    const cached = await caches.match("/app?local=1");
     if (cached) return cached;
     throw error;
   }

@@ -889,7 +889,7 @@
       };
       const message = violation.field === "blocked_dependency"
         ? "Atomic history request waits for retained timer acknowledgements. No partial request was saved."
-        : `Cannot upload ${violation.count.toLocaleString("en-US")} queued ${labels[violation.field]}; server limit is ${violation.limit.toLocaleString("en-US")}. Keep Remote can discard local queued data without uploading it.`;
+        : `Cannot upload ${violation.count.toLocaleString("en-US")} queued ${labels[violation.field]}; server limit is ${violation.limit.toLocaleString("en-US")}. Choosing account history can discard local queued data without uploading it.`;
       super(message);
       this.name = "ResolutionLimitError";
       this.field = violation.field;
@@ -1068,6 +1068,11 @@
     return accountMetadataMutation(database, input, [], (store, results) => {
       if (results.resolution) throw new BootstrapGateError("Saved history resolution still requires completion.");
       if (results.gate?.value?.token !== token) throw new BootstrapGateError("Bootstrap gate is owned by another tab.");
+      // Guest mutations need a canonical base before the first local command.
+      if (input.initialLocalSnapshot && !results.snapshot) {
+        assertAccountOwnership(input.initialLocalSnapshot, null);
+        store.put({ key: "snapshot", value: input.initialLocalSnapshot });
+      }
       store.delete(GATE_KEY);
       return true;
     });
@@ -1429,6 +1434,7 @@
   function resolutionApplyRequests(transaction) {
     const metaStore = transaction.objectStore(META_STORE);
     return {
+      taskPlanning: metaStore.get("taskPlanning"),
       gate: metaStore.get(GATE_KEY),
       resolution: metaStore.get(RESOLUTION_KEY),
       snapshot: metaStore.get("snapshot"),
@@ -1548,6 +1554,19 @@
     workspaceTransaction.writeOwnership(metaStore, plan.ownershipWrites);
   }
 
+  // Import guest edits only when the chosen strategy imports guest tasks.
+  // Account-bound edits never cross an incarnation boundary.
+  function adoptTaskPlanning(store, results, pending) {
+    const board = results.taskPlanning?.value;
+    if (!board || board.ownerId === pending.userId) return;
+    if (board.ownerId != null || core.accountOwnerId(results.snapshot?.value?.user)
+      || pending.payload.strategy === "keep_remote") {
+      store.delete("taskPlanning");
+      return;
+    }
+    store.put({ key: "taskPlanning", value: { ...board, ownerId: pending.userId } });
+  }
+
   function applyPendingResolution(transaction, results, pending, canonical) {
     canonical.assertCurrent?.();
     assertAccountOwnership(canonical.snapshot, pending.userId);
@@ -1559,6 +1578,7 @@
     const queueIds = pending.queueIds || {};
     const rebased = responseTransactionRebase(canonical, results, queueIds);
     applyResolutionQueues(transaction, queueIds, canonical, rebased);
+    adoptTaskPlanning(metaStore, results, pending);
     completeResolutionLegacyMigrations(metaStore, results.settings, pending);
     const { hlc, clockOffset } = applyResolutionMetadata(metaStore, results, canonical);
     if (rebased.projectionPending) {
@@ -1855,7 +1875,7 @@
       "readonly"
     );
     const metaStore = transaction.objectStore(META_STORE);
-    const [snapshot, hlc, clockOffset, commands, taskOperations, durationOperations, autoStartOperations, selectedTaskOperations, proof, outgoing, head, projectionPending, dependencies, observation, settings, deviceSequence, completionState, sourceAcknowledgements, deviceId] = await Promise.all([
+    const [snapshot, hlc, clockOffset, commands, taskOperations, durationOperations, autoStartOperations, selectedTaskOperations, proof, outgoing, head, projectionPending, dependencies, observation, settings, deviceSequence, completionState, sourceAcknowledgements, deviceId, taskPlanning] = await Promise.all([
       requestResult(metaStore.get("snapshot")),
       requestResult(metaStore.get("hlc")),
       requestResult(metaStore.get(CLOCK_OFFSET_KEY)),
@@ -1870,10 +1890,12 @@
       requestResult(metaStore.get(PROJECTION_PENDING_KEY)),
       requestResult(metaStore.get("timerDependencies")), requestResult(metaStore.get("workspaceObservation")),
       requestResult(metaStore.get("settings")), requestResult(metaStore.get("deviceSequence")),
-      requestResult(metaStore.get("completionState")), requestResult(metaStore.get("sourceAcknowledgements")), requestResult(metaStore.get("deviceId"))
+      requestResult(metaStore.get("completionState")), requestResult(metaStore.get("sourceAcknowledgements")), requestResult(metaStore.get("deviceId")),
+      requestResult(metaStore.get("taskPlanning"))
     ]);
     return {
       snapshot: snapshot?.value || null,
+      taskPlanning: taskPlanning?.value ?? null,
       hlc: hlc?.value || null,
       clockOffset: core.validClockSample(clockOffset?.value) ? clockOffset.value : null,
       commands,

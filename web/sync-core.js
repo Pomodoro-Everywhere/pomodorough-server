@@ -21,21 +21,21 @@
     switch (strategy) {
       case "replace_remote":
         return {
-          title: tr("bootstrap.keepLocal.confirmTitle", {}, "Confirm Keep Local"),
+          title: tr("bootstrap.keepLocal.confirmTitle", {}, "Use this device?"),
           message: tr("bootstrap.keepLocal.confirmMessage", {}, "Account timer, history, tasks, settings, and queued changes will be replaced by this device's data."),
-          confirmLabel: tr("bootstrap.keepLocal", {}, "Keep Local")
+          confirmLabel: tr("bootstrap.keepLocal", {}, "Use this device")
         };
       case "keep_remote":
         return {
-          title: tr("bootstrap.keepRemote.confirmTitle", {}, "Confirm Keep Remote"),
+          title: tr("bootstrap.keepRemote.confirmTitle", {}, "Use account history?"),
           message: tr("bootstrap.keepRemote.confirmMessage", {}, "This device's timer, history, tasks, settings, and queued changes will be replaced by account data."),
-          confirmLabel: tr("bootstrap.keepRemote", {}, "Keep Remote")
+          confirmLabel: tr("bootstrap.keepRemote", {}, "Use account history")
         };
       case "merge":
         return {
-          title: tr("bootstrap.keepBoth.confirmTitle", {}, "Confirm Keep Both"),
+          title: tr("bootstrap.keepBoth.confirmTitle", {}, "Merge changes?"),
           message: tr("bootstrap.keepBoth.confirmMessage", {}, "Queued local changes will be merged into account data. Conflicts or rejected changes are possible."),
-          confirmLabel: tr("bootstrap.keepBoth", {}, "Keep Both")
+          confirmLabel: tr("bootstrap.keepBoth", {}, "Merge changes")
         };
       default:
         throw new Error(`Unknown bootstrap strategy: ${strategy}`);
