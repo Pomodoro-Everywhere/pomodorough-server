@@ -828,15 +828,15 @@ test("view detail line names the next phase length after a completed run", () =>
   const clock = { timeText: "05:00", totalSeconds: 300, seconds: 0, minutes: 5, progress: 0 };
   const nextBreak = { phase: "short_break", plannedDurationMs: 300_000 };
   fixture.view.renderTimerClock(nextBreak, { ...clock, status: "completed" });
-  assert.equal(fixture.elements.timerDetail.textContent, "NEXT / 5 MIN");
+  assert.equal(fixture.elements.timerDetail.textContent, "Next / 5 min");
   fixture.view.renderTimerClock(nextBreak, { ...clock, status: "idle" });
-  assert.equal(fixture.elements.timerDetail.textContent, "IDLE / 5 MIN");
+  assert.equal(fixture.elements.timerDetail.textContent, "idle / 5 min");
   const focus = { phase: "focus", plannedDurationMs: 1_500_000 };
   fixture.view.renderTimerClock(focus, { ...clock, status: "paused" });
-  assert.equal(fixture.elements.timerDetail.textContent, "PAUSED / 25 MIN");
+  assert.equal(fixture.elements.timerDetail.textContent, "paused / 25 min");
 });
 
-test("sunlight fades before the stars appear, and pauses hold the sky still", () => {
+test("sunlight stays visible during focus, long breaks show stars and pauses hold the sky still", () => {
   const { JSDOM } = require("jsdom");
   const document = new JSDOM('<svg><g class="stars"><circle cx="38" cy="18" r=".5"/></g></svg>').window.document;
   const stars = document.querySelector(".stars");
@@ -851,7 +851,7 @@ test("sunlight fades before the stars appear, and pauses hold the sky still", ()
     ["running", 0.5, "translate(0.00 -2.00)", false],
     ["paused", 0.5, "translate(0.00 -2.00)", false],
     ["running", 0.8, "translate(9.60 -0.56)", false],
-    ["running", 1, "translate(16.00 2.00)", true],
+    ["running", 1, "translate(16.00 2.00)", false],
     ["idle", 0, "translate(0.00 -2.00)", false]
   ]) {
     render(status, progress);
@@ -862,7 +862,7 @@ test("sunlight fades before the stars appear, and pauses hold the sky still", ()
   render("running", 0.5, "long_break");
   assert.ok(Number(stars.firstChild.getAttribute("opacity")) > 0);
   render("running", 0, "short_break");
-  assert.equal(Number(stars.firstChild.getAttribute("opacity")), 0);
+  assert.equal(Number(stars.getAttribute("opacity")), 0);
   render("running", 1, "focus", dialFixture(sky, true));
   assert.equal(sky[".phase-sky"].transform, "translate(0.00 -2.00)");
   assert.equal(stars.getAttribute("opacity"), "0");

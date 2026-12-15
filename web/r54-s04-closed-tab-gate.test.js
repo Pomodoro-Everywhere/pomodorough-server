@@ -19,7 +19,7 @@ const appStorage = require("./app-storage.js");
 
 const scripts = ["shared-core-metadata.js", "shared-core.js", "sync-core.js", "sync-authority.js", "sync-storage-uuid.js",
   "workspace-core.js", "workspace-transaction.js", "sync-storage.js", "app-runtime.js", "account-operation.js", "app-state.js",
-  "app-storage.js", "app-actions.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "app-view.js", "app.js"];
+  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "app-view.js", "app.js"];
 const sources = new Map(scripts.concat("app.html").map((name) => [name, fs.readFileSync(path.join(__dirname, name), "utf8")]));
 let core = null;
 
@@ -61,8 +61,8 @@ function serve(control, account, csrf) {
 // across tabs; `storage` seeds this tab's view of localStorage; `prepare` runs
 // before the app starts.
 async function openTab(t, { indexedDB, storage = {}, account = "account-A", csrf = "csrf-S1", meStatus = 200,
-  logoutStatus = 204, prepare = () => {} }) {
-  const dom = new JSDOM(sources.get("app.html"), { url: "https://local.test/app", runScripts: "outside-only" });
+  logoutStatus = 204, search = "", prepare = () => {} }) {
+  const dom = new JSDOM(sources.get("app.html"), { url: "https://local.test/app" + search, runScripts: "outside-only" });
   const { window } = dom;
   t.after(() => window.close());
   Object.defineProperty(window.navigator, "onLine", { get: () => true });
@@ -81,7 +81,7 @@ async function openTab(t, { indexedDB, storage = {}, account = "account-A", csrf
   window.PomodoroughSharedCore.SharedCore.load = async () => loaded;
   const runtime = window.PomodoroughAppRuntime.createRuntime;
   window.PomodoroughAppRuntime = { ...window.PomodoroughAppRuntime, createRuntime: (input) => {
-    input.externals.host.location = { href: window.location.href, pathname: "/app", search: "", assign() {}, replace() {} };
+    input.externals.host.location = { href: window.location.href, pathname: "/app", search, assign() {}, replace() {} };
     return runtime(input);
   } };
   const control = { requests: [], meStatus, logoutStatus };
@@ -298,4 +298,29 @@ test("R54-S04 a recovery release that fails after the sign-out marker changes st
   assert.deepEqual(gateReleaseFailures(recovering), [], "a stale release failure must not be logged");
   assert.deepEqual(recovering.reports.filter(([error]) => error === failure), [], "a stale release failure must not be reported");
   assert.deepEqual(sessionDeferrals(recovering), []);
+});
+
+test("the local landing starts a saved timer without contacting an account", async (t) => {
+  const indexedDB = new IDBFactory();
+  const guest = await openTab(t, { indexedDB, search: "?local=1" });
+  assert.equal(guest.state.localOnly, true);
+  assert.equal(guest.state.authenticated, false);
+  assert.equal(syncLabel(guest), "Saved on this device");
+  guest.window.document.getElementById("timerToggle").click();
+  for (let i = 0; i < 100 && !guest.state.pending.length; i++) await settle();
+  assert.equal(guest.state.pending.length, 1);
+  assert.equal(guest.state.timer.status, "running");
+  assert.deepEqual(guest.control.requests, []);
+});
+
+test("the local landing quarantines a previous signed-in workspace", async (t) => {
+  const indexedDB = new IDBFactory();
+  await seedAccount(indexedDB, "account-A");
+  const guest = await openTab(t, { indexedDB, search: "?local=1" });
+  assert.equal(guest.state.localOnly, true);
+  assert.equal(guest.state.bootstrapBlocked, true);
+  assert.equal(guest.state.user, null);
+  assert.equal(guest.state.tasks.length, 0);
+  assert.ok(guest.window.document.getElementById("timerToggle").disabled);
+  assert.deepEqual(guest.control.requests, []);
 });

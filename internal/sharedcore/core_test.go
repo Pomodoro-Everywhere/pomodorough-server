@@ -288,7 +288,7 @@ func TestEmbeddedCoreArtifactHasPinnedProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(commit)); got != "3680bc814377307213d4f1b87e67ebdb8c7e3f0c" {
+	if got := strings.TrimSpace(string(commit)); got != "fb5011ae0741755e2190fdd586c2b6581b856346" {
 		t.Fatalf("embedded core commit = %q", got)
 	}
 	checksum, err := os.ReadFile("pomodorough_core.wasm.sha256")

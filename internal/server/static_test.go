@@ -146,3 +146,26 @@ func writeFixtureWebFile(t *testing.T, fixture serverFixture, name, contents str
 		t.Fatal(err)
 	}
 }
+
+func TestLocalShellCanStartWithoutAccount(t *testing.T) {
+	t.Parallel()
+	fixture := newServerFixture(t)
+	writeFixtureWebFile(t, fixture, "app.html", "Local timer")
+	writeFixtureWebFile(t, fixture, "task-planning.js", "// task planning")
+	for route, want := range map[string]string{"/app?local=1": "Local timer", "/task-planning.js?v=1": "task planning"} {
+		req := httptest.NewRequest(http.MethodGet, route, nil)
+		response := httptest.NewRecorder()
+		fixture.handler.ServeHTTP(response, req)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("local shell %q returned %d: %s", route, response.Code, response.Body.String())
+		}
+	}
+	for _, route := range []string{"/app", "/app?local=1&extra=1", "/app?local=1&local=0", "/app?local=%31"} {
+		req := httptest.NewRequest(http.MethodGet, route, nil)
+		response := httptest.NewRecorder()
+		fixture.handler.ServeHTTP(response, req)
+		if response.Code == http.StatusOK || strings.Contains(response.Body.String(), "Local timer") {
+			t.Fatalf("unexpected guest access for %q", route)
+		}
+	}
+}

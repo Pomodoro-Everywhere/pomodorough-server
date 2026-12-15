@@ -321,7 +321,7 @@ test("migration expired timer presentation and primary control use Core read sta
   view.renderTimer();
   assert.equal(client.state.timer.status, "running", "keep the raw presented source for automatic completion admission");
   assert.equal(client.state.readModel.display.status, "completed");
-  assert.match(elements.timerDetail.textContent, /^NEXT \/ \d+ MIN$/, "completed reading names the next phase length");
+  assert.match(elements.timerDetail.textContent, /^Next \/ \d+ min$/, "completed reading names the next phase length");
   assert.equal(elements.timerToggle.textContent, "Start short break");
   assert.equal(elements.finishButton.disabled, false);
   assert.equal(source.status, "running");
@@ -669,8 +669,8 @@ test("migration timer and preference routes invoke official workspace planners",
   assert.doesNotMatch(source, /buildTimerCommand\(|buildRetargetCommand\(/);
 });
 
-test("migration version provenance is the immutable official 0.51 release", async (t) => {
+test("migration uses the pinned Core version and canonical artifact size", async (t) => {
   const { core } = await prepared(t);
   assert.equal(core.call("core.version", {}).coreVersion, "0.60.0");
-  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 3063356);
+  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 3104350);
 });

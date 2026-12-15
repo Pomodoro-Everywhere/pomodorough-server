@@ -135,6 +135,12 @@ func validateCoreHLCHead(head coreHLC, input coreHLCHeadInput) error {
 	return errors.New("shared HLC head does not reference an input clock")
 }
 
+type coreRejection struct{ operation, reason string }
+
+func (e *coreRejection) Error() string {
+	return fmt.Sprintf("shared core %s: %s", e.operation, e.reason)
+}
+
 func decodeCoreEnvelope(operation string, result []byte, output any) error {
 	decoder := json.NewDecoder(bytes.NewReader(result))
 	decoder.DisallowUnknownFields()
@@ -152,7 +158,7 @@ func decodeCoreEnvelope(operation string, result []byte, output any) error {
 		if envelope.Error == nil || *envelope.Error == "" || len(envelope.Value) != 0 {
 			return fmt.Errorf("decode %s envelope: malformed failure", operation)
 		}
-		return fmt.Errorf("shared core %s: %s", operation, *envelope.Error)
+		return &coreRejection{operation, *envelope.Error}
 	}
 	if envelope.Error != nil || len(envelope.Value) == 0 || bytes.Equal(bytes.TrimSpace(envelope.Value), []byte("null")) {
 		return fmt.Errorf("decode %s envelope: malformed success", operation)

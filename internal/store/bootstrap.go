@@ -238,27 +238,45 @@ func persistBootstrapApplication(ctx context.Context, tx *sql.Tx, strategy strin
 	if err != nil {
 		return 0, false, err
 	}
-	changed := application.operations.changed
-	if strategy == BootstrapReplaceRemote {
-		changed = !slices.Equal(application.before.commands, application.reduction.commands) ||
-			!slices.Equal(application.before.taskOperations, application.reduction.taskOperations) ||
-			!slices.Equal(application.before.durationOperations, application.reduction.durationOperations) ||
-			!slices.Equal(application.before.autoStartOperations, application.reduction.autoStartOperations) ||
-			!equalSelectedTaskOperations(application.before.selectedTaskOperations, application.reduction.selectedTaskOperations)
+	changed, err := application.persistCompletionScope(ctx, tx, strategy)
+	if err != nil {
+		return 0, false, err
 	}
-	changed = changed || projectionChanged
-	if changed {
-		revision, err = safeRevisionIncrement(revision)
-		if err != nil {
-			return 0, false, err
+	if !changed && !projectionChanged {
+		return revision, false, nil
+	}
+	revision, err = safeRevisionIncrement(revision)
+	if err != nil {
+		return 0, false, err
+	}
+	if err := persistReduction(ctx, tx, application.reduction, revision); err != nil {
+		return 0, false, err
+	}
+	return revision, true, nil
+}
+
+// Completion flags belong to the chosen history. Even an identical operation
+// replacement can discard flags and must then advance the account revision.
+func (a bootstrapStrategyApplication) persistCompletionScope(ctx context.Context, tx *sql.Tx, strategy string) (bool, error) {
+	switch strategy {
+	case BootstrapReplaceRemote:
+		cleared, err := pruneTaskCompletions(ctx, tx, nil)
+		return cleared || !a.sameOperations(), err
+	case BootstrapMerge:
+		if a.operations.changed {
+			_, err := pruneTaskCompletions(ctx, tx, a.reduction.tasks)
+			return true, err
 		}
 	}
-	if changed {
-		if err := persistReduction(ctx, tx, application.reduction, revision); err != nil {
-			return 0, false, err
-		}
-	}
-	return revision, changed, nil
+	return a.operations.changed, nil
+}
+
+func (a bootstrapStrategyApplication) sameOperations() bool {
+	return slices.Equal(a.before.commands, a.reduction.commands) &&
+		slices.Equal(a.before.taskOperations, a.reduction.taskOperations) &&
+		slices.Equal(a.before.durationOperations, a.reduction.durationOperations) &&
+		slices.Equal(a.before.autoStartOperations, a.reduction.autoStartOperations) &&
+		equalSelectedTaskOperations(a.before.selectedTaskOperations, a.reduction.selectedTaskOperations)
 }
 
 func recordBootstrapResponse(ctx context.Context, tx *sql.Tx, request BootstrapResolutionRequest, syncRequest SyncRequest, application bootstrapStrategyApplication, revision int64, changed bool, payloadHash [sha256.Size]byte, now time.Time) (SyncResult, error) {

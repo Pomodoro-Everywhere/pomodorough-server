@@ -25,9 +25,10 @@ const shellNavigations = [
   { route: "/", entry: "/", file: "index.html" },
   { route: "/index.html", entry: "/index.html", file: "index.html" },
   { route: "/privacy", entry: "/privacy", file: "privacy.html" },
-  { route: "/app", entry: "/app", file: "app.html" },
+  { route: "/app?local=1", entry: "/app?local=1", file: "app.html" },
+  { route: "/app", entry: "/app?local=1", file: "app.html" },
   // The cached /app page also answers every nested app route.
-  { route: "/app/tasks", entry: "/app", file: "app.html" }
+  { route: "/app/tasks", entry: "/app?local=1", file: "app.html" }
 ];
 const pageAssetSelector = [
   "script[src]",
@@ -123,7 +124,7 @@ test("the precached shell lists every URL once", async () => {
 
 // R55-W07 L2: the cached /app page answers nested app routes too.
 test("page assets are also resolved against a nested app route", () => {
-  assert.ok(shellNavigations.some(({ route, entry }) => route.startsWith("/app/") && entry === "/app"));
+  assert.ok(shellNavigations.some(({ route, entry }) => route.startsWith("/app/") && entry === "/app?local=1"));
 });
 
 // R55-W14: a page the worker precaches must also be answered offline;

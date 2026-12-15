@@ -190,6 +190,11 @@ func (s *Store) syncLocked(ctx context.Context, db *sql.DB, userID string, reque
 	if err != nil {
 		return SyncResult{}, err
 	}
+	if applied.changed && len(request.TaskOperations) > 0 {
+		if _, err := pruneTaskCompletions(ctx, tx, reduced.reduction.tasks); err != nil {
+			return SyncResult{}, err
+		}
+	}
 	projectionChanged, persistedSessions, err := detectTimerProjectionChange(ctx, tx, reduced)
 	if err != nil {
 		return SyncResult{}, err

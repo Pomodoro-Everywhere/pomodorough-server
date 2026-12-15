@@ -46,6 +46,7 @@ func TestOpenAPIRoutesSchemasStatusesAndSecurityMatchServer(t *testing.T) {
 		"/api/v1/bootstrap":                {http.MethodGet, "getBootstrapSnapshot", []string{"200", "401", "403", "409", "429", "500"}, false, "", "200", "application/json", "#/components/schemas/SyncResponse"},
 		"/api/v1/bootstrap/resolve":        {http.MethodPost, "resolveBootstrapHistory", []string{"200", "400", "401", "403", "409", "429", "500"}, false, "#/components/schemas/BootstrapResolutionRequest", "200", "application/json", "#/components/schemas/SyncResponse"},
 		"/api/v1/sync":                     {http.MethodPost, "syncTimer", []string{"200", "400", "401", "403", "409", "429", "500"}, false, "#/components/schemas/SyncRequest", "200", "application/json", "#/components/schemas/SyncResponse"},
+		"/api/v1/task-completions":         {http.MethodPost, "syncTaskCompletions", []string{"200", "400", "401", "403", "409", "429", "500"}, false, "#/components/schemas/TaskCompletionRequest", "200", "application/json", "#/components/schemas/TaskCompletionResponse"},
 		"/api/v1/history":                  {http.MethodGet, "getTimerHistory", []string{"200", "401", "403", "409", "429", "500"}, false, "", "200", "application/json", "#/components/schemas/HistoryResponse"},
 		"/api/v1/stream":                   {http.MethodGet, "streamTimerRevisions", []string{"200", "401", "403", "409", "429", "500"}, false, "", "200", "text/event-stream", ""},
 	}

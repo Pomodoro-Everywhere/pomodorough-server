@@ -49,8 +49,8 @@ async function prepared(t, timing = "before transaction") {
   const current = await fixture(t, "running");
   assert.equal(current.core.call("core.version", {}).coreVersion, "0.60.0");
   const artifact = fs.readFileSync(path.join(__dirname, "pomodorough_core.wasm"));
-  assert.equal(artifact.length, 3063356);
-  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), "e85cd407ec3fdbdd252f4c1de5012971942e83921e84c39a60b971062f2dc629");
+  assert.equal(artifact.length, 3104350);
+  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), "7fda231b3b7bf812765f15e89e60cd46913ef3cadb4e4d16c7958e9c3ce15b83");
   const entered = deferred();
   const release = deferred();
   const completed = deferred();

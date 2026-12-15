@@ -5,6 +5,8 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  const taskPlanning = typeof module === "object" && module.exports
+    ? require("./task-planning.js") : globalThis.PomodoroughTaskPlanning;
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
 
@@ -279,6 +281,10 @@
       const queues = await this.syncStorage.readSyncState(this.use.database());
       context.assertCurrent();
       this.syncStorage.assertAccountOwnership(queues.snapshot, context.ownerId);
+      const board = queues.taskPlanning;
+      if (board && board.ownerId === context.ownerId && (!this.state.taskPlanning || this.state.taskPlanning.version <= board.version)) {
+        this.state.taskPlanning = board;
+      }
       this.state.pending = (queues.commands || []).sort(this.syncCore.compareTimerCommands);
       this.state.pendingTaskOperations = queues.taskOperations || [];
       this.state.pendingDurationOperations = (queues.durationOperations || []).sort(this.use.compareDurationOperations);
@@ -417,6 +423,14 @@
       context.assertCurrent();
       await this.reconciler.acceptSyncResponse(payload, sent, expectedUserId, timing, context, claim);
       context.assertCurrent();
+      const submitted = Object.values(sent).some((queue) => Array.isArray(queue) && queue.length)
+        || Object.keys(this.state.taskPlanning?.pending || {}).length > 0;
+      if (response.headers?.get?.("X-Pomodorough-Task-Completions") === "1") {
+        const more = await taskPlanning.synchronize(this, context);
+        context.assertCurrent();
+        if (more) this.syncAgain = this.syncAgainForce = true;
+      }
+      if (submitted) this.state.lastSyncAt = Date.now();
       if (this.hasPendingOperations()) this.syncAgain = true;
       this.retryDelayMs = 1000;
       this.state.retrying = false;

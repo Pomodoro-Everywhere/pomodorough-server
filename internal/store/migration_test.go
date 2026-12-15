@@ -49,6 +49,7 @@ func TestMigrateVersionOneAddsTaskSchema(t *testing.T) {
 		`SELECT task_id FROM timer_commands LIMIT 0`,
 		`SELECT task_id FROM timer_sessions LIMIT 0`,
 		`SELECT id FROM task_operations LIMIT 0`,
+		`SELECT task_id, done, edit_id, updated_at_ms FROM task_completions LIMIT 0`,
 		`SELECT id FROM duration_operations LIMIT 0`,
 		`SELECT id FROM selected_task_operations LIMIT 0`,
 		`SELECT generation FROM account_metadata WHERE singleton = 1`,

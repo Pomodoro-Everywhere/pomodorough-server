@@ -291,7 +291,7 @@
 
     async activateCachedOwnerOffline(context = this.use.captureAccountContext()) {
       if (!accountOperation.isCurrent(context)) return false;
-      if (this.pendingLocalLogout()) return false;
+      if (this.state.localOnly || this.pendingLocalLogout()) return false;
       const local = this.state.quarantinedLocal;
       if (!this.syncCore.validAccountIncarnation(local?.user?.accountIncarnation)) return false;
       if (!this.syncCore.canUseCachedOwnerOffline({
@@ -509,7 +509,8 @@
         return;
       }
       this.redirecting = true;
-      this.host.location.assign(loginStartUrl(this.host.location, this.pendingSignInToken()));
+      const location = this.host.location?.search === "?local=1" ? { pathname: "/app" } : this.host.location;
+      this.host.location.assign(loginStartUrl(location, this.pendingSignInToken()));
     }
 
     // Only for a sign-out the server confirmed: nothing is left to recover, so
@@ -600,6 +601,7 @@
     }
 
     async restoreSessionAndSync(context) {
+      if (this.state.localOnly) return;
       if (!accountOperation.isCurrent(context)) return;
       if (this.state.ready === false || this.state.logoutRecoveryRequired) return this.resumePendingStartup(context);
       try {
@@ -917,10 +919,42 @@
       }
     }
 
+    async startLocalWorkspace(context) {
+      const { state, use } = this;
+      const local = state.quarantinedLocal;
+      // A guest must never fall through to offline restoration of a cached account.
+      state.localOnly = true;
+      if (!local || this.pendingLocalLogout() || local.user || state.localOwnerId
+        || !state.bootstrapGateOwned || state.bootstrapPending) {
+        await this.releaseRecoveryGate(context);
+        context.assertCurrent();
+        state.bootstrapBlocked = true;
+        state.conflict = use.tr("sync.occupied", {},
+          "This browser already has a workspace. Sign in to sync it or use a separate browser profile for local work.");
+        use.render();
+        return true;
+      }
+      const initialLocalSnapshot = {
+        revision: local.revision, canonicalTimer: null, history: local.baseHistory, tasks: local.baseTasks,
+        durationsMs: local.baseDurationsMs, autoStartBreaks: local.baseAutoStartBreaks,
+        selectedTaskId: local.baseSelectedTaskId, user: null
+      };
+      await this.syncStorage.clearBootstrapGate(use.database(), use.tabId(), { ...context, initialLocalSnapshot });
+      context.assertCurrent();
+      context.publishIdentity(() => use.restoreOwnerState(local));
+      Object.assign(state, {
+        localOnly: true, quarantinedLocal: null, authenticated: false, csrfToken: null,
+        bootstrapBlocked: false, bootstrapGatePersisted: false, bootstrapGateOwned: false
+      });
+      use.render();
+      return true;
+    }
+
     async initializeSession(issuer = this.use.captureAccountContext()) {
       let context = issuer;
       accountOperation.requireBound(context);
       try {
+        if (this.host.location?.search === "?local=1" && await this.startLocalWorkspace(context)) return context;
         const loaded = await this.loadSession(context);
         context = this.authenticatedContexts.get(context) || this.sessionCompletionContexts.get(context) || context;
         if (loaded) {
@@ -1241,7 +1275,8 @@
     pendingOperationCount() {
       return this.state.pending.length + this.state.pendingTaskOperations.length
         + this.state.pendingDurationOperations.length + this.state.pendingAutoStartOperations.length
-        + this.state.pendingSelectedTaskOperations.length;
+        + this.state.pendingSelectedTaskOperations.length
+        + Object.keys(this.state.taskPlanning?.pending || {}).length;
     }
 
     async readPendingQueuesBeforeLogout(context) {

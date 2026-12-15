@@ -183,6 +183,14 @@ var incrementalMigrations = []schemaMigration{
 	}},
 	{version: 8, statements: taskOperationRenameStatements()},
 	{version: 9, statements: canonicalHLCHeadStatements()},
+	{version: 10, statements: []string{
+		`CREATE TABLE task_completions (
+            task_id TEXT PRIMARY KEY,
+            done INTEGER NOT NULL CHECK (done IN (0, 1)),
+            edit_id TEXT NOT NULL,
+            updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 0 AND 9007199254740991)
+        ) STRICT`,
+	}},
 }
 
 // canonicalHLCHeadStatements add the persisted canonical HLC head. Bootstrap

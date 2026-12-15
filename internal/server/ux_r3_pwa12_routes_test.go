@@ -106,13 +106,14 @@ func TestPWA12UnknownPathsShowNotFoundPageForEveryVisitor(t *testing.T) {
 func TestPWA12PublicTranslationsAndPrivateAssets(t *testing.T) {
 	t.Parallel()
 	fixture := pwa12Fixture(t)
-	for _, requestPath := range []string{"/i18n.js?v=12", "/locales/en.json?v=11"} {
+	for _, requestPath := range []string{"/i18n.js?v=12", "/locales/en.json?v=11", "/app.css?v=25"} {
 		if response := pwa12Get(fixture, http.MethodGet, requestPath, false); response.Code != http.StatusOK {
 			t.Fatalf("%s status = %d, want 200 without a session", requestPath, response.Code)
 		}
 	}
-	response := pwa12Get(fixture, http.MethodGet, "/app.css?v=25", false)
-	if response.Code != http.StatusFound || response.Header().Get("Location") != "/auth/google/start?return=%2Fapp.css%3Fv%3D25" {
+	writeFixtureWebFile(t, fixture, "private.css", "body { color: red; }")
+	response := pwa12Get(fixture, http.MethodGet, "/private.css?v=25", false)
+	if response.Code != http.StatusFound || response.Header().Get("Location") != "/auth/google/start?return=%2Fprivate.css%3Fv%3D25" {
 		t.Fatalf("private asset status = %d Location = %q, want the sign-in redirect", response.Code, response.Header().Get("Location"))
 	}
 }

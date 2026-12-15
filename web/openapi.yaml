@@ -626,7 +626,7 @@ paths:
         `lastRevision` reports the client's last observed revision. This version
         always returns the complete canonical snapshot and history. Revision is a
         monotonic canonical-generation number: it increments once when a request
-        inserts one or more operations or when time materializes a changed timer
+        inserts operations, changes task completion state, or materializes a changed timer
         projection, such as deadline completion. Equal revision therefore denotes
         the same canonical snapshot generation and needs no wall-clock tie-break.
 
@@ -648,6 +648,12 @@ paths:
       responses:
         "200":
           description: Mutations reconciled and canonical snapshot returned.
+          headers:
+            X-Pomodorough-Task-Completions:
+              description: Present when a separate task completion exchange is available.
+              schema:
+                type: string
+                enum: ["1"]
           content:
             application/json:
               schema:
@@ -683,6 +689,54 @@ paths:
                 deviceMismatch:
                   value:
                     error: device mismatch
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/v1/task-completions:
+    post:
+      tags: [Timer]
+      operationId: syncTaskCompletions
+      summary: Merge offline completion edits and read the current task flags
+      description: |
+        Send after sync advertises X-Pomodorough-Task-Completions. Send an empty
+        array to read. Submit one edit per task, preserving edit IDs on retries.
+        The latest timestamp wins, with the lowercase edit UUID breaking ties.
+        Only active tasks participate. Reopened tasks remain in the response.
+        An accepted change advances the account revision and notifies subscribers.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRFToken"
+        - in: header
+          name: X-Pomodorough-Account-Incarnation
+          required: true
+          schema:
+            $ref: "#/components/schemas/AccountIncarnation"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCompletionRequest"
+      responses:
+        "200":
+          description: Current flags ordered by task ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCompletionResponse"
+        "400":
+          description: Invalid batch. No changes were committed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing or invalid browser CSRF proof.
+        "409":
+          description: Missing or changed account incarnation, or exhausted revision.
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -1003,6 +1057,46 @@ components:
           type: string
           format: date-time
 
+    TaskCompletion:
+      type: object
+      additionalProperties: false
+      required: [taskId, done, editId, updatedAtMs]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+          description: Task identity from the shared core (UUIDv8).
+        done:
+          type: boolean
+        editId:
+          type: string
+          format: uuid
+          description: UUIDv4 generated once per edit.
+        updatedAtMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9007199254740991
+          description: Unix milliseconds up to five minutes ahead of server time. Zero is reserved for importing legacy completed tasks.
+    TaskCompletionRequest:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/TaskCompletion"
+    TaskCompletionResponse:
+      type: object
+      additionalProperties: false
+      required: [completions]
+      properties:
+        completions:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskCompletion"
     AccountIncarnation:
       type: string
       pattern: "^[a-f0-9]{64}$"

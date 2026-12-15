@@ -16,6 +16,29 @@ The server runs the same Rust WebAssembly reducer as the clients and browser. Go
 
 The existing Go reducers remain test-only compatibility oracles. Production treats Rust output as authoritative and validates its schema, bounds, ordering, and references before persistence. Deliberate SharedCore policy divergence from a legacy Go reducer is accepted; malformed or referentially inconsistent output fails the surrounding transaction closed. The server never falls back to and commits native reducer output.
 
+## Task completion sync
+
+After a successful sync advertises `X-Pomodorough-Task-Completions: 1`, post
+to `/api/v1/task-completions` with the same authentication, CSRF protection
+for cookies and the returned account incarnation in
+`X-Pomodorough-Account-Incarnation`. Older clients can continue using sync
+without sending or overwriting completion state. Keep queued edits on devices
+connected to older servers.
+
+Send `{"changes":[]}` to read, or include up to 256 distinct active tasks
+after their task operations have synced. Each edit carries a UUIDv8 `taskId`,
+a boolean `done`, a fresh UUIDv4 `editId` and `updatedAtMs` in Unix milliseconds.
+Reuse the exact edit on retry. Reserve timestamp zero for importing a local
+completed flag. A new edit may be at most five minutes ahead of server time.
+
+Rust operation `task.completions.v1` returns one winner per edited active task,
+ordered by task ID. The latest timestamp wins, with the larger canonical
+edit ID breaking ties. Reopens survive as false flags so stale offline edits
+cannot undo them. The response contains all winners in `completions`.
+A client must preserve any edits made while the request was in flight.
+The server commits changed winners and the revision together, then publishes
+the revision. Replacing account history clears the previous completion set.
+
 ## Runtime boundary
 
 `internal/sharedcore.Core` compiles the embedded module once. Each call or batch creates one module instance and closes it after dispatch. This keeps linear memory separate between requests while avoiding thousands of interpreter instantiations for a maximum-size task bootstrap.
