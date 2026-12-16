@@ -84,9 +84,9 @@ function installRelease(current, timing) {
 async function prepared(t, timing = "before transaction") {
   const current = await fixture(t, "running");
   const bytes = fs.readFileSync(path.join(__dirname, "pomodorough_core.wasm"));
-  assert.equal(current.core.call("core.version", {}).coreVersion, "0.60.0");
+  assert.equal(current.core.call("core.version", {}).coreVersion, "0.61.0");
   assert.equal(bytes.length, 3104350);
-  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "7fda231b3b7bf812765f15e89e60cd46913ef3cadb4e4d16c7958e9c3ce15b83");
+  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "4335c5002e2371e6ce7ccd459dc64382240a95157cf69a08fbe7bf9aa55cdf2a");
   Object.assign(current, { entered: deferred(), release: deferred(), completed: deferred(), releases: [], events: [], scopes: [],
     originalDatabase: current.stale.use.database() });
   const capture = current.stale.use.captureDatabaseContext;
