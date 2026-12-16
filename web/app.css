@@ -1475,16 +1475,11 @@ main {
   display: none;
 }
 
-.dial[data-phase="long_break"] .sunset,
-.dial[data-phase$="_break"] .daylight {
-  display: none;
-}
-
 .dial:not([data-phase$="_break"]) {
   --phase-light: #fff6b0;
 }
 
-.dial:not([data-phase="long_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
+.dial:not([data-phase$="_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
   color: #0c2446;
 }
 
@@ -1493,7 +1488,7 @@ main {
   --label-gap: min(0.5rem, 2cqi);
 }
 
-.dial:not([data-phase="long_break"]) .dial-center {
+.dial:not([data-phase$="_break"]) .dial-center {
   --dial-shadow: #eef9ff;
 }
 
@@ -1520,6 +1515,14 @@ main {
 .dial:not([data-phase$="_break"]) .foothills { fill: #174562; }
 .dial:not([data-phase$="_break"]) .dial-ticks line { stroke: #244970; }
 
+.dial[data-phase="short_break"] #twilight stop:first-child {
+  stop-color: #0c233c;
+}
+
+.dial[data-phase="short_break"] #twilight stop:nth-child(2) {
+  stop-color: #16394f;
+}
+
 .dial[data-phase="short_break"] #twilight stop:last-child {
   stop-color: #198b94;
 }
@@ -1534,10 +1537,48 @@ main {
   }
 }
 
+.dial :is(.sun, .moon) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 .dial[data-phase$="_break"] .sun,
-.dial:not([data-phase="short_break"]) .planet,
-.dial:not([data-phase="long_break"]) .moon {
-  display: none;
+.dial:not([data-phase$="_break"]) .moon {
+  opacity: 0;
+  transform: translateY(85%) scale(.68);
+}
+
+/* Hold the outgoing ink until the sky darkens, then switch it in one frame.
+   Interpolating the text itself would briefly lose contrast. */
+@media (prefers-reduced-motion: no-preference) {
+  .dial[data-sky-motion] :is(.daylight, .stars, .peaks, .snow, .valley, .foothills) {
+    transition: opacity 1.2s ease-in-out, fill 1.2s ease-in-out;
+  }
+
+  .dial[data-sky-motion] :is(.sun, .moon) {
+    transition: transform .72s cubic-bezier(.18, .75, .28, 1) .48s, opacity .58s ease-out .48s;
+  }
+
+  .dial[data-sky-motion][data-phase$="_break"] .sun,
+  .dial[data-sky-motion][data-phase="focus"] .moon {
+    transition: transform .56s ease-in, opacity .48s ease-in;
+  }
+
+  .dial[data-sky-motion] .dial-face {
+    transition: color 1.2s ease-in-out;
+  }
+
+  .dial[data-sky-motion] .dial-center > * {
+    transition: color 0s .6s, text-shadow 0s .6s;
+  }
+
+  .dial[data-sky-motion] .dial-center > ::before {
+    transition: background-color 0s .6s;
+  }
+
+  .dial[data-sky-motion] .dial-ticks line {
+    transition: stroke 0s .6s;
+  }
 }
 
 /* R56-S06: hide the sky illustration below the 16rem mobile dial floor so
@@ -3653,7 +3694,7 @@ html:has(.floating-timer) { min-width: 0; }
 }
 
 /* The dusk palette preserves the clear area behind the clock digits. */
-.dial[data-theme="dusk"] #daylight stop:first-child { stop-color: #7963b3; }
+.dial[data-theme="dusk"] #daylight stop:first-child { stop-color: #b6b9ff; }
 .dial[data-theme="dusk"] #daylight stop:nth-child(2) { stop-color: #ffc4b2; }
 .dial[data-theme="dusk"] #daylight stop:last-child { stop-color: #ffe7b5; }
 .dial[data-theme="dusk"] .peaks { fill: #8971a1; }

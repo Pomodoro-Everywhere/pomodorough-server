@@ -449,7 +449,7 @@ test("HTML loads declared modules before composition and service worker caches e
     "app-state.js": 14,
     "app-storage.js": 17,
     "app-actions.js": 16, "app-sync.js": 13, "app-bootstrap.js": 9,
-    "app-session.js": 14, "app-view.js": 27
+    "app-session.js": 14, "app-view.js": 28
   };
   for (const file of ["app-runtime.js", "account-operation.js", ...moduleFiles, "app.js"]) {
     const version = scriptVersions[file] || 1;

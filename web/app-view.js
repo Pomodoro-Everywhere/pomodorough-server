@@ -932,11 +932,22 @@
       const x = 16 * position;
       const y = 4 * position * position - 2;
       const transform = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
-      if (this.skyTransform === transform && this.skyPhase === phase) return;
+      const previous = this.skyPhase;
+      const handoff = this.skyReady && previous !== phase && (previous === "focus" || phase === "focus");
+      this.skyReady = this.state.ready;
+      if (this.skyTransform === transform && previous === phase) return;
+      if (handoff && !this.reducedMotion?.matches) {
+        this.elements.dial.dataset.skyMotion = phase;
+        // Carry the light from its last position to the next arc without animating ticks.
+        if (this.phaseSky.animate && this.skyTransform !== transform) {
+          const from = this.host.getComputedStyle(this.phaseSky).transform;
+          this.phaseSky.animate([{ transform: from }, {}], { duration: 1100, easing: "ease-in-out" });
+        }
+      }
       this.skyTransform = transform;
       this.skyPhase = phase;
       const focus = phase === "focus";
-      const night = phase === "long_break" ? 1 - 0.45 * position ** 2 : 0;
+      const night = focus ? 0 : 1 - 0.45 * position ** 2;
       this.daylight.setAttribute("opacity", focus ? 1 : 0);
       this.radiance.setAttribute("opacity", focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night);
       this.phaseSky.setAttribute("transform", transform);

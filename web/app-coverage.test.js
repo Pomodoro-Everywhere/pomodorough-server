@@ -836,7 +836,7 @@ test("view detail line names the next phase length after a completed run", () =>
   assert.equal(fixture.elements.timerDetail.textContent, "paused / 25 min");
 });
 
-test("sunlight stays visible during focus, long breaks show stars and pauses hold the sky still", () => {
+test("sunlight stays visible during focus, both breaks show stars and pauses hold the sky still", () => {
   const { JSDOM } = require("jsdom");
   const document = new JSDOM('<svg><g class="stars"><circle cx="38" cy="18" r=".5"/></g></svg>').window.document;
   const stars = document.querySelector(".stars");
@@ -859,10 +859,12 @@ test("sunlight stays visible during focus, long breaks show stars and pauses hol
     assert.equal(Number(stars.getAttribute("opacity")), Number(visible));
     assert.equal(Number(sky[".phase-sky"].opacity) > 0, !visible);
   }
-  render("running", 0.5, "long_break");
-  assert.ok(Number(stars.firstChild.getAttribute("opacity")) > 0);
-  render("running", 0, "short_break");
-  assert.equal(Number(stars.getAttribute("opacity")), 0);
+  for (const phase of ["short_break", "long_break"]) {
+    render("running", 0.5, phase);
+    assert.ok(Number(stars.firstChild.getAttribute("opacity")) > 0);
+    assert.equal(Number(stars.getAttribute("opacity")), 1);
+    assert.equal(Number(sky[".daylight"].opacity), 0);
+  }
   render("running", 1, "focus", dialFixture(sky, true));
   assert.equal(sky[".phase-sky"].transform, "translate(0.00 -2.00)");
   assert.equal(stars.getAttribute("opacity"), "0");

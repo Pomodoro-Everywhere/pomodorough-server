@@ -1,6 +1,6 @@
 "use strict";
 
-// R56-S06: .phase-sky (sun/planet/moon) must stay visible on standard mobile
+// R56-S06: .phase-sky (sun/moon) must stay visible on standard mobile
 // phones at default 100% text size where .timer-machine .dial resolves to its
 // 16rem..17.5rem range, while still hiding when enlarged text or narrow
 // containers shrink .dial below the safe clearance threshold.
@@ -112,7 +112,7 @@ test("R56-S06 still hides .phase-sky when text enlargement cramps the dial", () 
   }
 });
 
-test("R56-S06 16rem mobile dial clears the zenith sun/planet/moon disc and preserves HTML markup", () => {
+test("R56-S06 16rem mobile dial clears the zenith sun/moon disc and preserves HTML markup", () => {
   // SVG horizon transform="translate(8 8) scale(2.64)" inside 280x280 viewBox;
   // sun cx=50 cy=18 r=4.6 translated by y=-2 at zenith -> bottom = 8 + 20.6*2.64 = 62.38/280.
   const sunZenithBottomRatio = (8 + (18 - 2 + 4.6) * 2.64) / 280;
@@ -125,5 +125,5 @@ test("R56-S06 16rem mobile dial clears the zenith sun/planet/moon disc and prese
     phaseTopRatio > sunZenithBottomRatio,
     `at 16rem mobile dial, .dial-phase top (${(phaseTopRatio * 100).toFixed(1)}%) clears zenith sky (${(sunZenithBottomRatio * 100).toFixed(1)}%)`
   );
-  assert.match(appHtml, /<g class="phase-sky"[\s\S]*?class="sun"[\s\S]*?class="planet"[\s\S]*?class="moon"/);
+  assert.match(appHtml, /<g class="phase-sky"[\s\S]*?class="sun"[\s\S]*?class="moon"/);
 });

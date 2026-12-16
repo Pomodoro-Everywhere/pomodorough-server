@@ -975,6 +975,54 @@ async function checkContrastScene(browser, scene) {
   await context.close();
 }
 
+async function chooseSky(page, phase) {
+  await idle(page, `select ${phase}`);
+  await page.click(`.phase-button[data-phase="${phase}"]`);
+  await until(page, `the dial did not show ${phase}`,
+    (value) => document.querySelector("#dial").dataset.phase === value, phase);
+}
+
+test("Focus stays bright and both breaks use moonlight, with an optional sky transition", async (t) => {
+  const scene = SCENES[2];
+  const { page, context, errors } = await openApp(await launchBrowser(t), scene);
+  t.after(() => context.close());
+  await idleTimer(page);
+  await page.locator(".personal-settings summary").click();
+  await page.locator(".durations summary").click();
+  for (const theme of ["alpine", "dusk"]) {
+    await page.selectOption("#dialTheme", theme);
+    for (const phase of ["focus", "short_break", "long_break"]) {
+      await chooseSky(page, phase);
+      const sky = await page.evaluate(() => {
+        const dial = document.querySelector("#dial");
+        return {
+          layers: [".sun", ".daylight", ".moon", ".stars"].map(
+            (selector) => Number(getComputedStyle(dial.querySelector(selector)).opacity)),
+          moving: dial.querySelector(".dial-face").getAnimations({ subtree: true }).length
+        };
+      });
+      assert.deepEqual(sky.layers, phase === "focus" ? [1, 1, 0, 0] : [0, 0, 1, 1]);
+      assert.equal(sky.moving, 0, "reduced motion snaps to the new phase");
+      await shot(page, scene, `${theme}-${phase}`);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    window.skyTransitions = [];
+    document.querySelector(".dial-face").addEventListener("transitionrun", (event) => {
+      if (event.propertyName === "opacity") window.skyTransitions.push(event.target.getAttribute("class"));
+    });
+  });
+  await chooseSky(page, "focus");
+  await until(page, "missing sunrise layers", () =>
+    ["daylight", "sun", "moon", "stars"].every((name) => window.skyTransitions.includes(name)));
+  await page.evaluate(() => Promise.all(document.querySelector(".dial-face")
+    .getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  assert.equal(await page.locator(".sun").evaluate((el) => getComputedStyle(el).opacity), "1");
+  await synchronized(page, "restored focus");
+  assert.deepEqual(errors, []);
+});
+
 test("Dial theme, rain and duration presets survive a reload on this device", async (t) => {
   const { page, context, errors } = await openApp(await launchBrowser(t), SCENES[2]);
   t.after(() => context.close());
@@ -1120,8 +1168,21 @@ test("Focus mode starts from a task and keeps pause and finish reachable", async
   assert.ok(await page.isVisible("#focusDuration"));
   await page.click("#timerToggle");
   await until(page, "task pause failed", () => window.PomodoroughAppTest.state.timer.status === "paused");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    window.skyChanges = 0;
+    document.querySelector(".daylight").addEventListener("transitionrun", (event) => {
+      if (event.propertyName === "opacity") window.skyChanges++;
+    });
+  });
   await page.click("#finishButton");
   await synchronized(page, "after task focus");
+  await until(page, "sunset missing when the task finished", () => window.skyChanges === 1
+    && document.querySelector("#dial").dataset.phase.endsWith("_break"));
+  await page.evaluate(() => Promise.all(document.querySelector(".dial-face")
+    .getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  assert.equal(await page.evaluate(() => window.skyChanges), 1);
+  assert.equal(await page.locator(".moon").evaluate((el) => getComputedStyle(el).opacity), "1");
   assert.deepEqual(errors, []);
 });
 
