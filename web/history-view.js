@@ -61,6 +61,53 @@
     return blocks.sort((a, b) => a.start - b.start);
   }
 
+  function dailyText(view, rows, day) {
+    const { count, durationMs } = focusSummary(rows, dayRange(day));
+    const time = view.formatTaskDuration(durationMs);
+    return view.use.tr("history.daily", { time, count }, `${time} focused · Sessions completed: ${count}`);
+  }
+
+  function weekTotals(rows, day) {
+    const totals = new Map();
+    for (let days = 7; days > 0; days--) {
+      const start = new Date(dayRange(day, days).start);
+      totals.set(dayKey(start), { date: start, durationMs: 0 });
+    }
+    for (const row of rows) {
+      if (row.phase !== "focus" || (row.status && row.status !== "completed")) continue;
+      const total = totals.get(dayKey(new Date(endTime(row))));
+      if (total) total.durationMs += elapsed(row);
+    }
+    return Array.from(totals.values());
+  }
+
+  function renderWeek(view, rows, day) {
+    const trend = view.document.getElementById("weekTrend");
+    if (!trend) return;
+    const days = weekTotals(rows, day);
+    const peak = Math.max(1, ...days.map((item) => item.durationMs));
+    const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+    const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: "full" });
+    trend.replaceChildren(...days.map(({ date, durationMs }) => {
+      const button = view.document.createElement("button");
+      const meter = view.document.createElement("meter");
+      meter.setAttribute("aria-hidden", "true");
+      meter.max = peak;
+      meter.value = durationMs;
+      const duration = view.formatTaskDuration(durationMs);
+      button.type = "button";
+      button.dataset.day = dayKey(date);
+      button.setAttribute("aria-label", calendar.format(date) + " · " + duration);
+      button.append(weekday.format(date), meter, duration);
+      button.onclick = () => {
+        view.document.getElementById("historyDay").value = dayKey(date);
+        view.document.getElementById("allSessions").checked = false;
+        view.renderHistory();
+      };
+      return button;
+    }));
+  }
+
   function renderSummary(view, rows, titles) {
     const { document, use } = view;
     const summary = focusSummary(rows, dayRange(dayKey(), 7));
@@ -105,12 +152,49 @@
     return button;
   }
 
+  // Fit the visible span in elapsed time. Local days can cross a clock change.
+  function fitDay(blocks, range, fullDay) {
+    const duration = range.end - range.start;
+    const left = fullDay ? 0 : blocks.reduce((min, block) => Math.min(min, block.left), 1);
+    const right = fullDay ? 1 : blocks.reduce((max, block) => Math.max(max, block.right), 0);
+    if (right <= left) return { ...range, blocks };
+    const scale = (x) => (x - left) / (right - left);
+    return {
+      start: range.start + Math.round(duration * left),
+      end: range.start + Math.round(duration * right),
+      blocks: blocks.map((block) => ({ ...block, left: scale(block.left), right: scale(block.right) }))
+    };
+  }
+
+  function timeAxis(document, span, range) {
+    const axis = document.getElementById("dayAxis");
+    if (!axis) return;
+    const short = span.end - span.start < 120_000;
+    const clock = new Intl.DateTimeFormat(undefined, {
+      hour: "2-digit", minute: "2-digit", second: short ? "2-digit" : undefined, hourCycle: "h23"
+    });
+    const times = short ? [span.start, span.end] : [span.start, (span.start + span.end) / 2, span.end];
+    axis.hidden = !span.blocks.length;
+    axis.replaceChildren(...times.map((time) => {
+      const label = document.createElement("span");
+      label.textContent = time === range.end ? "24:00" : clock.format(time);
+      return label;
+    }));
+  }
+
   function renderDay(view, rows, titles, day) {
     const { use, document } = view;
     const chart = document.getElementById("dayChart");
     const detail = document.getElementById("sessionDetail");
     const lanes = [];
-    const blocks = intervals(rows, day);
+    const range = dayRange(day);
+    const full = document.getElementById("fullDay");
+    const span = fitDay(intervals(rows, day), range, full?.checked);
+    const blocks = span.blocks;
+    timeAxis(document, span, range);
+    if (full) full.disabled = !blocks.length;
+    const summary = document.getElementById("dailySummary");
+    if (summary) summary.textContent = dailyText(view, rows, day);
     for (const block of blocks) {
       let lane = lanes.find((item) => item.end <= block.left);
       if (!lane) {
@@ -127,19 +211,45 @@
     chart.replaceChildren(...lanes.map(({ node }) => node));
   }
 
-  function render(view, rows, titles) {
-    const input = view.document?.getElementById?.("historyDay");
-    if (!input) return;
-    const today = dayKey();
-    if (!input.value || input.value === view.lastToday) input.value = today;
-    view.lastToday = today;
-    input.onchange = () => render(view, rows, titles);
-    renderSummary(view, rows, titles);
-    const signature = JSON.stringify([input.value, Array.from(titles), rows]);
-    if (view.chartSignature === signature) return;
-    view.chartSignature = signature;
-    renderDay(view, rows, titles, input.value);
+  function refreshCharts(view, rows, titles, today, day, fullDay) {
+    const signature = JSON.stringify([today, Array.from(titles), rows]);
+    if (view.weekSignature !== signature) {
+      view.weekSignature = signature;
+      renderSummary(view, rows, titles);
+      renderWeek(view, rows, today);
+      const tasksToday = view.document.getElementById("tasksToday");
+      if (tasksToday) tasksToday.textContent = dailyText(view, rows, today);
+      view.chartSignature = null;
+    }
+    const chart = day + ":" + fullDay;
+    if (view.chartSignature !== chart) {
+      view.chartSignature = chart;
+      renderDay(view, rows, titles, day);
+      for (const button of view.document.querySelectorAll("#weekTrend button")) {
+        button.setAttribute("aria-pressed", String(button.dataset.day === day));
+      }
+    }
   }
 
-  return Object.freeze({ dayKey, dayRange, focusSummary, intervals, render });
+  function render(view, rows, titles) {
+    const input = view.document?.getElementById?.("historyDay");
+    if (!input) return rows;
+    const today = dayKey();
+    const full = view.document.getElementById("fullDay");
+    const all = view.document.getElementById("allSessions");
+    if (!input.value || input.value === view.lastToday) input.value = today;
+    view.lastToday = today;
+    input.onchange = () => {
+      if (all) all.checked = false;
+      view.renderHistory();
+    };
+    if (full) full.onchange = () => view.renderHistory();
+    if (all) all.onchange = () => view.renderHistory();
+    refreshCharts(view, rows, titles, today, input.value, full?.checked);
+    if (!all || all.checked) return rows;
+    const range = dayRange(input.value);
+    return rows.filter((row) => endTime(row) >= range.start && endTime(row) < range.end);
+  }
+
+  return Object.freeze({ dayKey, dayRange, focusSummary, intervals, render, weekTotals, fitDay, elapsed });
 });

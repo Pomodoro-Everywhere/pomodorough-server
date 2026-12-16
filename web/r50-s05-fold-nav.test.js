@@ -82,7 +82,7 @@ test("R50-S05 tabs wrap and shrink instead of escaping the segment", () => {
   assert.match(label, /overflow-wrap:\s*anywhere/);
 });
 
-test("R50-S05 narrow folds stack, phone tabs keep both labels on one row", () => {
+test("R50-S05 narrow folds stack, phone tabs keep all labels on one row", () => {
   const nav = blockOf("@container (max-width: 18rem)", appCss.indexOf("/* Keep bottom tabs"));
   const [phone, fold] = nav.split("@media (width > 640px)");
   assert.match(phone, /@media \(max-width: 640px\)/);
@@ -124,7 +124,7 @@ test("R50-S05 roving tabindex, arrows, Home/End, and clicks survive the reflow",
   assertScreen(f, "timer");
   assert.equal(f.document.activeElement, f.document.body);
   f.elements.timerTab.focus();
-  for (const [key, screen] of [["ArrowRight", "tasks"], ["ArrowLeft", "tasks"], ["End", "tasks"], ["Home", "timer"]]) {
+  for (const [key, screen] of [["ArrowRight", "tasks"], ["ArrowLeft", "history"], ["End", "history"], ["Home", "timer"]]) {
     f.elements.timerTab.focus();
     f.elements.timerTab.dispatchEvent(new f.dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     assertScreen(f, screen);
@@ -160,13 +160,14 @@ test("R50-S05 tab identity, selection style, and narrow fallback are preserved",
   assert.match(appHtml, /<div role="tablist" aria-label="Workspace"/);
   assert.match(appHtml, /id="timerTab"[^>]*role="tab"[^>]*aria-selected="true"[^>]*aria-controls="timerScreen"/);
   assert.match(appHtml, /id="tasksTab"[^>]*role="tab"[^>]*aria-selected="false"[^>]*aria-controls="tasksScreen"/);
+  assert.match(appHtml, /id="historyTab"[^>]*role="tab"[^>]*aria-selected="false"[^>]*aria-controls="historyScreen"/);
   assert.match(appHtml, /<a id="skipTimerLink" class="skip-link" href="#timer-workbench"/);
   assert.match(appCss, /\.screen-nav button\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--platform\)/);
   assert.match(appCss, /\.screen-nav button\[aria-selected="true"\] svg\s*\{[^}]*color:\s*var\(--ticket\)/);
   const narrowStart = appCss.indexOf("@media (max-width: 640px)");
   assert.ok(narrowStart >= 0, "narrow fallback exists");
   const narrow = appCss.slice(narrowStart, narrowStart + 3000);
-  assert.match(narrow, /\.screen-nav \[role="tablist"\]\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(narrow, /\.screen-nav \[role="tablist"\]\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(narrow, /\.screen-nav button\s*\{[^}]*min-width:\s*0/);
   assert.match(appCss, /\.skip-link:focus\s*\{[^}]*transform:\s*translateY\(0\)/);
 });

@@ -75,7 +75,7 @@ for (const screen of ["timer", "tasks"]) {
 
 test("R43-S07 skip preserves arrow, Home, End and click tab navigation after repeated focus transfers", (t) => {
   const f = fixture(t);
-  for (const [key, screen] of [["End", "tasks"], ["Home", "timer"], ["ArrowRight", "tasks"], ["ArrowLeft", "tasks"]]) {
+  for (const [key, screen] of [["End", "history"], ["Home", "timer"], ["ArrowRight", "tasks"], ["ArrowLeft", "history"]]) {
     f.elements.timerTab.focus();
     f.elements.timerTab.dispatchEvent(new f.dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     assertScreen(f, screen);

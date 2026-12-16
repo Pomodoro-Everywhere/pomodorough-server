@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#142c5c" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#d7efff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0c1b39" media="(prefers-color-scheme: dark)">
   <meta name="description" content="A local-first focus timer that continues across your devices.">
   <meta name="pomodorough-version" content="0.61.0">
@@ -12,7 +12,7 @@
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=39">
+  <link rel="stylesheet" href="/app.css?v=40">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=12" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -22,7 +22,7 @@
   <script src="/workspace-core.js?v=2" defer></script>
   <script src="/workspace-transaction.js?v=4" defer></script>
   <script src="/sync-storage.js?v=38" defer></script>
-  <script src="/i18n.js?v=13" defer></script>
+  <script src="/i18n.js?v=14" defer></script>
   <script src="/app-runtime.js?v=1" defer></script>
   <script src="/account-operation.js?v=1" defer></script>
   <script src="/app-state.js?v=14" defer></script>
@@ -32,9 +32,10 @@
   <script src="/app-sync.js?v=13" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
   <script src="/app-session.js?v=14" defer></script>
-  <script src="/history-view.js?v=1" defer></script>
-  <script src="/app-view.js?v=26" defer></script>
-  <script src="/app.js?v=51" defer></script>
+  <script src="/timer-preferences.js?v=1" defer></script>
+  <script src="/history-view.js?v=2" defer></script>
+  <script src="/app-view.js?v=27" defer></script>
+  <script src="/app.js?v=52" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
@@ -146,6 +147,12 @@
             <path d="m3 6 2 2 4-4m-6 9 2 2 4-4m-6 9 2 2 4-4M13 6h8m-8 7h8m-8 7h8"/>
           </svg>
           <strong data-i18n="nav.tasks">Tasks</strong>
+        </button>
+        <button id="historyTab" type="button" role="tab" aria-selected="false" aria-controls="historyScreen" data-screen-button="history" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5v5h5M4 10a9 9 0 1 1 1 7M12 7v5l4 2"/>
+          </svg>
+          <strong data-i18n="history.title">History</strong>
         </button>
       </div>
     </nav>
@@ -278,6 +285,7 @@
         <strong id="runningTask" dir="auto"></strong>
         <p id="timerInstruction" class="timer-instruction"></p>
 
+        <p class="timer-hint" id="sessionReceipt" role="status" hidden></p>
         <p class="timer-hint" id="finishHint" hidden data-i18n="timer.finishHint">Finish counts elapsed focus time. Cancel leaves it out of completed focus totals.</p>
         <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
           <button id="timerToggle" class="action-primary" type="button" data-i18n="timer.startFocus">Start focus</button>
@@ -286,7 +294,7 @@
           <button id="cancelButton" aria-describedby="finishHint" class="action-key action-danger" type="button" disabled hidden data-i18n="action.cancel">Cancel</button>
           <button id="clearButton" class="action-clear" type="button" disabled hidden data-i18n="action.stopSound">Stop sound</button>
         </div>
-        <p class="timer-hint" id="breakCountdown"></p>
+
         <div class="timer-tools">
           <button id="showControls" class="text-button" type="button" aria-controls="durationForm" hidden data-i18n="timer.showControls">Show controls</button>
           <button id="popOut" class="text-button" type="button" hidden data-i18n="timer.popOut">Pop out timer</button>
@@ -294,7 +302,7 @@
         <p id="completionLimit" class="completion-limit" role="note" data-i18n="timer.completionLimit">Completion sound and notifications require an active browser or installed PWA. Overdue timers reconcile when you reopen it.</p>
       </article>
 
-      <div id="durationForm" class="recipe-rail" role="group" aria-label="Timer durations" data-i18n-aria-label="pattern.durations">
+      <div id="durationForm" class="recipe-rail" role="group" aria-label="Timer settings" data-i18n-aria-label="pattern.durations">
         <button type="button" id="continueTask" class="text-button" hidden></button>
         <label class="task-selector-row" for="taskSelector">
           <span>
@@ -308,7 +316,7 @@
 
         <details class="durations">
           <summary class="rail-heading">
-            <strong data-i18n="pattern.durations">Timer durations</strong>
+            <strong data-i18n="pattern.durations">Timer settings</strong>
             <span class="duration-preview" dir="ltr"></span>
           </summary>
           <small data-i18n="pattern.nextTimer">Changes apply to the next timer; controls lock while a timer is active.</small>
@@ -360,12 +368,24 @@
               </div>
             </div>
           </fieldset>
+          <section class="preset-tools" aria-labelledby="presetsTitle">
+            <strong id="presetsTitle" data-i18n="personal.presets">Saved on this browser</strong>
+            <small data-i18n="personal.order">Focus · Short break · Long break (minutes)</small>
+            <div class="preset-actions">
+              <select id="savedPresets" aria-labelledby="presetsTitle" dir="ltr" hidden></select>
+              <button id="applyPreset" class="text-button" type="button" data-i18n="personal.apply" hidden>Apply</button>
+              <button id="removePreset" class="text-button" type="button" data-i18n="personal.remove" hidden>Remove</button>
+              <button id="savePreset" class="text-button" type="button" data-i18n="personal.save">Save current durations</button>
+            </div>
+            <small id="presetStatus" role="status"></small>
+          </section>
+          <small data-i18n="personal.sync">When signed in, active durations and auto-start sync across devices. Saved presets stay in this browser.</small>
         </details>
 
         <label class="auto-start-row">
           <span class="auto-start-copy">
             <strong data-i18n="pattern.autoStart">Auto-start breaks</strong>
-            <small data-i18n="pattern.autoStart.detail">Short after focus. Long every fourth completed focus.</small>
+            <small data-i18n="pattern.autoStart.detail">A short break after each focus session. A long break after 4 sessions.</small>
           </span>
           <span class="auto-start-toggle">
             <input id="autoStartBreaks" type="checkbox" role="switch">
@@ -375,6 +395,20 @@
           </span>
         </label>
 
+        <details class="personal-settings">
+          <summary class="rail-heading" data-i18n="personal.title">Dial and sound</summary>
+          <label><span data-i18n="personal.theme">Dial theme</span>
+            <select id="dialTheme">
+              <option value="alpine" data-i18n="personal.alpine">Alpine</option>
+              <option value="dusk" data-i18n="personal.dusk">Dusk</option>
+            </select>
+          </label>
+          <label><input id="focusRain" type="checkbox">
+            <span data-i18n="personal.rain">Soft rain during focus</span>
+          </label>
+          <small data-i18n="personal.local">Only in this browser. Rain plays while this tab is visible.</small>
+          <small id="personalStatus" role="status"></small>
+        </details>
         <button class="text-button" id="enableAlerts" type="button" hidden data-i18n="timer.enableAlerts">Enable notifications</button>
         <p id="appVersion" class="app-version">Version 0.61.0</p>
 
@@ -386,35 +420,44 @@
       </div>
       </section>
 
-      <section class="history-strip" aria-labelledby="history-title">
-        <header class="history-heading">
-          <div>
-            <h2 id="history-title" data-i18n="history.title">History</h2>
-          </div>
-          <output id="historyCount" class="history-count" aria-label="Session count" data-i18n-aria-label="history.count">000</output>
-        </header>
-        <section class="week-report" aria-labelledby="weekSummary">
-          <h3 id="weekSummary"></h3>
-          <ol id="weekTasks" hidden></ol>
-        </section>
-        <section class="daily-schedule" aria-labelledby="dailyTitle">
+    </div>
+
+    <section id="historyScreen" class="history-strip" role="tabpanel" aria-labelledby="historyTab" hidden>
+      <header class="history-heading">
+        <div><h1 id="history-title" data-i18n="history.title">History</h1></div>
+        <output id="historyCount" class="history-count" aria-label="Session count" data-i18n-aria-label="history.count">000</output>
+      </header>
+      <section class="daily-schedule" aria-labelledby="dailyTitle">
+        <div class="schedule-tools">
           <label for="historyDay" id="dailyTitle" data-i18n="history.timetable">Daily timetable</label>
           <input id="historyDay" type="date">
-          <div dir="ltr" class="day-axis" aria-hidden="true"><span>00:00</span><span>12:00</span><span>24:00</span></div>
-          <div dir="ltr" id="dayChart"></div>
-          <p id="sessionDetail" role="status"></p>
-        </section>
-        <ol id="historyList" class="history-list">
-          <li class="history-empty"><strong data-i18n="history.empty">No sessions yet</strong><span data-i18n="history.empty.detail">Your first run appears here.</span></li>
-        </ol>
+          <label><input id="fullDay" type="checkbox"> <span data-i18n="history.full">Show full day</span></label>
+        </div>
+        <h2 id="dailySummary"></h2>
+        <div dir="ltr" id="dayAxis" class="day-axis" aria-hidden="true"></div>
+        <div dir="ltr" id="dayChart"></div>
+        <p id="sessionDetail" role="status"></p>
       </section>
-    </div>
+      <section class="week-report" aria-labelledby="weekSummary">
+        <h2 id="weekSummary"></h2>
+        <div id="weekTrend"></div>
+        <ol id="weekTasks" hidden></ol>
+      </section>
+      <div class="schedule-tools">
+        <h2 data-i18n="history.sessions">Sessions</h2>
+        <label><input id="allSessions" type="checkbox" checked> <span data-i18n="history.all">All dates</span></label>
+      </div>
+      <ol id="historyList" class="history-list">
+        <li class="history-empty"><strong data-i18n="history.empty">No sessions yet</strong><span data-i18n="history.empty.detail">Your first session appears here.</span></li>
+      </ol>
+    </section>
 
     <section id="tasksScreen" class="tasks-screen" role="tabpanel" aria-labelledby="tasksTab tasks-title" hidden>
       <header class="tasks-heading">
         <div>
           <h1 id="tasks-title" data-i18n="tasks.title">Task board</h1>
-          <p data-i18n="tasks.intro">Add a task, then assign it before starting a focus run. Recreating the same name restores its history.</p>
+          <p id="tasksToday"></p>
+          <p data-i18n="tasks.intro">Tasks and completion sync when signed in. Today pins, order and estimates stay in this browser.</p>
         </div>
         <output id="taskCount" class="history-count" aria-label="Active task count" data-i18n-aria-label="tasks.count">00</output>
       </header>
@@ -432,6 +475,15 @@
         <input id="taskSearch" type="search" autocomplete="off">
         <button id="toggleBacklog" type="button" aria-expanded="true" aria-controls="taskList" hidden></button>
       </div>
+      <form id="estimateForm" class="task-form" hidden novalidate>
+        <label id="estimateLabel" for="estimateInput"></label>
+        <div class="estimate-actions">
+          <input id="estimateInput" inputmode="numeric" autocomplete="off" aria-describedby="estimateError">
+          <button type="submit" data-i18n="action.save">Save</button>
+          <button id="cancelEstimate" type="button" data-i18n="action.cancel">Cancel</button>
+        </div>
+        <p id="estimateError" role="alert" hidden></p>
+      </form>
       <div class="task-board" aria-live="polite">
         <div class="task-board-head" aria-hidden="true">
           <span data-i18n="tasks.column.task">Task</span>
@@ -441,7 +493,7 @@
         </div>
         <button type="button" id="completedTasks" aria-expanded="false" hidden></button>
         <div id="taskList" class="task-list">
-          <p class="task-empty"><strong data-i18n="tasks.empty">No tasks yet</strong><span data-i18n="tasks.empty.detail">Add a task, then assign it before starting focus.</span></p>
+          <p class="task-empty"><strong data-i18n="tasks.empty">No tasks yet</strong><span data-i18n="tasks.empty.detail">Add a task to start your first focus session.</span></p>
         </div>
       </div>
     </section>

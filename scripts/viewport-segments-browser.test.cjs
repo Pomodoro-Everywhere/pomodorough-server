@@ -983,13 +983,16 @@ const APP_STATES = [
     for (const title of ["Write quarterly report", APP_LONG_TASK]) await addAppTask(page, title);
   }],
   ["task rename", async (page) => {
+    await page.locator("#taskList .task-more").first().click();
     await page.locator("#taskList .task-rename").first().click();
     await page.waitForSelector("#taskList .task-rename-input");
   }],
   ["undo toast", async (page) => {
     await page.locator("#taskList .task-rename-cancel").first().click();
     await addAppTask(page, "Disposable");
-    await page.locator("#taskList .task-row", { hasText: "Disposable" }).locator(".task-delete").click();
+    const disposable = page.locator("#taskList .task-row", { hasText: "Disposable" });
+    await disposable.locator(".task-more").click();
+    await disposable.locator(".task-delete").click();
     await page.waitForSelector("#undoToast:not([hidden])");
   }],
   ["notice", async (page) => {
@@ -1022,6 +1025,7 @@ const APP_STATES = [
   ["history", async (page) => {
     await page.locator("#timerTab").click();
     await page.locator("#finishButton").click();
+    await page.locator("#historyTab").click();
     await page.waitForSelector("#historyList .history-item");
   }],
 ];

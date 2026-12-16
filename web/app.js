@@ -22,7 +22,7 @@
     "bootstrapDialog", "bootstrapTitle", "bootstrapSummary",
     "bootstrapChoices", "bootstrapConfirmation", "bootstrapConfirmationTitle",
     "bootstrapConfirmationMessage", "bootstrapConfirm", "bootstrapCancel", "bootstrapError",
-    "bootstrapSignOutError", "bootstrapRetry", "bootstrapSignOut", "timerScreen", "tasksScreen", "durationForm",
+    "bootstrapSignOutError", "bootstrapRetry", "bootstrapSignOut", "timerScreen", "tasksScreen", "historyScreen", "durationForm",
     "autoStartBreaks", "appVersion", "taskSelector", "dial", "dialTicks", "dialProgress", "phaseLabel",
     "timerDisplay", "timerDetail", "longBreakProgress", "timerInstruction", "completionLimit", "timerToggle",
     "skipButton", "finishButton", "cancelButton", "clearButton", "historyList", "historyCount", "taskForm",
@@ -76,7 +76,6 @@
       scrollTo: (options) => page.scrollTo?.(options),
       AudioContext: root.AudioContext || root.webkitAudioContext,
       fetch: (...args) => root.fetch(...args),
-      prompt: (...args) => page.prompt(...args), confirm: (...args) => page.confirm(...args),
       setTimeout: (...args) => page.setTimeout(...args), clearTimeout: (...args) => page.clearTimeout(...args),
       setInterval: (...args) => page.setInterval(...args), clearInterval: (...args) => page.clearInterval(...args),
       addEventListener: (...args) => page.addEventListener(...args)

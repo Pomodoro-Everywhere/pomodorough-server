@@ -118,7 +118,9 @@ async function addTask(page, title) {
 }
 
 async function renameTask(page, title, draft) {
-  await taskRow(page, title).locator(".task-rename").click();
+  const row = taskRow(page, title);
+  if (await row.locator(".task-rename").isHidden()) await row.locator(".task-more").click();
+  await row.locator(".task-rename").click();
   const input = page.locator(".task-rename-input");
   await input.fill(draft);
   await input.press("Enter");

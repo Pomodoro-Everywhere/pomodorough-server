@@ -5,9 +5,10 @@ const { randomUUID, webcrypto } = require("node:crypto");
 const test = require("node:test");
 const { JSDOM } = require("jsdom");
 const { fixture, seedMeta, snapshot, storage, switchOwner } = require("./test/account-ownership-fixture.js");
-const { viewFixture, waitFor } = require("./test/ux-view-fixture.js");
+const { viewFixture, waitFor, setVisibility } = require("./test/ux-view-fixture.js");
 const planning = require("./task-planning.js");
 const history = require("./history-view.js");
+const preferences = require("./timer-preferences.js");
 
 const taskId = "a5c13f48-1c2f-8b12-9621-583881f641a3";
 const otherTask = "de44954b-a525-8d81-a571-9797ef659af8";
@@ -164,17 +165,24 @@ async function taskPage(t, timerStatus = null) {
 }
 
 test("today survives backlog collapse and search still finds the other task", async (t) => {
-  const { document, elements, state, host } = await taskPage(t);
+  const { document, elements, state } = await taskPage(t);
   const row = () => document.querySelector(".task-name").closest("[data-task-id]");
   const id = row().dataset.taskId;
   const other = state.tasks.find((task) => task.id !== id);
+  assert.equal(row().querySelector(".task-extra").hidden, true);
+  row().querySelector(".task-more").click();
   row().querySelector(".task-pin").click();
   await waitFor(() => state.taskPlanning.pins[id], "pinned task");
   elements.toggleBacklog.click();
   assert.equal(document.querySelectorAll(".task-name").length, 1);
   assert.equal(row().dataset.taskId, id);
-  host.prompt = () => "4";
   row().querySelector(".task-estimate").click();
+  assert.equal(document.activeElement, elements.estimateInput);
+  elements.estimateInput.value = "2.5";
+  elements.estimateForm.requestSubmit();
+  assert.equal(elements.estimateError.hidden, false);
+  elements.estimateInput.value = "4";
+  elements.estimateForm.requestSubmit();
   await waitFor(() => row().textContent.includes("0 of 4"), "task estimate");
   elements.taskSearch.value = other.title;
   elements.taskSearch.dispatchEvent(new document.defaultView.Event("input"));
@@ -222,6 +230,19 @@ test("history keeps deleted tasks readable but disables repeat and shows interru
   assert.equal(block.getAttribute("aria-pressed"), "true");
 });
 
+test("cycle progress has one visual cue and a spoken count", async (t) => {
+  const { document, elements, state, view } = await taskPage(t, "paused");
+  const timer = view.displayTimer();
+  const display = view.timerDisplayView(timer, "paused");
+  state.readModel = { ...state.readModel, cadence: { ...state.readModel?.cadence, longBreakProgress: 3 } };
+  view.renderTimerClock(timer, display);
+  const progress = elements.longBreakProgress;
+  assert.equal(progress.textContent, "●●●○");
+  assert.match(progress.getAttribute("aria-label"), /3 of 4/);
+  assert.equal(progress.hasAttribute("data-count"), false);
+  assert.equal(document.getElementById("breakCountdown"), null);
+});
+
 test("picture-in-picture mirrors the existing timer control and closes with its owner", async (t) => {
   const { host, elements, state, view } = await taskPage(t, "paused");
   const popup = new JSDOM("<!doctype html>").window;
@@ -244,4 +265,178 @@ test("picture-in-picture mirrors the existing timer control and closes with its 
   state.bootstrapBlocked = true;
   view.renderTimer();
   assert.equal(closed, true);
+});
+
+function finishedSession(date, overrides = {}) {
+  return { id: randomUUID(), timerId: randomUUID(), phase: "focus", status: "completed",
+    completedAt: date.toISOString(), plannedDurationMs: 1_500_000, elapsedMs: 35_000, ...overrides };
+}
+
+test("History fits short sessions, switches to full day and filters by a week bar", async (t) => {
+  const { state, elements, view } = await taskPage(t);
+  const today = new Date();
+  today.setHours(12, 15, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  state.history = [finishedSession(today), finishedSession(yesterday, { elapsedMs: 300_000 }),
+    finishedSession(yesterday, { status: "cancelled" })];
+  view.setupScreenNavigation();
+  elements.historyTab.click();
+  view.renderHistory();
+  assert.equal(elements.historyScreen.hidden, false);
+  assert.equal(elements.tasksScreen.hidden, true);
+  assert.equal(elements.timerScreen.hidden, true);
+  assert.equal(elements.historyCount.textContent, "003");
+  assert.match(elements.dailySummary.textContent, /35 s.*1/);
+  assert.equal(elements.dayChart.querySelector("button").style.inlineSize, "100%");
+  assert.notEqual(elements.dayAxis.firstChild.textContent, elements.dayAxis.lastChild.textContent);
+  elements.fullDay.click();
+  assert.equal(elements.dayAxis.lastChild.textContent, "24:00");
+  assert.ok(parseFloat(elements.dayChart.querySelector("button").style.inlineSize) < 1);
+  const days = elements.weekTrend.querySelectorAll("button");
+  assert.equal(days.length, 7);
+  assert.equal(days[5].querySelector("meter").value, 300_000);
+  days[5].click();
+  assert.equal(elements.historyDay.value, history.dayKey(yesterday));
+  assert.equal(days[5].getAttribute("aria-pressed"), "true");
+  assert.equal(elements.historyCount.textContent, "002");
+  assert.match(elements.dailySummary.textContent, /5 min.*1/);
+  elements.allSessions.click();
+  assert.equal(elements.historyCount.textContent, "003");
+});
+
+test("Use next keeps the paused session and task completion unchanged", async (t) => {
+  const { document, elements, state } = await taskPage(t, "paused");
+  const next = document.querySelector(".task-next");
+  const id = next.closest(".task-row").dataset.taskId;
+  const current = state.timer.taskId;
+  next.click();
+  await waitFor(() => state.selectedTaskId === id, "saved next task");
+  assert.equal(state.timer.taskId, current);
+  assert.equal(state.timer.status, "paused");
+  assert.equal(elements.assignmentDialog.open, false);
+  assert.equal(state.taskPlanning.edits[id], undefined);
+  assert.equal(document.querySelector(".task-next[aria-pressed=true]").closest(".task-row").dataset.taskId, id);
+});
+
+test("receipt shows logged time and progress from completed focus only", async (t) => {
+  const { view, elements, state } = await taskPage(t, "completed");
+  const task = state.tasks[0];
+  state.taskPlanning.estimates[task.id] = 4;
+  state.history = [finishedSession(new Date(), { timerId: "shared-timer", taskId: task.id }),
+    finishedSession(new Date(), { taskId: task.id, phase: "short_break" }),
+    finishedSession(new Date(), { taskId: task.id, status: "cancelled" })];
+  view.renderTimer();
+  assert.equal(elements.sessionReceipt.hidden, false);
+  assert.ok(elements.sessionReceipt.textContent.includes(task.title));
+  assert.match(elements.sessionReceipt.textContent, /35 s logged.*1 of 4.*Next:/);
+  state.history = [];
+  view.renderTimer();
+  assert.equal(elements.sessionReceipt.hidden, true);
+  assert.equal(elements.sessionReceipt.textContent, "");
+});
+
+test("an automatic break shows late focus credit only for the previous timer", async (t) => {
+  const { view, elements, state } = await taskPage(t, "running");
+  const timerId = state.timer.id;
+  view.renderTimer();
+  state.timer = { ...state.timer, id: randomUUID(), phase: "short_break" };
+  view.renderTimer();
+  assert.equal(elements.sessionReceipt.hidden, true);
+  state.history = [finishedSession(new Date(), { timerId })];
+  view.renderTimer();
+  assert.match(elements.sessionReceipt.textContent, /35 s logged/);
+  state.timer = { ...state.timer, id: randomUUID() };
+  view.renderTimer();
+  assert.equal(elements.sessionReceipt.hidden, true);
+});
+
+test("Dusk and presets stay local, while applying a saved duration uses Core settings", async (t) => {
+  const { elements, host, state, use } = await taskPage(t);
+  elements.dialTheme.value = "dusk";
+  elements.dialTheme.onchange();
+  assert.equal(elements.dial.dataset.theme, "dusk");
+  elements.savePreset.click();
+  elements.savePreset.click();
+  assert.deepEqual(preferences.read(host), { theme: "dusk", rain: false, presets: [[25, 5, 15]] });
+  assert.equal(await use.issueDurationOperation("focus", 1_800_000), true);
+  assert.equal(state.durationsMs.focus, 1_800_000);
+  await elements.applyPreset.onclick();
+  assert.equal(state.durationsMs.focus, 1_500_000);
+  assert.match(elements.presetStatus.textContent, /applied/);
+  elements.removePreset.click();
+  assert.deepEqual(preferences.read(host).presets, []);
+  assert.ok(elements.savedPresets.hidden);
+});
+
+test("preset writes stop at an invalid value or when controls become blocked", async (t) => {
+  const current = await taskPage(t);
+  const changes = [];
+  current.use.issueDurationOperation = async (phase) => {
+    changes.push(phase);
+    current.state.bootstrapBlocked = true;
+    return true;
+  };
+  assert.equal(await preferences.applyPreset(current, [30, -1, 20]), false);
+  assert.deepEqual(changes, []);
+  assert.equal(await preferences.applyPreset(current, [30, 10, 20]), false);
+  assert.deepEqual(changes, ["focus"]);
+});
+
+test("presets cannot change an active timer", async (t) => {
+  const paused = await taskPage(t, "paused");
+  assert.equal(paused.elements.savePreset.disabled, true);
+  assert.equal(await preferences.applyPreset(paused, [30, 10, 20]), false);
+});
+
+test("changing accounts midway through a preset prevents subsequent writes", async (t) => {
+  const current = await taskPage(t);
+  const changes = [];
+  current.use.issueDurationOperation = async (phase) => {
+    changes.push(phase);
+    current.state.localOwnerId = "other-account";
+    return true;
+  };
+  await assert.rejects(preferences.applyPreset(current, [30, 10, 20]), storage.AccountOwnershipError);
+  assert.deepEqual(changes, ["focus"]);
+});
+
+function audioRecorder(events) {
+  const connect = (destination) => destination;
+  return class {
+    sampleRate = 16;
+    createBuffer() { return { getChannelData: () => new Float32Array(96) }; }
+    createGain() { return { gain: {}, connect }; }
+    createBiquadFilter() { return { frequency: {}, connect }; }
+    createBufferSource() {
+      return { connect, start: () => events.push("start"), stop: () => events.push("stop"), disconnect() {} };
+    }
+  };
+}
+
+test("rain requires a gesture and running focus, and stops when hidden or disabled", async (t) => {
+  const current = await taskPage(t);
+  const { elements, document, host } = current;
+  const events = [];
+  host.AudioContext = audioRecorder(events);
+  const sound = preferences.install(current);
+  setVisibility(document, "visible");
+  sound.playFor("focus", "running", 10_000);
+  assert.deepEqual(events, []);
+  elements.focusRain.click();
+  assert.equal(preferences.read(host).rain, true);
+  sound.playFor("focus", "running", 9_000);
+  assert.deepEqual(events, ["start"]);
+  setVisibility(document, "hidden");
+  setVisibility(document, "visible");
+  sound.playFor("focus", "paused", 8_000);
+  sound.playFor("short_break", "running", 10_000);
+  assert.deepEqual(events, ["start", "stop", "start", "stop"]);
+  sound.playFor("focus", "running", 8_000);
+  sound.playFor("focus", "running", 0);
+  sound.playFor("focus", "completed", 0);
+  sound.playFor("focus", "running", 5_000);
+  elements.focusRain.click();
+  assert.equal(preferences.read(host).rain, false);
+  assert.deepEqual(events.slice(4), ["start", "stop", "start", "stop"]);
 });

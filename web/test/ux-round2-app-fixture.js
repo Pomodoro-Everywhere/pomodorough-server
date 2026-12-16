@@ -14,7 +14,7 @@ const { nowMs, snapshot } = require("./account-ownership-fixture.js");
 const webRoot = path.join(__dirname, "..");
 const scripts = ["shared-core-metadata.js", "shared-core.js", "sync-core.js", "sync-authority.js", "sync-storage-uuid.js",
   "workspace-core.js", "workspace-transaction.js", "sync-storage.js", "app-runtime.js", "account-operation.js", "app-state.js",
-  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "app-view.js", "app.js"];
+  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "app-view.js", "app.js"];
 const sources = new Map(scripts.concat("app.html").map((name) => [name, fs.readFileSync(path.join(webRoot, name), "utf8")]));
 let core = null;
 

@@ -26,10 +26,10 @@ test("W1 safe-area insets on masthead, content, and footer", () => {
   assert.match(landingCss, /footer[\s\S]{0,400}env\(safe-area-inset-bottom/);
 });
 
-test("W2 tab list uses grid two-column layout at 375px", () => {
+test("W2 tab list uses grid three-column layout at 375px", () => {
   const small = appCss.slice(appCss.indexOf("@media (max-width: 640px)"));
   assert.match(small, /\.screen-nav \[role="tablist"\][\s\S]{0,200}display: grid/);
-  assert.match(small, /\.screen-nav \[role="tablist"\][\s\S]{0,200}repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(small, /\.screen-nav \[role="tablist"\][\s\S]{0,200}repeat\(3, minmax\(0, 1fr\)\)/);
 });
 
 test("W3 pomodoro progress exposed with role img, decorative spans hidden", () => {

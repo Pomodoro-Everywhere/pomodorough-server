@@ -10,7 +10,7 @@
 // A3: the countdown and the Start/Pause/Resume control are both inside the
 //     viewport at every scroll position, at 100% and 200% text.
 // B6: every visible text keeps 4.5:1 and every focus ring 3:1 against the
-//     rendered background, on both screens, light and dark.
+//     rendered background, on all screens, light and dark.
 // B2: on short landscape viewports with safe-area insets the Timer dock never
 //     lies over the screen tabs, the masthead or the footer, and the notice
 //     stack never lies over the Tasks heading, at every scroll position. A
@@ -434,6 +434,7 @@ async function addTask(page, title) {
 async function deleteRow(page, taskId) {
   const point = await page.evaluate((id) => {
     const button = document.querySelector(`#taskList .task-row[data-task-id="${id}"] .task-delete`);
+    if (button.closest("[hidden]")) button.closest(".task-row").querySelector(".task-more").click();
     button.scrollIntoView({ block: "center", behavior: "instant" });
     const box = button.getBoundingClientRect();
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -618,7 +619,8 @@ async function checkOfflineScene(browser, scene) {
   const status = page.locator("#syncStatus");
   // Playwright considers a clipped live region visible because it still has a layout box.
   const statusClip = () => status.evaluate((node) => getComputedStyle(node).clipPath);
-  assert.equal(await statusClip(), "inset(50%)", "successful sync stays visually hidden");
+  assert.equal(await status.getAttribute("data-state"), "synced");
+  assert.equal(await statusClip(), "none", "successful sync is readable");
   await context.setOffline(true);
   await until(page, "the status did not say offline", () => !navigator.onLine
     && /\bOffline \//.test(document.getElementById("syncStatus").textContent));
@@ -633,7 +635,8 @@ async function checkOfflineScene(browser, scene) {
   assert.equal(await page.evaluate(() => document.getElementById("notice").hidden), true, "the offline delete adds no notice");
   await context.setOffline(false);
   await synchronized(page, "after the connection returned");
-  assert.equal(await statusClip(), "inset(50%)", "connection recovery clears the overlay");
+  assert.equal(await status.getAttribute("data-state"), "synced", "connection recovery clears the offline state");
+  assert.equal(await statusClip(), "none");
   await page.reload();
   await ready(page);
   await synchronized(page, "after the reload");
@@ -671,7 +674,9 @@ async function finishFocusRun(page, taskId) {
 
 async function renameRow(page, taskId, title) {
   await openTasks(page);
-  await page.evaluate((id) => document.querySelector(`#taskList .task-row[data-task-id="${id}"] .task-rename`).click(), taskId);
+  const row = page.locator(`#taskList .task-row[data-task-id="${taskId}"]`);
+  await row.locator(".task-more").click();
+  await row.locator(".task-rename").click();
   await page.fill("#taskList .task-rename-input", title);
   await page.keyboard.press("Enter");
   const handle = await until(page, `the task was not renamed to "${title}"`, (name) => window.PomodoroughAppTest.state.tasks
@@ -843,6 +848,11 @@ async function openCoverageScene(browser, scene) {
 async function checkDockCoverageScene(browser, scene) {
   const { context, page, errors } = await openCoverageScene(browser, scene);
   await idleTimer(page);
+  // History has its own tab. Expand settings to exercise scrolling on wide screens.
+  await page.locator(".durations summary, .personal-settings summary").evaluateAll((items) => {
+    for (const item of items) item.parentElement.open = true;
+  });
+  await settle(page);
   await checkDockClearOfNavigation(page, scene.name);
   await scrollToShare(page, 0);
   await settle(page);
@@ -936,7 +946,15 @@ async function checkNoticeStackCoverageScene(browser, scene) {
 async function checkContrastScene(browser, scene) {
   const { context, page, errors } = await openApp(browser, scene);
   const findings = [];
-  for (const screen of ["timer", "tasks"]) {
+  if (scene.colorScheme === "light") {
+    assert.equal(await page.locator(".masthead").evaluate((node) => getComputedStyle(node).backgroundColor), "rgb(215, 239, 255)");
+  }
+  for (const screen of ["timer", "tasks", "history"]) {
+    if (screen === "history") {
+      await page.locator("#historyTab").click();
+      assert.equal(await page.locator("#weekTrend button").count(), 7);
+      assert.equal(await page.locator("#weekTrend [aria-pressed=true]").count(), 1);
+    }
     if (screen === "tasks") {
       await clickInView(page, "tasksTab", "Tasks tab");
       await addTask(page, `Contrast ${scene.name}`);
@@ -945,11 +963,50 @@ async function checkContrastScene(browser, scene) {
     await settle(page);
     await shot(page, scene, `contrast-${screen}`);
     findings.push(...(await contrastFindings(page)).map((finding) => `${screen}: ${finding}`));
+    if (screen === "history") {
+      await page.locator("#weekTrend").evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+      await settle(page);
+      assert.ok((await page.locator("#weekTrend meter").first().boundingBox())?.width > 0);
+      await shot(page, scene, "week");
+    }
   }
   assert.deepEqual(findings, [], scene.name);
   assert.deepEqual(errors, [], scene.name);
   await context.close();
 }
+
+test("Dial theme, rain and duration presets survive a reload on this device", async (t) => {
+  const { page, context, errors } = await openApp(await launchBrowser(t), SCENES[2]);
+  t.after(() => context.close());
+  await idleTimer(page);
+  await page.locator(".personal-settings summary").click();
+  assert.equal(await page.isChecked("#focusRain"), false);
+  await page.selectOption("#dialTheme", "dusk");
+  await page.check("#focusRain");
+  await page.locator(".durations summary").click();
+  const before = await page.inputValue("#focusDuration");
+  await page.click("#savePreset");
+  await page.reload();
+  await ready(page);
+  await idleTimer(page);
+  assert.equal(await page.getAttribute("#dial", "data-theme"), "dusk");
+  await page.locator(".personal-settings summary").click();
+  assert.equal(await page.isChecked("#focusRain"), true);
+  await page.uncheck("#focusRain");
+  await page.locator(".durations summary").click();
+  assert.equal(await page.locator("#savedPresets option").count(), 1);
+  await page.click('[data-for="focusDuration"][data-step="1"]');
+  await until(page, "duration did not increment",
+    (minutes) => window.PomodoroughAppTest.state.durationsMs.focus === minutes * 60_000, Number(before) + 1);
+  await synchronized(page, "after adjusting duration");
+  await page.click("#applyPreset");
+  await until(page, "preset did not restore focus",
+    (minutes) => window.PomodoroughAppTest.state.durationsMs.focus === minutes * 60_000, Number(before));
+  await synchronized(page, "after restoring the preset");
+  await page.click("#removePreset");
+  assert.equal(await page.locator("#savedPresets option").count(), 0);
+  assert.deepEqual(errors, []);
+});
 
 test("mobile tabs leave Start and the footer Privacy link reachable at 200% text", async (t) => {
   const viewport = { width: 360, height: 820 };
@@ -959,9 +1016,12 @@ test("mobile tabs leave Start and the footer Privacy link reachable at 200% text
   await settle(page);
   const timer = await page.locator("#timerTab").boundingBox();
   const tasks = await page.locator("#tasksTab").boundingBox();
-  const start = await page.locator("#timerToggle").boundingBox();
+  const history = await page.locator("#historyTab").boundingBox();
+  const { control } = await assertPrimaryInView(page, "200% text");
   assert.equal(timer.y, tasks.y, "tabs share one row");
-  assert.ok(start.y + start.height <= timer.y && timer.y + timer.height <= viewport.height);
+  assert.equal(timer.y, history.y, "History stays beside Tasks");
+  assert.ok(control.bottom <= timer.y && timer.y + timer.height <= viewport.height);
+  for (const tab of ["timerTab", "tasksTab", "historyTab"]) assert.ok(await seen(page, tab), tab);
   await scrollToShare(page, 1);
   await settle(page);
   await page.locator('footer a[href="/privacy"]').click({ trial: true });
@@ -1043,6 +1103,8 @@ test("Focus mode starts from a task and keeps pause and finish reachable", async
   await dragTask(page, row(pair[0]).locator(".task-name"), row(pair[1]).locator(".task-name"), pair);
   await dragTask(page, row(pair[1]).locator(".task-grip"), row(pair[0]).locator(".task-name"), [...pair].reverse());
   await row(second).locator(".task-complete").click();
+  await until(page, "completed task stayed in active rows",
+    (id) => !document.querySelector(`.task-row[data-task-id="${id}"]`), second);
   assert.equal(await row(second).count(), 0);
   await page.click("#completedTasks");
   assert.equal(await row(second).locator(".task-complete").getAttribute("aria-pressed"), "true");

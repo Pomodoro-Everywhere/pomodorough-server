@@ -979,3 +979,22 @@ footer a {
     overflow-wrap: anywhere;
   }
 }
+
+@media (prefers-color-scheme: light) {
+  html, .masthead, .departure-board, .native-section {
+    color: var(--platform);
+    background: #d7efff;
+  }
+
+  .wordmark small, .station-code, .board-label, .board-status,
+  .section-heading .eyebrow, .section-heading > p:last-child,
+  .route-code, .route-copy small {
+    color: var(--platform);
+  }
+
+  .station-code { border-color: currentColor; }
+  .route-card:not(:hover) {
+    color: var(--platform);
+    background: #ecf9ff;
+  }
+}

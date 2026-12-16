@@ -12,7 +12,7 @@ const rtl = JSON.parse(fs.readFileSync(path.join(webDirectory, "locales/ar-XB.js
 const sync = require("./sync-core.js");
 const applicationScript = [
   "app.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
-  "app-bootstrap.js", "app-session.js", "history-view.js", "app-view.js"
+  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "app-view.js"
 ].map((file) => fs.readFileSync(path.join(webDirectory, file), "utf8")).join("\n");
 
 test("HTML and dynamic application resource references exist in English catalog", () => {
@@ -196,7 +196,7 @@ test("browser locale loading honors query selection and applies the selected cat
     }
   }, loadBrowserI18n);
   assert.equal(instance.locale, "ar-XB");
-  assert.deepEqual(requests.map(([url]) => url), ["/locales/en.json?v=12", "/locales/ar-XB.json?v=12"]);
+  assert.deepEqual(requests.map(([url]) => url), ["/locales/en.json?v=13", "/locales/ar-XB.json?v=13"]);
   assert.ok(requests.every(([, options]) => options.cache === "no-cache"));
   assert.ok(attributes.some(([name, value]) => name === "dir" && value === "rtl"));
 });

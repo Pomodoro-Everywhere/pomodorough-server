@@ -12,7 +12,7 @@ const landingSource = fs.readFileSync(path.join(webDirectory, "index.html"), "ut
 const appSource = fs.readFileSync(path.join(webDirectory, "app.html"), "utf8");
 const applicationScriptFiles = [
   "app.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
-  "app-bootstrap.js", "app-session.js", "history-view.js", "app-view.js"
+  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "app-view.js"
 ];
 const appCompositionSource = fs.readFileSync(path.join(webDirectory, "app.js"), "utf8");
 const appStorageSource = fs.readFileSync(path.join(webDirectory, "app-storage.js"), "utf8");
@@ -103,11 +103,11 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 
 test("shell entry assets use cache-busting version URLs", () => {
   for (const asset of ["app.css"]) {
-    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=39`));
-    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=39`));
+    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=40`));
+    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=40`));
   }
-  assert.match(appSource, /\/app\.js\?v=51/);
-  assert.match(workerSource, /\/app\.js\?v=51/);
+  assert.match(appSource, /\/app\.js\?v=52/);
+  assert.match(workerSource, /\/app\.js\?v=52/);
   assert.match(appSource, /\/shared-core-metadata\.js\?v=12/);
   assert.match(appSource, /\/shared-core\.js\?v=7/);
   assert.match(workerSource, /\/shared-core-metadata\.js\?v=12/);
@@ -125,26 +125,26 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(workerSource, /\/sync-core\.js\?v=31/);
   assert.match(appSource, /\/sync-storage\.js\?v=38/);
   assert.match(workerSource, /\/sync-storage\.js\?v=38/);
-  assert.match(appSource, /\/i18n\.js\?v=13/);
-  for (const asset of ["/i18n.js?v=13", "/locales/en.json?v=12", "/locales/ar-XB.json?v=12"]) {
+  assert.match(appSource, /\/i18n\.js\?v=14/);
+  for (const asset of ["/i18n.js?v=14", "/locales/en.json?v=13", "/locales/ar-XB.json?v=13"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
     "app-state.js": 14, "app-storage.js": 17, "app-actions.js": 16, "app-sync.js": 13,
-    "app-bootstrap.js": 9, "app-session.js": 14, "app-view.js": 26
+    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 2, "timer-preferences.js": 1, "app-view.js": 27
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v100-/);
+  assert.match(workerSource, /pomodorough-shell-v101-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);
   assert.match(workerSource, /"\/app\?local=1"/);
   assert.doesNotMatch(workerSource.split("];")[0], /"\/app"/);
-  for (const asset of ["/landing.css?v=5", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]) {
+  for (const asset of ["/landing.css?v=6", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
 });
@@ -210,7 +210,7 @@ test("offline navigation keeps root landing and app route distinct", async () =>
 test("offline landing migration serves exact cached redirect assets", async () => {
   const cachedLanding = { name: "cached landing" };
   const assets = Object.fromEntries(
-    ["/landing.css?v=5", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]
+    ["/landing.css?v=6", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]
       .map((url) => [url, { url }])
   );
   const fixture = workerFixture([], { name: "cached app" }, cachedLanding, assets);

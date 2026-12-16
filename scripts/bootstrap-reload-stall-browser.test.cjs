@@ -107,6 +107,7 @@ async function addTask(page, title) {
 // synchronously inside the dispatch, so no response can take the lock between
 // the wait and the flush.
 async function deleteThroughUndo(page, taskId) {
+  await page.locator(`#taskList .task-row[data-task-id="${taskId}"] .task-more`).click();
   await page.locator(`#taskList .task-row[data-task-id="${taskId}"] .task-delete`).click();
   await page.waitForFunction(() => !document.getElementById("undoToast").hidden);
   await page.evaluate(async (timeoutMs) => {

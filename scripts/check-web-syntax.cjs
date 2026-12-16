@@ -26,6 +26,8 @@ const WEB_RUNTIME_FILES = Object.freeze([
   "web/app-sync.js",
   "web/app-bootstrap.js",
   "web/app-session.js",
+  "web/history-view.js",
+  "web/timer-preferences.js",
   "web/app-view.js",
   "web/app.js",
   "web/sw.js",

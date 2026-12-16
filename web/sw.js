@@ -7,18 +7,18 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v100-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v101-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
   "/index.html",
   "/privacy",
-  "/landing.css?v=5",
+  "/landing.css?v=6",
   "/platform-selector.js?v=1",
   "/landing.js?v=2",
   "/sentry-client.js?v=5",
   "/app?local=1",
-  "/app.css?v=39",
+  "/app.css?v=40",
   "/shared-core-metadata.js?v=12",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
@@ -28,9 +28,9 @@ const SHELL = [
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
   "/sync-storage.js?v=38",
-  "/i18n.js?v=13",
-  "/locales/en.json?v=12",
-  "/locales/ar-XB.json?v=12",
+  "/i18n.js?v=14",
+  "/locales/en.json?v=13",
+  "/locales/ar-XB.json?v=13",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
   "/app-state.js?v=14",
@@ -40,9 +40,10 @@ const SHELL = [
   "/app-sync.js?v=13",
   "/app-bootstrap.js?v=9",
   "/app-session.js?v=14",
-  "/history-view.js?v=1",
-  "/app-view.js?v=26",
-  "/app.js?v=51",
+  "/history-view.js?v=2",
+  "/timer-preferences.js?v=1",
+  "/app-view.js?v=27",
+  "/app.js?v=52",
   "/manifest.webmanifest",
   "/icon.svg"
 ];

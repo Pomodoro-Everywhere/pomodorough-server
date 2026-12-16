@@ -1036,6 +1036,7 @@ main {
   margin-inline-end: 0.25em;
 }
 
+.personal-settings[open] .rail-heading::after,
 .durations[open] .rail-heading::after {
   transform: rotate(225deg);
 }
@@ -1058,7 +1059,7 @@ main {
 }
 
 .durations[open] .duration-preview,
-.recipe-rail:not(:has(.phase-button:disabled)) .durations > small {
+.recipe-rail:not(:has(.phase-button:disabled)) .durations > small[data-i18n="pattern.nextTimer"] {
   display: none;
 }
 
@@ -1948,7 +1949,6 @@ main {
 }
 
 .history-strip {
-  margin-top: clamp(3.5rem, 7vw, 7rem);
   border-top: 3px solid var(--track);
   /* R50-S07: usable history width drives row arrangement, not viewport
      width. The folded first segment is the container, so tablet viewports
@@ -1974,7 +1974,7 @@ main {
   max-width: 100%;
 }
 
-.history-heading h2 {
+.history-heading h1 {
   margin: 0.25rem 0 0;
   overflow-wrap: anywhere;
   font-family: var(--display);
@@ -2270,7 +2270,7 @@ main {
 .task-board-head,
 .task-row {
   display: grid;
-  grid-template-columns: minmax(12rem, 1.7fr) minmax(11rem, 0.8fr) minmax(9rem, 0.7fr) auto;
+  grid-template-columns: minmax(12rem, 1.7fr) minmax(11rem, 0.8fr) minmax(0, 0.7fr) minmax(0, 1.6fr);
   align-items: center;
   gap: 1rem;
 }
@@ -2375,7 +2375,7 @@ main {
 }
 
 .task-focus[aria-pressed="true"]::before {
-  content: "✓";
+  content: "◉";
 }
 
 .task-rename-input {
@@ -2548,7 +2548,7 @@ main {
 
   .task-board-head,
   .task-row {
-    grid-template-columns: minmax(10rem, 1.4fr) minmax(9rem, 0.8fr) minmax(8rem, 0.7fr) auto;
+    grid-template-columns: minmax(10rem, 1.4fr) minmax(9rem, 0.8fr) minmax(0, 0.7fr) minmax(0, 1.6fr);
     gap: 0.5rem;
   }
 }
@@ -2636,7 +2636,7 @@ main {
     width: 100%;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.4rem;
   }
 
@@ -2721,15 +2721,11 @@ main {
     min-height: 2.7rem;
   }
 
-  .history-strip {
-    margin-top: 4rem;
-  }
-
   .history-heading {
     align-items: center;
   }
 
-  .history-heading h2 {
+  .history-heading h1 {
     font-size: clamp(2rem, 11vw, 3rem);
   }
 
@@ -2748,13 +2744,22 @@ main {
   }
 
   .tasks-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 1rem;
-    padding-top: 1rem;
+    column-gap: 1em;
+    row-gap: 0.45em;
+    padding-block: 0.7em;
   }
 
+  .tasks-heading > div { display: contents; }
+  .tasks-heading output { grid-area: 1 / 2; }
+  .tasks-heading p { grid-column: 1 / -1; margin: 0; }
+
   .tasks-heading h1 {
-    font-size: clamp(2.7rem, 16vw, 4.5rem);
+    margin: 0;
+    font-size: clamp(1.45rem, 10vw, 3rem);
+    line-height: 1.05;
   }
 
   .task-form {
@@ -3452,18 +3457,13 @@ main {
   font-size: 21cqi;
 }
 
-.long-break-progress[data-count]:not([data-count=""])::after {
-  content: "  " attr(data-count);
-  letter-spacing: normal;
-}
-
 @media (forced-colors: none) {
   .immersive:has(#timerScreen:not([hidden])) .screen-nav:not(:hover, :focus-within) {
     opacity: 0.8;
   }
 }
 
-.task-start, .task-complete, .task-pin, .task-estimate, #toggleBacklog, #completedTasks {
+.task-more, .task-next, .task-start, .task-complete, .task-pin, .task-estimate, #toggleBacklog, #completedTasks {
   min-block-size: 44px;
   min-inline-size: 44px;
   border: 1px solid var(--steel);
@@ -3472,7 +3472,7 @@ main {
   border-radius: 1em;
   font-weight: 700;
 }
-.task-start { background: var(--ticket); color: var(--platform-deep); }
+.task-start, .task-next { background: var(--ticket); color: var(--platform-deep); }
 .task-row[draggable="true"] .task-name { cursor: grab; }
 
 .task-grip {
@@ -3484,7 +3484,7 @@ main {
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
-  color: var(--muted);
+  color: var(--subtle);
 }
 
 .task-grip::before { content: "⠿"; }
@@ -3546,7 +3546,7 @@ main {
 .task-filters label, .daily-schedule label { font-weight: 700; }
 .task-filters input { flex: 1 1 auto; }
 
-.task-filters input, .daily-schedule input {
+.task-filters input, .daily-schedule input[type="date"] {
   min-inline-size: 0;
   max-inline-size: 100%;
   min-block-size: 44px;
@@ -3563,7 +3563,6 @@ main {
   border-color: currentColor;
 }
 
-.task-pin[aria-pressed="true"]::before { content: "✓ "; }
 .task-pin, .task-estimate, #toggleBacklog { overflow-wrap: anywhere; }
 
 .week-report, .daily-schedule {
@@ -3576,13 +3575,13 @@ main {
   overflow-wrap: anywhere;
 }
 
-.week-report h3 {
+.week-report h2 {
   font-size: 1em;
   margin: 0;
 }
 
 .week-report ol { margin-block-end: 0; }
-.daily-schedule input { display: block; margin-block: 0.6em; }
+.daily-schedule input[type="date"] { display: block; margin-block: 0.6em; }
 
 .day-axis {
   display: flex;
@@ -3651,4 +3650,123 @@ html:has(.floating-timer) { min-width: 0; }
   border: none;
   border-radius: 1em;
   font-weight: 700;
+}
+
+/* The dusk palette preserves the clear area behind the clock digits. */
+.dial[data-theme="dusk"] #daylight stop:first-child { stop-color: #7963b3; }
+.dial[data-theme="dusk"] #daylight stop:nth-child(2) { stop-color: #ffc4b2; }
+.dial[data-theme="dusk"] #daylight stop:last-child { stop-color: #ffe7b5; }
+.dial[data-theme="dusk"] .peaks { fill: #8971a1; }
+.dial[data-theme="dusk"] .valley { fill: #564578; }
+.dial[data-theme="dusk"] .foothills { fill: #302449; }
+
+.personal-settings, .preset-tools {
+  border-block-start: 1px solid var(--steel);
+  margin-block-start: 1em;
+  overflow-wrap: anywhere;
+}
+
+.personal-settings summary { justify-content: space-between; font-weight: 700; }
+.preset-tools { display: grid; padding-block: 1em; gap: 0.5em; }
+.personal-settings small { display: block; margin-block-start: 0.5em; }
+.personal-settings small, .preset-tools small { color: var(--subtle); }
+.preset-tools [role="status"]:empty, .personal-settings [role="status"]:empty { display: none; }
+
+.preset-actions, .schedule-tools, .personal-settings label, .schedule-tools label,
+.task-extra, #estimateForm .estimate-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5em;
+}
+
+.schedule-tools, .personal-settings label { justify-content: space-between; }
+.personal-settings label:has(input) { justify-content: start; }
+.schedule-tools label, .personal-settings label { min-block-size: 44px; cursor: pointer; }
+.personal-settings select, .preset-actions select {
+  color: var(--page-text);
+  background: var(--surface);
+  border: 1px solid var(--steel);
+  border-radius: 0.5em;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding-inline: 0.5em;
+}
+
+.preset-actions > *, .personal-settings label > *, .schedule-tools > *, .task-actions button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.task-actions button { min-inline-size: 44px; }
+.task-extra { flex-basis: 100%; justify-content: center; }
+.task-more[aria-expanded="true"], .task-next[aria-pressed="true"] {
+  color: var(--porcelain);
+  background: var(--track);
+}
+
+.task-name[data-pinned]::after, .task-name[data-next]::before {
+  display: block;
+  font: bold smaller var(--utility);
+  color: var(--subtle);
+}
+
+.task-name[data-pinned]::after { content: attr(data-pinned); }
+.task-name[data-next]::before { content: attr(data-next); }
+.estimate-actions input { flex: 1 1 auto; max-inline-size: 100%; }
+#estimateError { grid-column: 1 / -1; margin: 0; color: var(--porcelain); }
+#tasksToday { font-variant-numeric: tabular-nums; font-weight: 700; }
+#dailySummary { font-size: larger; }
+#weekTrend { display: flex; flex-wrap: wrap; gap: 0.5em; margin-block-start: 1em; }
+
+#weekTrend button {
+  flex: 1 1 max-content;
+  display: grid;
+  gap: 0.4em;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0.5em;
+  background: var(--surface-alt);
+  color: var(--page-text);
+  font-variant-numeric: tabular-nums;
+  border: 2px solid transparent;
+  border-radius: 0.5em;
+  overflow-wrap: break-word;
+}
+
+#weekTrend button[aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
+#weekTrend meter { inline-size: 0; min-inline-size: 100%; }
+
+/* Light surfaces use navy ink. The illustration, logo and compact selected
+   controls retain their own foreground/background pairs. */
+@media (prefers-color-scheme: light) {
+  :root { --day-sky: #d7efff; }
+
+  html, .masthead, .timer-dock, .task-form, .floating-timer, .site-footer {
+    color: var(--platform);
+    background: var(--day-sky);
+  }
+
+  .timer-machine {
+    color: var(--platform);
+    background: linear-gradient(155deg, var(--day-sky), #ecf9ff);
+  }
+
+  .masthead, .profile, .task-form :is(input, button), .timer-dock .action-primary,
+  .timer-machine :is(.action-primary, .action-key) {
+    border-color: var(--platform);
+  }
+
+  .timer-instruction, .completion-limit, .timer-dock-display, .task-form > label,
+  .timer-machine :is(.action-skip, .action-clear), .site-footer a:any-link {
+    color: var(--platform);
+  }
+
+  .timer-machine .action-danger, #estimateError { color: #962524; }
+  .site-footer a:visited { color: #564578; }
+  .site-footer a:focus-visible { outline-color: var(--focus-ring); }
+  .dial-rim, .dial-ticks line { stroke: #547391; }
+  .dial-ticks line.major { stroke: var(--platform); }
 }
