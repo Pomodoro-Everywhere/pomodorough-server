@@ -531,16 +531,34 @@
     }
   }
 
+  // The SVG origin is the dial center. Counter-rotation keeps the crescent
+  // upright while its center and glow follow the same circular arc.
+  function orbitLight({ symbol, x, y }, edgeDegrees) {
+    const radius = Math.hypot(x, y);
+    const at = (angle) => `rotate(${angle}rad) translateY(-${radius}px) rotate(${-angle}rad)`;
+    const edge = at(edgeDegrees * Math.PI / 180);
+    symbol.animate?.([
+      { offset: 0, transform: at(Math.atan2(x, -y)), opacity: 1 },
+      { offset: 0.31, opacity: 1, easing: "ease-in-out" },
+      { offset: 0.62, transform: edge, opacity: 0 },
+      { offset: 1, transform: edge, opacity: 0 }
+    ], { duration: 1200, easing: "ease-in-out", direction: edgeDegrees < 0 ? "reverse" : "normal" });
+  }
+
   class TimerView extends ViewPart {
     constructor(state, external, use) {
       super(state, external, use);
       const dial = this.elements.dial;
       this.watchDialLabels(dial);
-      this.phaseSky = dial?.querySelector?.(".phase-sky");
+      this.sun = dial?.querySelector?.(".sun");
+      this.moon = dial?.querySelector?.(".moon");
       this.daylight = dial?.querySelector?.(".daylight");
-      this.radiance = dial?.querySelector?.(".radiance");
       this.stars = dial?.querySelector?.(".stars");
       this.reducedMotion = this.host.matchMedia?.("(prefers-reduced-motion: reduce)");
+      this.reducedMotion?.addEventListener?.("change", () => {
+        for (const animation of this.skyOrbits()) animation.cancel();
+        if (this.sky) this.renderSky(this.sky, this.sky.phase);
+      });
       this.originalDocumentTitle = String(this.document?.title ?? "");
       this.wakeLockSentinel = null;
       this.wakeLockRequest = null;
@@ -924,38 +942,51 @@
       for (const item of [dial, board, ...labels]) observer.observe(item);
     }
 
+    skyOrbits() {
+      return [this.sun, this.moon].flatMap((symbol) => symbol?.getAnimations?.() || []);
+    }
+
+    changeSky(previous) {
+      const orbits = this.skyOrbits();
+      if (orbits.length === 2) {
+        // A second phase change returns to the same two lights. Reuse the
+        // current frame. Reversing at time zero would jump to the other end.
+        for (const orbit of orbits) {
+          if (orbit.currentTime > 0) orbit.reverse();
+          else orbit.cancel();
+        }
+        return;
+      }
+      for (const orbit of orbits) orbit.cancel();
+      orbitLight(previous, 70);
+      orbitLight(this.sky, -70);
+    }
+
     renderSky({ progress, status }, phase) {
-      if (!this.phaseSky) return;
+      const focus = phase === "focus";
+      const symbol = focus ? this.sun : this.moon;
+      if (!symbol) return;
       const active = status === "running" || status === "paused";
       const journey = active && !this.reducedMotion?.matches ? Math.min(1, Math.max(0, progress)) : 0.5;
       const position = 2 * journey - 1;
       const x = 16 * position;
-      const y = 4 * position * position - 2;
+      const y = 4 * position * position - 34;
       const transform = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
-      const previous = this.skyPhase;
-      const handoff = this.skyReady && previous !== phase && (previous === "focus" || phase === "focus");
-      this.skyReady = this.state.ready;
-      if (this.skyTransform === transform && previous === phase) return;
-      if (handoff && !this.reducedMotion?.matches) {
+      const previous = this.sky;
+      this.sky = { phase, symbol, x, y, transform, progress, status, ready: this.state.ready };
+      if (previous?.phase === phase && previous.transform === transform) return;
+      if (previous?.ready && previous.symbol !== symbol && !this.reducedMotion?.matches) {
         this.elements.dial.dataset.skyMotion = phase;
-        // Carry the light from its last position to the next arc without animating ticks.
-        if (this.phaseSky.animate && this.skyTransform !== transform) {
-          const from = this.host.getComputedStyle(this.phaseSky).transform;
-          this.phaseSky.animate([{ transform: from }, {}], { duration: 1100, easing: "ease-in-out" });
-        }
+        this.changeSky(previous);
       }
-      this.skyTransform = transform;
-      this.skyPhase = phase;
-      const focus = phase === "focus";
       const night = focus ? 0 : 1 - 0.45 * position ** 2;
       this.daylight.setAttribute("opacity", focus ? 1 : 0);
-      this.radiance.setAttribute("opacity", focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night);
-      this.phaseSky.setAttribute("transform", transform);
-      this.phaseSky.setAttribute("opacity", 1);
+      symbol.querySelector(".radiance").setAttribute("opacity", focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night);
+      symbol.setAttribute("transform", transform);
       this.stars.setAttribute("opacity", night > 0 ? 1 : 0);
       if (!night) return;
       for (const star of this.stars.children) {
-        const distance = Math.hypot(50 + x - star.getAttribute("cx"), 18 + y - star.getAttribute("cy"));
+        const distance = Math.hypot(50 + x - star.getAttribute("cx"), 50 + y - star.getAttribute("cy"));
         const clearance = Math.min(1, Math.max(0, (distance - 7) / 6));
         star.setAttribute("opacity", clearance * night ** (0.5 / star.getAttribute("r")) * 0.9);
       }

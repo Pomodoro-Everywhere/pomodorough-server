@@ -982,6 +982,84 @@ async function chooseSky(page, phase) {
     (value) => document.querySelector("#dial").dataset.phase === value, phase);
 }
 
+async function verifySkyOrbit(page, phase) {
+  await page.evaluate(() => {
+    window.skyTransitions = [];
+    document.querySelector(".dial-face").ontransitionrun = (event) => {
+      if (event.propertyName !== "opacity") return;
+      window.skyTransitions.push(event.target.getAttribute("class"));
+      if (!event.target.matches(".daylight")) return;
+      for (const animation of document.querySelector(".phase-sky").getAnimations({ subtree: true })) animation.pause();
+    };
+  });
+  await chooseSky(page, phase);
+  await until(page, "missing twilight layers", () =>
+    ["daylight", "stars"].every((name) => window.skyTransitions.includes(name)));
+  const samples = await page.evaluate(() => {
+    const sky = document.querySelector(".phase-sky");
+    const animations = sky.getAnimations({ subtree: true });
+    const frames = [0, 360, 600, 840, 1199].map((time) => {
+      for (const animation of animations) animation.currentTime = time;
+      return Object.fromEntries([...sky.children].map((symbol) => {
+        const style = getComputedStyle(symbol);
+        const { a, b, c, d, e: x, f: y } = new DOMMatrixReadOnly(style.transform);
+        return [symbol.getAttribute("class"), { x, y, upright: [a, b, c, d], opacity: Number(style.opacity) }];
+      }));
+    });
+    for (const animation of animations) animation.finish();
+    return frames;
+  });
+  const [outgoing, incoming] = phase === "focus" ? ["moon", "sun"] : ["sun", "moon"];
+  const departing = samples.map((frame) => frame[outgoing]);
+  const arriving = samples.map((frame) => frame[incoming]);
+  for (const { x, y, upright } of [...departing, ...arriving]) {
+    assert.ok(Math.abs(Math.hypot(x, y) - 34) < 0.01, `left orbit at ${x},${y}`);
+    assert.ok([1, 0, 0, 1].every((value, i) => Math.abs(upright[i] - value) < 0.0001), "symbol rotated");
+  }
+  assert.ok(Math.abs(departing[0].x) < 0.01 && Math.abs(arriving.at(-1).x) < 0.01);
+  assert.ok(departing[1].x > 0 && departing[2].x > departing[1].x && departing[2].opacity > 0);
+  assert.ok(arriving[2].x < arriving[3].x && arriving[3].x < 0 && arriving[2].opacity > 0);
+  assert.ok(departing.at(-1).x > 31 && arriving[0].x < -31);
+  await page.evaluate(() => Promise.all(document.querySelector(".dial-face")
+    .getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  assert.equal(await page.locator(`.${incoming}`).evaluate((el) => getComputedStyle(el).opacity), "1");
+  assert.equal(await page.locator(`.${outgoing}`).evaluate((el) => getComputedStyle(el).opacity), "0");
+}
+
+async function verifySkyReversal(page) {
+  await page.evaluate(() => {
+    document.querySelector(".dial-face").ontransitionrun = null;
+    const sky = document.querySelector(".phase-sky");
+    window.skyTurns = [];
+    const observer = new MutationObserver(() => {
+      for (const animation of sky.getAnimations({ subtree: true })) {
+        animation.pause();
+        if (!window.skyTurns.length) animation.currentTime = 600;
+      }
+      window.skyTurns.push([...sky.children].map((symbol) => {
+        const { transform, opacity } = getComputedStyle(symbol);
+        return { transform, opacity };
+      }));
+      if (window.skyTurns.length === 2) observer.disconnect();
+    });
+    observer.observe(document.querySelector("#dial"), { attributeFilter: ["data-phase"] });
+  });
+  await chooseSky(page, "short_break");
+  await chooseSky(page, "focus");
+  const [midpoint, reversed] = await page.evaluate(() => window.skyTurns);
+  assert.ok(midpoint.every(({ opacity }) => opacity > 0 && opacity < 1));
+  assert.deepEqual(reversed, midpoint, "reversing mid-flight must not swap sides");
+  const rates = await page.evaluate(async () => {
+    const animations = document.querySelector(".phase-sky").getAnimations({ subtree: true });
+    await Promise.all(animations.map((animation) => animation.ready));
+    for (const animation of animations) animation.finish();
+    return animations.map((animation) => animation.playbackRate);
+  });
+  assert.deepEqual(rates, [-1, -1]);
+  await page.evaluate(() => Promise.all(document.querySelector(".dial-face")
+    .getAnimations({ subtree: true }).map((animation) => animation.finished)));
+}
+
 test("Focus stays bright and both breaks use moonlight, with an optional sky transition", async (t) => {
   const scene = SCENES[2];
   const { page, context, errors } = await openApp(await launchBrowser(t), scene);
@@ -1007,18 +1085,11 @@ test("Focus stays bright and both breaks use moonlight, with an optional sky tra
     }
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.evaluate(() => {
-    window.skyTransitions = [];
-    document.querySelector(".dial-face").addEventListener("transitionrun", (event) => {
-      if (event.propertyName === "opacity") window.skyTransitions.push(event.target.getAttribute("class"));
-    });
-  });
+  for (const phase of ["focus", "short_break", "focus"]) await verifySkyOrbit(page, phase);
+  await verifySkyReversal(page);
+  await verifySkyOrbit(page, "long_break");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await chooseSky(page, "focus");
-  await until(page, "missing sunrise layers", () =>
-    ["daylight", "sun", "moon", "stars"].every((name) => window.skyTransitions.includes(name)));
-  await page.evaluate(() => Promise.all(document.querySelector(".dial-face")
-    .getAnimations({ subtree: true }).map((animation) => animation.finished)));
-  assert.equal(await page.locator(".sun").evaluate((el) => getComputedStyle(el).opacity), "1");
   await synchronized(page, "restored focus");
   assert.deepEqual(errors, []);
 });

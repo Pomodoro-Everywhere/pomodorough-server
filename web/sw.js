@@ -7,7 +7,7 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v102-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v103-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -18,7 +18,7 @@ const SHELL = [
   "/landing.js?v=2",
   "/sentry-client.js?v=5",
   "/app?local=1",
-  "/app.css?v=41",
+  "/app.css?v=42",
   "/shared-core-metadata.js?v=12",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
@@ -42,7 +42,7 @@ const SHELL = [
   "/app-session.js?v=14",
   "/history-view.js?v=2",
   "/timer-preferences.js?v=1",
-  "/app-view.js?v=28",
+  "/app-view.js?v=29",
   "/app.js?v=52",
   "/manifest.webmanifest",
   "/icon.svg"

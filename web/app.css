@@ -1531,21 +1531,9 @@ main {
   stop-color: #674da6;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .phase-sky {
-    transform: none;
-  }
-}
-
-.dial :is(.sun, .moon) {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
 .dial[data-phase$="_break"] .sun,
 .dial:not([data-phase$="_break"]) .moon {
   opacity: 0;
-  transform: translateY(85%) scale(.68);
 }
 
 /* Hold the outgoing ink until the sky darkens, then switch it in one frame.
@@ -1553,15 +1541,6 @@ main {
 @media (prefers-reduced-motion: no-preference) {
   .dial[data-sky-motion] :is(.daylight, .stars, .peaks, .snow, .valley, .foothills) {
     transition: opacity 1.2s ease-in-out, fill 1.2s ease-in-out;
-  }
-
-  .dial[data-sky-motion] :is(.sun, .moon) {
-    transition: transform .72s cubic-bezier(.18, .75, .28, 1) .48s, opacity .58s ease-out .48s;
-  }
-
-  .dial[data-sky-motion][data-phase$="_break"] .sun,
-  .dial[data-sky-motion][data-phase="focus"] .moon {
-    transition: transform .56s ease-in, opacity .48s ease-in;
   }
 
   .dial[data-sky-motion] .dial-face {
@@ -3468,6 +3447,11 @@ main {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .dial-face,
+  .dial-face * {
+    transition: none !important;
   }
 }
 

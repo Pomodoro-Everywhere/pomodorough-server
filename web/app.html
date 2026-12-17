@@ -12,7 +12,7 @@
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=41">
+  <link rel="stylesheet" href="/app.css?v=42">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=12" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -34,7 +34,7 @@
   <script src="/app-session.js?v=14" defer></script>
   <script src="/timer-preferences.js?v=1" defer></script>
   <script src="/history-view.js?v=2" defer></script>
-  <script src="/app-view.js?v=28" defer></script>
+  <script src="/app-view.js?v=29" defer></script>
   <script src="/app.js?v=52" defer></script>
 </head>
 <body>
@@ -243,11 +243,17 @@
                 <circle cx="74" cy="18" r="0.35"/>
                 <circle cx="55" cy="22" r="0.25"/>
               </g>
-              <g class="phase-sky" fill="currentColor">
-                <circle class="radiance" cx="50" cy="18" r="30" fill="url(#radiance)" opacity=".44"/>
-                <circle cx="50" cy="18" r="13" fill="url(#halo)"/>
-                <circle class="sun" cx="50" cy="18" r="4.6" fill="url(#sunlight)"/>
-                <path class="moon" d="M51 14C44 13 44 23 51 22Q54 21 54 19C51 21 48 17 51 14Z"/>
+              <g class="phase-sky" transform="translate(50 50)" fill="currentColor">
+                <g class="sun" transform="translate(0 -34)">
+                  <circle class="radiance" r="30" fill="url(#radiance)" opacity=".44"/>
+                  <circle r="13" fill="url(#halo)"/>
+                  <circle r="4.6" fill="url(#sunlight)"/>
+                </g>
+                <g class="moon" transform="translate(0 -34)">
+                  <circle class="radiance" r="30" fill="url(#radiance)" opacity=".36"/>
+                  <circle r="13" fill="url(#halo)"/>
+                  <path d="M1 -4C-6 -5 -6 5 1 4Q4 3 4 1C1 3 -2 -1 1 -4Z"/>
+                </g>
               </g>
               <polygon class="peaks" fill="#30496a" points="0,67 10,55 18,64 24,61 37,78 41,77 50,80 61,76 66,77 76,60 80,62 89,53 100,68 100,100 0,100"/>
               <polygon class="snow" fill="currentColor" opacity=".65" points="10,55 18,64 12,60 12,62 9,58 6,60"/>

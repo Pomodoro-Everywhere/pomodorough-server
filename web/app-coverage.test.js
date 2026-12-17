@@ -836,38 +836,74 @@ test("view detail line names the next phase length after a completed run", () =>
   assert.equal(fixture.elements.timerDetail.textContent, "paused / 25 min");
 });
 
-test("sunlight stays visible during focus, both breaks show stars and pauses hold the sky still", () => {
+function skyFixture(reducedMotion = false) {
   const { JSDOM } = require("jsdom");
-  const document = new JSDOM('<svg><g class="stars"><circle cx="38" cy="18" r=".5"/></g></svg>').window.document;
-  const stars = document.querySelector(".stars");
-  const sky = { ".phase-sky": fakeElement(), ".radiance": fakeElement(), ".daylight": fakeElement(), ".stars": stars };
-  const fixture = dialFixture(sky);
-  const clock = { timeText: "12:30", totalSeconds: 750, seconds: 30, minutes: 12 };
-  const render = (status, progress, phase = "focus", target = fixture) => {
-    target.view.renderTimerClock({ phase, plannedDurationMs: 1_500_000 }, { ...clock, status, progress });
+  const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, "app.html"), "utf8")).window;
+  const sky = Object.fromEntries([".sun", ".moon", ".daylight", ".stars"].map((name) => [name, document.querySelector(name)]));
+  const fixture = dialFixture(sky, reducedMotion);
+  const animations = [];
+  for (const symbol of [sky[".sun"], sky[".moon"]]) {
+    symbol.animate = (frames, timing) => animations.push({ name: symbol.getAttribute("class"), frames, timing });
+  }
+  const render = (status, progress, phase = "focus") => {
+    const clock = { timeText: "12:30", totalSeconds: 750, seconds: 30, minutes: 12, status, progress };
+    fixture.view.renderTimerClock({ phase, plannedDurationMs: 1_500_000 }, clock);
   };
-  for (const [status, progress, transform, visible] of [
-    ["running", 0, "translate(-16.00 2.00)", false],
-    ["running", 0.5, "translate(0.00 -2.00)", false],
-    ["paused", 0.5, "translate(0.00 -2.00)", false],
-    ["running", 0.8, "translate(9.60 -0.56)", false],
-    ["running", 1, "translate(16.00 2.00)", false],
-    ["idle", 0, "translate(0.00 -2.00)", false]
+  return { sun: sky[".sun"], moon: sky[".moon"], stars: sky[".stars"], daylight: sky[".daylight"], render, animations };
+}
+
+test("sunlight stays visible during focus, both breaks show stars and pauses hold the sky still", () => {
+  const { render, sun, stars, daylight, moon, animations } = skyFixture();
+  for (const [status, progress, transform] of [
+    ["running", 0, "translate(-16.00 -30.00)"],
+    ["running", 0.5, "translate(0.00 -34.00)"],
+    ["paused", 0.5, "translate(0.00 -34.00)"],
+    ["running", 0.8, "translate(9.60 -32.56)"],
+    ["running", 1, "translate(16.00 -30.00)"],
+    ["idle", 0, "translate(0.00 -34.00)"]
   ]) {
     render(status, progress);
-    assert.equal(sky[".phase-sky"].transform, transform);
-    assert.equal(Number(stars.getAttribute("opacity")), Number(visible));
-    assert.equal(Number(sky[".phase-sky"].opacity) > 0, !visible);
+    assert.equal(sun.getAttribute("transform"), transform);
+    assert.equal(stars.getAttribute("opacity"), "0");
+    assert.equal(daylight.getAttribute("opacity"), "1");
   }
+  assert.equal(animations.length, 0, "ticks never start a transition");
   for (const phase of ["short_break", "long_break"]) {
     render("running", 0.5, phase);
-    assert.ok(Number(stars.firstChild.getAttribute("opacity")) > 0);
-    assert.equal(Number(stars.getAttribute("opacity")), 1);
-    assert.equal(Number(sky[".daylight"].opacity), 0);
+    assert.ok(Number(stars.firstElementChild.getAttribute("opacity")) > 0);
+    assert.equal(stars.getAttribute("opacity"), "1");
+    assert.equal(daylight.getAttribute("opacity"), "0");
+    assert.equal(moon.getAttribute("transform"), "translate(0.00 -34.00)");
   }
-  render("running", 1, "focus", dialFixture(sky, true));
-  assert.equal(sky[".phase-sky"].transform, "translate(0.00 -2.00)");
-  assert.equal(stars.getAttribute("opacity"), "0");
+  assert.equal(animations.length, 2, "changing break length does not restart the orbit");
+  const reduced = skyFixture(true);
+  reduced.render("running", 1);
+  reduced.render("running", 0, "short_break");
+  assert.equal(reduced.sun.getAttribute("transform"), "translate(0.00 -34.00)");
+  assert.equal(reduced.moon.getAttribute("transform"), "translate(0.00 -34.00)");
+  assert.equal(reduced.animations.length, 0);
+});
+
+test("the old light leaves its last position and the next light lands on its own timer arc", () => {
+  for (const rest of ["short_break", "long_break"]) {
+    for (const [from, to] of [["focus", rest], [rest, "focus"]]) {
+      const { render, animations } = skyFixture();
+      render("running", 1, from);
+      render("running", 0, to);
+      render("running", 0.02, to);
+      assert.equal(animations.length, 2);
+      for (const [index, { name, frames, timing }] of animations.entries()) {
+        const sign = index === 0 ? 1 : -1;
+        assert.equal(name, [from, to][index] === "focus" ? "sun" : "moon");
+        assert.equal(timing.direction, index === 0 ? "normal" : "reverse");
+        assert.equal(timing.duration, 1200);
+        assert.ok(frames[0].transform.startsWith(`rotate(${Math.atan2(sign * 16, 30)}rad)`));
+        assert.ok(frames.at(-1).transform.startsWith(`rotate(${sign * 70 * Math.PI / 180}rad)`));
+        assert.equal(frames[0].opacity, 1);
+        assert.equal(frames.at(-1).opacity, 0);
+      }
+    }
+  }
 });
 
 test("duration settings fold once per run and respect manual changes and active edits", () => {
