@@ -989,7 +989,9 @@ async function verifySkyOrbit(page, phase) {
       if (event.propertyName !== "opacity") return;
       window.skyTransitions.push(event.target.getAttribute("class"));
       if (!event.target.matches(".daylight")) return;
-      for (const animation of document.querySelector(".phase-sky").getAnimations({ subtree: true })) animation.pause();
+      for (const animation of document.querySelector("#dial").getAnimations({ subtree: true })) {
+        if (animation.effect.getTiming().duration === 1200) animation.pause();
+      }
     };
   });
   await chooseSky(page, phase);
@@ -997,18 +999,35 @@ async function verifySkyOrbit(page, phase) {
     ["daylight", "stars"].every((name) => window.skyTransitions.includes(name)));
   const samples = await page.evaluate(() => {
     const sky = document.querySelector(".phase-sky");
-    const animations = sky.getAnimations({ subtree: true });
+    const dial = document.querySelector("#dial");
+    const animations = dial.getAnimations({ subtree: true }).filter((animation) => animation.playState === "paused");
+    const style = (selector, pseudo) => getComputedStyle(dial.querySelector(selector), pseudo);
     const frames = [0, 360, 600, 840, 1199].map((time) => {
       for (const animation of animations) animation.currentTime = time;
-      return Object.fromEntries([...sky.children].map((symbol) => {
+      const symbols = Object.fromEntries([...sky.children].map((symbol) => {
         const style = getComputedStyle(symbol);
         const { a, b, c, d, e: x, f: y } = new DOMMatrixReadOnly(style.transform);
         return [symbol.getAttribute("class"), { x, y, upright: [a, b, c, d], opacity: Number(style.opacity) }];
       }));
+      const colors = {
+        halo: style(".dial-face").filter,
+        haze: style(".timer-display", "::before").backgroundColor,
+        rim: style(".dial-rim").stroke,
+        track: style(".dial-track").stroke,
+        progress: style(".dial-progress").stroke,
+        ticks: style("#tickInk stop").stopColor
+      };
+      const marks = [...dial.querySelectorAll(".dial-ticks")].map((g) => Number(getComputedStyle(g).opacity));
+      return { ...symbols, colors, marks, blueHour: Number(style(".blue-hour").opacity) };
     });
     for (const animation of animations) animation.finish();
     return frames;
   });
+  for (const key of Object.keys(samples[0].colors)) {
+    assert.equal(new Set(samples.map((sample) => sample.colors[key])).size, 5, `${key} should blend with the sky`);
+  }
+  assert.deepEqual(samples[2].marks, [.5, .5], "both sets of minute ticks crossfade");
+  assert.equal(samples[2].blueHour, 1);
   const [outgoing, incoming] = phase === "focus" ? ["moon", "sun"] : ["sun", "moon"];
   const departing = samples.map((frame) => frame[outgoing]);
   const arriving = samples.map((frame) => frame[incoming]);
@@ -1024,6 +1043,7 @@ async function verifySkyOrbit(page, phase) {
     .getAnimations({ subtree: true }).map((animation) => animation.finished)));
   assert.equal(await page.locator(`.${incoming}`).evaluate((el) => getComputedStyle(el).opacity), "1");
   assert.equal(await page.locator(`.${outgoing}`).evaluate((el) => getComputedStyle(el).opacity), "0");
+  await until(page, "outgoing ticks remained", () => document.querySelectorAll(".dial-ticks").length === 1);
 }
 
 async function verifySkyReversal(page) {
@@ -1206,6 +1226,45 @@ async function dragTask(page, source, target, pair) {
   }, pair);
 }
 
+async function verifyFocusFirework(page) {
+  await until(page, "no celebration after completed focus", () => window.focusBursts.length);
+  const result = await page.evaluate(() => {
+    const [burst] = window.focusBursts;
+    const dot = burst.parentElement;
+    const dots = [...dot.parentElement.children];
+    const animations = dot.getAnimations({ subtree: true });
+    const seek = (time) => { for (const animation of animations) animation.currentTime = time; };
+    const center = (item) => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      return [x + width / 2, y + height / 2];
+    };
+    seek(0);
+    const origin = center(burst);
+    const charge = Number(getComputedStyle(dot, "::after").opacity);
+    seek(756);
+    const pulse = new DOMMatrixReadOnly(getComputedStyle(dot, "::after").transform).a;
+    seek(935);
+    return {
+      bursts: window.focusBursts.length, origin, center: center(dot), charge, pulse,
+      index: dots.indexOf(dot), earned: dots.filter((item) => item.classList.contains("earned")).length,
+      count: window.PomodoroughAppTest.state.readModel.cadence.longBreakProgress,
+      trail: parseFloat(getComputedStyle(burst.firstElementChild).strokeDashoffset)
+    };
+  });
+  assert.equal(result.bursts, 1);
+  assert.equal(result.earned, result.count);
+  assert.equal(result.index, result.count - 1);
+  assert.ok(result.origin.every((value, i) => Math.abs(value - result.center[i]) < .5));
+  assert.ok(result.charge > 0 && result.charge < .3 && result.pulse > 1.3);
+  assert.ok(result.trail < 0 && result.trail > -100);
+  await shot(page, SCENES[0], "focus-firework");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await until(page, "firework remained under reduced motion", () => !document.querySelector(".firework"));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await settle(page);
+  assert.equal(await page.evaluate(() => window.focusBursts.length), 1);
+}
+
 test("Focus mode starts from a task and keeps pause and finish reachable", async (t) => {
   const { page, context, errors } = await openApp(await launchBrowser(t), SCENES[0]);
   t.after(() => context.close());
@@ -1242,6 +1301,16 @@ test("Focus mode starts from a task and keeps pause and finish reachable", async
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.evaluate(() => {
     window.skyChanges = 0;
+    window.focusBursts = [];
+    const progress = document.querySelector("#longBreakProgress");
+    new MutationObserver(() => {
+      const burst = progress.querySelector(".firework");
+      if (!burst || window.focusBursts.includes(burst)) return;
+      window.focusBursts.push(burst);
+      for (const animation of progress.getAnimations({ subtree: true })) {
+        if (animation instanceof CSSAnimation) animation.pause();
+      }
+    }).observe(progress, { childList: true, subtree: true });
     document.querySelector(".daylight").addEventListener("transitionrun", (event) => {
       if (event.propertyName === "opacity") window.skyChanges++;
     });
@@ -1254,6 +1323,7 @@ test("Focus mode starts from a task and keeps pause and finish reachable", async
     .getAnimations({ subtree: true }).map((animation) => animation.finished)));
   assert.equal(await page.evaluate(() => window.skyChanges), 1);
   assert.equal(await page.locator(".moon").evaluate((el) => getComputedStyle(el).opacity), "1");
+  await verifyFocusFirework(page);
   assert.deepEqual(errors, []);
 });
 

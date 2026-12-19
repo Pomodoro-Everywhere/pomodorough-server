@@ -18,6 +18,7 @@
 
   const DIAL_RADIUS = 108;
   const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
+  const SKY_TRANSITION = { duration: 1200, easing: "ease-in-out" };
   const PENDING_LOGOUT_KEY = "pomodoroughPendingLogout";
 
   function timingMs(name, fallback) {
@@ -154,7 +155,9 @@
     elements.dialTicks._pomodoroughTickCount = total;
     if (elements.dialProgress?.style) {
       elements.dialProgress.style.strokeDasharray = String(DIAL_CIRCUMFERENCE);
-      elements.dialProgress.style.strokeDashoffset = String(DIAL_CIRCUMFERENCE);
+      if (!elements.dialProgress.style.strokeDashoffset) {
+        elements.dialProgress.style.strokeDashoffset = String(DIAL_CIRCUMFERENCE);
+      }
     }
   }
 
@@ -542,7 +545,40 @@
       { offset: 0.31, opacity: 1, easing: "ease-in-out" },
       { offset: 0.62, transform: edge, opacity: 0 },
       { offset: 1, transform: edge, opacity: 0 }
-    ], { duration: 1200, easing: "ease-in-out", direction: edgeDegrees < 0 ? "reverse" : "normal" });
+    ], { ...SKY_TRANSITION, direction: edgeDegrees < 0 ? "reverse" : "normal" });
+  }
+
+  // The fourth dot adds a wide, delayed fan below the countdown. All rays
+  // start at the center of the earned dot and bend down under gravity.
+  function focusFirework(dot) {
+    const document = dot.ownerDocument;
+    const svg = (name) => document.createElementNS("http://www.w3.org/2000/svg", name);
+    const burst = svg("svg");
+    burst.setAttribute("class", "firework");
+    burst.setAttribute("viewBox", "-50 -50 100 100");
+    burst.setAttribute("aria-hidden", "true");
+    const finale = !dot.nextElementSibling;
+    if (finale) burst.classList.add("finale");
+    for (const rays of finale ? [16, 24] : [16]) {
+      const wide = rays === 24;
+      for (let i = 0; i < rays; i++) {
+        const angle = (i + .5) * 2 * Math.PI / rays;
+        const distance = (i % 2 ? 32 : 46) * (wide ? 2.7 : 1);
+        const x = distance * Math.cos(angle);
+        const height = Math.sin(angle);
+        const y = distance * height * (wide ? .31 : (height < 0 ? .56 : 1));
+        const spark = svg("path");
+        if (wide) spark.classList.add("fan");
+        spark.setAttribute("d", `M0 0 Q${x * .64} ${y * .64 - 6} ${x} ${y + (wide ? 18 : 7)}`);
+        spark.setAttribute("pathLength", "100");
+        burst.append(spark);
+      }
+    }
+    const clear = (event) => { if (event.target === burst) burst.remove(); };
+    burst.addEventListener("animationend", clear);
+    burst.addEventListener("animationcancel", clear);
+    dot.append(burst);
+    return burst;
   }
 
   class TimerView extends ViewPart {
@@ -557,6 +593,11 @@
       this.reducedMotion = this.host.matchMedia?.("(prefers-reduced-motion: reduce)");
       this.reducedMotion?.addEventListener?.("change", () => {
         for (const animation of this.skyOrbits()) animation.cancel();
+        for (const ticks of dial?.querySelectorAll?.(".dial-ticks") || []) {
+          for (const animation of ticks.getAnimations?.() || []) animation.cancel();
+          if (ticks !== this.elements.dialTicks) ticks.remove();
+        }
+        this.firework?.remove();
         if (this.sky) this.renderSky(this.sky, this.sky.phase);
       });
       this.originalDocumentTitle = String(this.document?.title ?? "");
@@ -787,7 +828,25 @@
     }
 
     renderDialTicks(timer) {
-      renderDialTickMarks(this.document, this.elements, dialTickCountForTimer(timer));
+      const ticks = this.elements.dialTicks;
+      const count = dialTickCountForTimer(timer);
+      if (this.sky?.ready && this.sky.phase !== timer.phase && !this.reducedMotion?.matches
+        && ticks?.animate && ticks.childElementCount !== count) {
+        this.crossfadeTicks(ticks);
+      }
+      renderDialTickMarks(this.document, this.elements, count);
+    }
+
+    crossfadeTicks(ticks) {
+      const outgoing = ticks.cloneNode(false);
+      outgoing.removeAttribute("id");
+      const opacity = this.host.getComputedStyle(ticks).opacity;
+      outgoing.append(...ticks.children);
+      ticks.before(outgoing);
+      const fade = outgoing.animate([{ opacity }, { opacity: 0 }], { ...SKY_TRANSITION, fill: "forwards" });
+      fade.onfinish = fade.oncancel = () => outgoing.remove();
+      for (const animation of ticks.getAnimations()) animation.cancel();
+      ticks.animate([{ opacity: 0 }, { opacity: 1 }], SKY_TRANSITION);
     }
 
     displayTimer() {
@@ -834,17 +893,36 @@
         setTextOnChange(task, title || "");
       }
       this.personalization?.playFor(timer.phase, view.status, view.remaining);
-      this.renderReceipt(timer);
+      const entry = this.receiptEntry();
+      this.renderReceipt(timer, entry);
+      this.renderCycle(entry);
       const alert = this.use.activeCompletionAlertTimerId();
       if (alert && this.lastAlert !== undefined && alert !== this.lastAlert) {
-        const dial = this.elements.dial;
-        if (!this.reducedMotion?.matches) {
-          dial.classList?.add("sunrise");
-          this.host.setTimeout(() => dial.classList?.remove("sunrise"), 1600);
-        }
         if (this.document?.visibilityState === "visible") this.host.navigator?.vibrate?.(35);
       }
       this.lastAlert = alert || null;
+    }
+
+    renderCycle(entry) {
+      const { timer, ready, readModel, activeScreen } = this.state;
+      const progress = this.elements.longBreakProgress;
+      const count = readModel?.cadence?.longBreakProgress ?? 0;
+      const dots = progress.children;
+      if (this.cycleCount !== count) {
+        this.firework?.remove();
+        this.cycleCount = count;
+        for (let i = 0; i < dots?.length; i++) dots[i].classList.toggle("earned", i < count);
+      }
+      const label = this.use.tr("timer.pomodoroProgress", { count, total: 4 }, `Pomodoro progress: ${count} of 4 today`);
+      if (progress.getAttribute?.("aria-label") !== label) progress.setAttribute("aria-label", label);
+      // Only celebrate a focus we saw running or paused. A receipt may arrive
+      // after an automatic break starts, and repeated renders keep its timer ID.
+      if (ready && activeFocus(timer)) this.earningFocus = timer.id;
+      else if (!ready || (timer.status !== "completed" && this.receiptId !== this.earningFocus)) this.earningFocus = null;
+      if (!this.earningFocus || entry?.timerId !== this.earningFocus || entry.phase !== "focus" || !count) return;
+      this.earningFocus = null;
+      if (this.reducedMotion?.matches || this.document.visibilityState !== "visible" || activeScreen !== "timer") return;
+      this.firework = focusFirework(dots[count - 1]);
     }
 
     // An automatic break can replace the focus before its history row arrives.
@@ -874,11 +952,10 @@
         : use.tr("tasks.sessions", { count }, `Sessions: ${count}`);
     }
 
-    renderReceipt(timer) {
+    renderReceipt(timer, entry) {
       const receipt = this.document?.getElementById?.("sessionReceipt");
       if (!receipt || !historyView) return;
       const { state, use } = this;
-      const entry = this.receiptEntry();
       if (receipt.hidden !== !entry) receipt.hidden = !entry;
       if (!entry) {
         this.receiptHistory = this.receiptTotals = null;
@@ -896,7 +973,7 @@
     }
 
     renderTimerClock(timer, view) {
-      const { state, use, elements } = this;
+      const { use, elements } = this;
       this.renderDigits(view);
       this.renderSessionFeedback(timer, view);
       const dateTime = `PT${Math.floor(view.totalSeconds / 60)}M${view.seconds}S`;
@@ -905,12 +982,6 @@
       const phaseText = use.phaseLabel(timer.phase).toUpperCase();
       if (elements.phaseLabel.textContent !== phaseText) elements.phaseLabel.textContent = phaseText;
       setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
-      const breakProgress = state.readModel?.cadence.longBreakProgress ?? 0;
-      setTextOnChange(elements.longBreakProgress, `${"●".repeat(breakProgress)}${"○".repeat(4 - breakProgress)}`);
-      elements.longBreakProgress.setAttribute("aria-label", use.tr(
-        "timer.pomodoroProgress", { count: breakProgress, total: 4 },
-        `Pomodoro progress: ${breakProgress} of 4 today`
-      ));
       if (elements.dial.dataset.status !== view.status) elements.dial.dataset.status = view.status;
       if (elements.dial.dataset.phase !== timer.phase) elements.dial.dataset.phase = timer.phase;
       const offset = String(DIAL_CIRCUMFERENCE * (1 - view.progress));
@@ -975,9 +1046,9 @@
       const previous = this.sky;
       this.sky = { phase, symbol, x, y, transform, progress, status, ready: this.state.ready };
       if (previous?.phase === phase && previous.transform === transform) return;
-      if (previous?.ready && previous.symbol !== symbol && !this.reducedMotion?.matches) {
+      if (previous?.ready && previous.phase !== phase && !this.reducedMotion?.matches) {
         this.elements.dial.dataset.skyMotion = phase;
-        this.changeSky(previous);
+        if (previous.symbol !== symbol) this.changeSky(previous);
       }
       const night = focus ? 0 : 1 - 0.45 * position ** 2;
       this.daylight.setAttribute("opacity", focus ? 1 : 0);

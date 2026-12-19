@@ -237,10 +237,68 @@ test("cycle progress has one visual cue and a spoken count", async (t) => {
   state.readModel = { ...state.readModel, cadence: { ...state.readModel?.cadence, longBreakProgress: 3 } };
   view.renderTimerClock(timer, display);
   const progress = elements.longBreakProgress;
-  assert.equal(progress.textContent, "●●●○");
+  assert.deepEqual([...progress.children].map((dot) => dot.classList.contains("earned")), [true, true, true, false]);
+  assert.equal(progress.querySelector(".firework"), null);
   assert.match(progress.getAttribute("aria-label"), /3 of 4/);
   assert.equal(progress.hasAttribute("data-count"), false);
   assert.equal(document.getElementById("breakCountdown"), null);
+});
+
+function renderCadence({ state, view }, count) {
+  state.readModel = { ...state.readModel, cadence: { ...state.readModel.cadence, longBreakProgress: count } };
+  view.renderTimerClock(state.timer, view.timerDisplayView(state.timer, state.timer.status));
+}
+
+test("a completed focus lights just its own dot, with a second fan on four before rollover", async (t) => {
+  const page = await taskPage(t, "paused");
+  const { document, state, window, elements } = page;
+  state.activeScreen = "timer";
+  setVisibility(document, "visible");
+  const progress = elements.longBreakProgress;
+  const dots = [...progress.children];
+  let previous = 0;
+  for (const count of [1, 2, 3, 4, 1]) {
+    const timerId = randomUUID();
+    state.timer = { ...state.timer, id: timerId, phase: "focus", status: "paused" };
+    renderCadence(page, previous);
+    state.timer = { ...state.timer, status: "completed" };
+    state.history = [finishedSession(new Date(), { timerId }), ...state.history];
+    renderCadence(page, count);
+    const burst = progress.querySelector(".firework");
+    assert.equal(burst.parentElement, dots[count - 1]);
+    assert.equal(progress.querySelectorAll(".firework").length, 1);
+    assert.equal(burst.querySelectorAll("path.fan").length, count === 4 ? 24 : 0);
+    assert.equal(burst.querySelectorAll("path:not(.fan)").length, 16);
+    assert.deepEqual(dots.map((dot) => dot.classList.contains("earned")), dots.map((_, i) => i < count));
+    renderCadence(page, count);
+    assert.equal(progress.querySelector(".firework"), burst);
+    burst.dispatchEvent(new window.Event("animationend"));
+    renderCadence(page, count);
+    assert.equal(progress.querySelector(".firework"), null);
+    previous = count;
+  }
+});
+
+test("restored, cancelled and background timers never replay a firework", async (t) => {
+  const page = await taskPage(t, "completed");
+  const { document, state, elements } = page;
+  state.activeScreen = "timer";
+  setVisibility(document, "visible");
+  state.history = [finishedSession(new Date(), { timerId: state.timer.id })];
+  renderCadence(page, 2);
+  const burst = () => elements.longBreakProgress.querySelector(".firework");
+  assert.equal(burst(), null);
+  for (const status of ["cancelled", "completed"]) {
+    state.timer = { ...state.timer, id: randomUUID(), status: "running" };
+    renderCadence(page, 2);
+    if (status === "completed") setVisibility(document, "hidden");
+    state.timer = { ...state.timer, status };
+    state.history = [finishedSession(new Date(), { timerId: state.timer.id, status })];
+    renderCadence(page, 3);
+    setVisibility(document, "visible");
+    renderCadence(page, 3);
+    assert.equal(burst(), null);
+  }
 });
 
 test("picture-in-picture mirrors the existing timer control and closes with its owner", async (t) => {
@@ -337,14 +395,19 @@ test("receipt shows logged time and progress from completed focus only", async (
 });
 
 test("an automatic break shows late focus credit only for the previous timer", async (t) => {
-  const { view, elements, state } = await taskPage(t, "running");
+  const page = await taskPage(t, "running");
+  const { view, elements, state, document } = page;
+  state.activeScreen = "timer";
+  setVisibility(document, "visible");
   const timerId = state.timer.id;
   view.renderTimer();
   state.timer = { ...state.timer, id: randomUUID(), phase: "short_break" };
   view.renderTimer();
   assert.equal(elements.sessionReceipt.hidden, true);
+  assert.equal(elements.longBreakProgress.querySelector(".firework"), null);
   state.history = [finishedSession(new Date(), { timerId })];
-  view.renderTimer();
+  renderCadence(page, 4);
+  assert.ok(elements.longBreakProgress.lastElementChild.querySelector(".firework.finale"));
   assert.match(elements.sessionReceipt.textContent, /35 s logged/);
   state.timer = { ...state.timer, id: randomUUID() };
   view.renderTimer();

@@ -1442,6 +1442,12 @@ main {
   background: linear-gradient(155deg, var(--platform), var(--platform-deep) 62%, #0d1722);
 }
 
+@property --night {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
 .dial {
   /* R55-W17: the dial pointer's size and offset, shared with the board's
      clearance below it. */
@@ -1449,6 +1455,9 @@ main {
   --dial-pointer-offset: 2.4%;
   --phase-accent: var(--signal);
   --phase-light: #ffab83;
+  --phase-halo: #4daff987;
+  --phase-track: #294568;
+  --phase-rim: #527696;
   position: relative;
   z-index: 1;
   width: min(100%, 32rem, max(22rem, 50svh));
@@ -1479,6 +1488,10 @@ main {
   --phase-light: #fff6b0;
 }
 
+.dial[data-phase$="_break"] {
+  --night: 100%;
+}
+
 .dial:not([data-phase$="_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
   color: #0c2446;
 }
@@ -1494,12 +1507,11 @@ main {
 
 .dial-center > * {
   position: relative;
-  text-shadow: 0 0 0.32em var(--dial-shadow);
 }
 
 /* Let the shadow spread beyond long labels that cross the snow or stars.
    Only the shadow blurs. The glyphs keep their sharp edges. */
-.dial-center > :not(.clear-sky)::before {
+.dial-center > ::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -1509,11 +1521,15 @@ main {
   pointer-events: none;
 }
 
+.dial-center > .clear-sky::before {
+  opacity: 0;
+}
+
 .dial:not([data-phase$="_break"]) .peaks { fill: #6798b7; }
 .dial:not([data-phase$="_break"]) .snow { fill: white; opacity: .94; }
 .dial:not([data-phase$="_break"]) .valley { fill: #317786; }
 .dial:not([data-phase$="_break"]) .foothills { fill: #174562; }
-.dial:not([data-phase$="_break"]) .dial-ticks line { stroke: #244970; }
+.dial[data-phase$="_break"] #tickInk stop:first-child { stop-color: var(--phase-light); }
 
 .dial[data-phase="short_break"] #twilight stop:first-child {
   stop-color: #0c233c;
@@ -1536,27 +1552,53 @@ main {
   opacity: 0;
 }
 
-/* Hold the outgoing ink until the sky darkens, then switch it in one frame.
-   Interpolating the text itself would briefly lose contrast. */
+/* At twilight the dark ink deepens to black, then hands off to white
+   before the night colors settle. Keep the sky blue under both inks. */
 @media (prefers-reduced-motion: no-preference) {
+  .dial[data-sky-motion] {
+    --twilight: 1.2s ease-in-out;
+    --blue-hour: calc(100% - abs(2 * var(--night) - 100%));
+    transition: width 360ms ease, --night var(--twilight);
+  }
+
+  .dial[data-sky-motion] .blue-hour {
+    opacity: var(--blue-hour);
+  }
+
   .dial[data-sky-motion] :is(.daylight, .stars, .peaks, .snow, .valley, .foothills) {
-    transition: opacity 1.2s ease-in-out, fill 1.2s ease-in-out;
+    transition: opacity var(--twilight), fill var(--twilight);
   }
 
   .dial[data-sky-motion] .dial-face {
-    transition: color 1.2s ease-in-out;
+    transition: color var(--twilight), filter var(--twilight);
+  }
+
+  .dial[data-sky-motion] :is(#twilight, #tickInk) stop {
+    transition: stop-color var(--twilight);
   }
 
   .dial[data-sky-motion] .dial-center > * {
-    transition: color 0s .6s, text-shadow 0s .6s;
+    --day-ink: color-mix(in srgb, #0c2446, black var(--blue-hour));
+    --night-ink: color-mix(in srgb, var(--label-color), white var(--blue-hour));
+    color: color-mix(in srgb, var(--day-ink), var(--night-ink) round(nearest, var(--night), 100%));
   }
 
   .dial[data-sky-motion] .dial-center > ::before {
-    transition: background-color 0s .6s;
+    --haze: color-mix(in srgb, transparent, #4d799f var(--blue-hour));
+    background-image: linear-gradient(var(--haze), var(--haze));
+    transition: background-color var(--twilight), opacity var(--twilight);
   }
 
-  .dial[data-sky-motion] .dial-ticks line {
-    transition: stroke 0s .6s;
+  .dial[data-sky-motion] :is(.dial-track, .dial-rim) {
+    transition: stroke var(--twilight);
+  }
+
+  .dial[data-sky-motion] .dial-pointer {
+    transition: background-color var(--twilight);
+  }
+
+  .dial[data-sky-motion] .dial-progress {
+    transition: stroke var(--twilight), stroke-dashoffset 0.25s linear;
   }
 }
 
@@ -1571,6 +1613,7 @@ main {
 
 .dial-face {
   color: var(--phase-light);
+  filter: drop-shadow(0 0 4cqi var(--phase-halo));
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1585,34 +1628,39 @@ main {
 }
 
 .dial-rim {
-  stroke: var(--steel);
+  stroke: var(--phase-rim);
   stroke-width: 0.7;
 }
 
 .dial-ticks line {
-  stroke: var(--steel);
+  stroke: url(#tickInk);
   stroke-width: 0.9;
   stroke-linecap: round;
 }
 
 .dial-ticks line.major {
-  stroke: var(--sky);
   stroke-width: 1.6;
 }
 
 .dial-track {
-  stroke: #354966;
+  stroke: var(--phase-track);
   stroke-width: 5;
 }
 
 .dial[data-phase="short_break"] {
   --phase-accent: var(--mint);
   --phase-light: #a8e7d7;
+  --phase-halo: #29adbe8f;
+  --phase-track: #0b283e;
+  --phase-rim: #6ca8ac;
 }
 
 .dial[data-phase="long_break"] {
   --phase-accent: var(--ticket);
   --phase-light: var(--ticket);
+  --phase-halo: #9271ea8f;
+  --phase-track: #231d49;
+  --phase-rim: #928bc3;
 }
 
 .dial-progress {
@@ -1680,13 +1728,15 @@ main {
 }
 
 .dial-phase {
-  color: var(--porcelain);
+  --label-color: var(--porcelain);
+  color: var(--label-color);
   font-size: clamp(0.875rem, 1.35vw, 1.125rem);
 }
 
 .timer-display {
   margin: var(--label-gap) 0 0;
-  color: var(--ticket);
+  --label-color: var(--ticket);
+  color: var(--label-color);
   font-family: var(--display);
   /* Leave room for a six-character countdown and the minute ticks. */
   font-size: min(clamp(4.25rem, 10vw, 7.8rem), 21cqi);
@@ -1700,7 +1750,8 @@ main {
   max-width: 90%;
   margin-top: var(--label-gap);
   overflow: hidden;
-  color: var(--sky);
+  --label-color: var(--sky);
+  color: var(--label-color);
   font-size: clamp(0.8125rem, 1vw, 0.95rem);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1708,9 +1759,29 @@ main {
 
 .long-break-progress {
   margin-top: var(--label-gap);
-  color: var(--ticket);
+  --label-color: var(--ticket);
+  color: var(--label-color);
   font-size: clamp(0.8rem, 1.4vw, 1rem);
-  letter-spacing: 0.22em;
+  display: flex;
+  gap: min(.48em, 2cqi);
+  align-items: center;
+  min-block-size: 1lh;
+}
+
+.cadence-dot {
+  position: relative;
+  inline-size: min(.72em, 4cqi);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 .1em currentColor;
+}
+
+.cadence-dot.earned::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
 }
 
 .dial-pointer {
@@ -3520,19 +3591,70 @@ main {
   .screen-nav { transition: opacity 320ms ease; }
   .dial { transition: width 360ms ease; }
   .tick-digit { animation: new-digit 180ms ease-out; }
-  .dial.sunrise::before {
+  .cadence-dot:has(.firework)::after {
+    animation: dot-charge 1.2s ease-in-out;
+  }
+  .cadence-dot:has(.firework)::before {
     content: "";
     position: absolute;
     inset: 0;
-    pointer-events: none;
-    z-index: 1;
-    background: radial-gradient(ellipse 38% 18% at 50% 80%, #fff5bc, #ff994490 36%, transparent 80%);
-    animation: sunrise 1.55s ease-in-out both;
+    border: .06em solid var(--porcelain);
+    border-radius: inherit;
+    animation: ripple .64s .72s ease-out both;
   }
-  @keyframes sunrise {
-    from { opacity: 0; transform: translateY(9%); }
-    40% { opacity: 0.9; }
-    to { opacity: 0; transform: translateY(-2%); }
+  .firework {
+    position: absolute;
+    inset: -350%;
+    inline-size: 800%;
+    block-size: 800%;
+    overflow: visible;
+    pointer-events: none;
+    fill: none;
+    stroke-linecap: round;
+    stroke-width: 2;
+    filter: drop-shadow(0 0 .12em #ffe69a8c);
+    animation: firework .95s .72s ease-in both;
+  }
+  .firework path {
+    stroke: var(--ticket);
+    stroke-dasharray: 26 8 1 115;
+    animation: spark .84s .72s cubic-bezier(.17,.67,.39,1) both;
+  }
+  .firework path:nth-child(even) {
+    stroke: var(--mint);
+    stroke-width: 1.5;
+    animation-delay: .82s;
+  }
+  .firework path:nth-child(4n + 1) {
+    stroke: var(--porcelain);
+  }
+  .firework.finale {
+    animation-duration: 1.6s;
+  }
+  .firework .fan {
+    animation-delay: 1.02s;
+    animation-duration: 1.2s;
+  }
+  .firework .fan:nth-child(even) {
+    animation-delay: 1.12s;
+  }
+  @keyframes dot-charge {
+    from { opacity: .15; }
+    50% { opacity: .82; transform: scale(1); }
+    63% { opacity: 1; transform: scale(1.42); box-shadow: 0 0 .8em var(--ticket); }
+    82% { transform: scale(.94); }
+  }
+  @keyframes ripple {
+    from { opacity: .95; }
+    to { opacity: 0; transform: scale(4); }
+  }
+  @keyframes firework {
+    from { opacity: 1; }
+    to { opacity: 0; transform: translateY(6%); }
+  }
+  @keyframes spark {
+    from { stroke-dashoffset: 36; }
+    to { stroke-dashoffset: -100; }
   }
   @keyframes new-digit { from { opacity: 0.68; } }
 }
@@ -3792,6 +3914,4 @@ html:has(.floating-timer) { min-width: 0; }
   .timer-machine .action-danger, #estimateError { color: #962524; }
   .site-footer a:visited { color: #564578; }
   .site-footer a:focus-visible { outline-color: var(--focus-ring); }
-  .dial-rim, .dial-ticks line { stroke: #547391; }
-  .dial-ticks line.major { stroke: var(--platform); }
 }

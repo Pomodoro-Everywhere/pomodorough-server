@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#d7efff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0c1b39" media="(prefers-color-scheme: dark)">
   <meta name="description" content="A local-first focus timer that continues across your devices.">
-  <meta name="pomodorough-version" content="0.61.0">
+  <meta name="pomodorough-version" content="0.62.0">
   <meta name="sentry-dsn" content="%POMODOROUGH_SENTRY_DSN%">
   <meta name="sentry-environment" content="%POMODOROUGH_SENTRY_ENVIRONMENT%">
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=42">
+  <link rel="stylesheet" href="/app.css?v=43">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=12" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -34,7 +34,7 @@
   <script src="/app-session.js?v=14" defer></script>
   <script src="/timer-preferences.js?v=1" defer></script>
   <script src="/history-view.js?v=2" defer></script>
-  <script src="/app-view.js?v=29" defer></script>
+  <script src="/app-view.js?v=30" defer></script>
   <script src="/app.js?v=52" defer></script>
 </head>
 <body>
@@ -212,6 +212,12 @@
                 <stop offset=".42" stop-color="#a3e2ff"/>
                 <stop offset=".77" stop-color="#fff5cd"/>
               </linearGradient>
+              <linearGradient id="blueHour" x2="0%" y2="100%">
+                <stop stop-color="#164b84"/>
+                <stop offset=".30" stop-color="#4d799f"/>
+                <stop offset=".70" stop-color="#4d799f"/>
+                <stop offset="1" stop-color="#ffab83"/>
+              </linearGradient>
               <linearGradient id="sunlight" x2="0%" y2="100%">
                 <stop stop-color="#fffbd2"/>
                 <stop offset="1" stop-color="#ffb121"/>
@@ -224,6 +230,10 @@
                 <stop stop-color="currentColor" stop-opacity=".38"/>
                 <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
               </radialGradient>
+              <linearGradient id="tickInk" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="8" y2="272">
+                <stop offset=".50" stop-color="#244970"/>
+                <stop offset=".66" stop-color="#eaf9ff"/>
+              </linearGradient>
               <clipPath id="horizon"><circle cx="50" cy="50" r="50"/></clipPath>
             </defs>
             <g transform="translate(8 8) scale(2.64)" clip-path="url(#horizon)">
@@ -233,6 +243,7 @@
                 <path fill="#fff" opacity=".85" d="M7 29Q8 26 13 26C14 20 22 20 23 26Q28 25 30 29Z"/>
                 <path fill="#fff" opacity=".7" d="M72 33Q74 29 78 30C80 22 89 24 90 30Q95 29 97 33Z"/>
               </g>
+              <rect class="blue-hour" width="100" height="100" fill="url(#blueHour)" opacity="0"/>
               <g class="stars" fill="#f7f8f2" opacity="0">
                 <circle cx="26" cy="20" r="0.43"/>
                 <circle cx="34" cy="15" r="0.32"/>
@@ -272,7 +283,10 @@
             <span id="phaseLabel" class="dial-phase" aria-hidden="true" data-i18n="phase.focus">Focus</span>
             <time id="timerDisplay" class="timer-display" role="timer" datetime="PT25M">25:00</time>
             <span id="timerDetail" class="timer-detail" aria-hidden="true"></span>
-            <span id="longBreakProgress" class="long-break-progress" role="img" aria-label="Pomodoro progress: 0 of 4 today">○○○○</span>
+            <span id="longBreakProgress" class="long-break-progress" role="img" aria-label="Pomodoro progress: 0 of 4 today">
+              <span class="cadence-dot"></span><span class="cadence-dot"></span>
+              <span class="cadence-dot"></span><span class="cadence-dot"></span>
+            </span>
           </div>
           <span class="dial-pointer" aria-hidden="true"></span>
         </div>
@@ -405,7 +419,7 @@
           <small id="personalStatus" role="status"></small>
         </details>
         <button class="text-button" id="enableAlerts" type="button" hidden data-i18n="timer.enableAlerts">Enable notifications</button>
-        <p id="appVersion" class="app-version">Version 0.61.0</p>
+        <p id="appVersion" class="app-version">Version 0.62.0</p>
 
         <section id="accountSection" class="account-rail" aria-labelledby="accountTitle" hidden>
           <strong id="accountTitle" data-i18n="account.title">Account</strong>
