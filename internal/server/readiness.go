@@ -42,7 +42,7 @@ func (failure *readinessFailure) Error() string { return failure.err.Error() }
 func (failure *readinessFailure) Unwrap() error { return failure.err }
 
 var readinessAssets = []readinessAsset{
-	{"index.html", "2d7be63d18bbd691739c233d016f11defa59b9566cb55ec3a7f13c05713f1c94", false},
+	{"index.html", "5f6d8e876be50ab73bf2bf78a38a3d0dad0bf643156d645be7d46f9b890a8675", false},
 	{"privacy.html", "df45c35c8bd90eee0183d54d084399fc2065c1f4cd7f01c9133918f451378f5a", false},
 	{"signed-out.html", "abae6bfef511a33b04cfcfeb051557abdafd4920a0e8dcba4bd7b80a7168a623", false},
 	{"not-found.html", "ef528889ff147687ed3a97b3ae0280f154f54d18815be2dd556535afd04e6e5d", false},
@@ -50,7 +50,7 @@ var readinessAssets = []readinessAsset{
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
 	{"sentry-client.js", "6c204bf4a57a5b35941d07e6dce05b326c0f7b1f2c2bdc82f391c092890f2be5", false},
-	{"app.html", "95ad0e4b38740f0087fed17dfaaa5dd8dfec4a3b48256c0e3f5cbb56db5d8168", false},
+	{"app.html", "5334a153acd043876bbd8b309c5917260b062a105158bc11e09be3ba4b73d670", false},
 	{"app.css", "64388aa38dea74bb3e28301e27f1b0f3191650ad17dc054061e39526f1cf8223", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
