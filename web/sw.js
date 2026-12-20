@@ -7,7 +7,7 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v105-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v106-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -18,7 +18,7 @@ const SHELL = [
   "/landing.js?v=2",
   "/sentry-client.js?v=5",
   "/app?local=1",
-  "/app.css?v=44",
+  "/app.css?v=45",
   "/shared-core-metadata.js?v=12",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
@@ -28,9 +28,9 @@ const SHELL = [
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
   "/sync-storage.js?v=38",
-  "/i18n.js?v=14",
-  "/locales/en.json?v=13",
-  "/locales/ar-XB.json?v=13",
+  "/i18n.js?v=15",
+  "/locales/en.json?v=14",
+  "/locales/ar-XB.json?v=14",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
   "/app-state.js?v=14",
@@ -41,7 +41,7 @@ const SHELL = [
   "/app-bootstrap.js?v=9",
   "/app-session.js?v=14",
   "/history-view.js?v=2",
-  "/timer-preferences.js?v=1",
+  "/timer-preferences.js?v=2",
   "/app-view.js?v=31",
   "/app.js?v=52",
   "/manifest.webmanifest",

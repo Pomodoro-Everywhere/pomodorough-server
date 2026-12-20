@@ -17,10 +17,10 @@
     try {
       const value = JSON.parse(host.localStorage?.getItem(storageKey) || "{}");
       const presets = Array.isArray(value?.presets) ? value.presets.filter(validPreset) : [];
-      return { theme: value?.theme === "dusk" ? "dusk" : "alpine", rain: value?.rain === true, presets };
+      return { rain: value?.rain === true, presets };
     } catch (error) {
       host.console.warn("Timer preferences unavailable", error.name);
-      return { theme: "alpine", rain: false, presets: [] };
+      return { rain: false, presets: [] };
     }
   }
 
@@ -174,9 +174,8 @@
 
   function install(view) {
     const { document, host, use, elements } = view;
-    const theme = document?.getElementById?.("dialTheme");
-    if (!theme?.options || !elements.dial) return;
-    const rain = document.getElementById("focusRain");
+    const rain = document?.getElementById?.("focusRain");
+    if (!rain || !elements.dial) return;
     const status = document.getElementById("personalStatus");
     const settings = read(host);
     const save = (patch, feedback) => {
@@ -192,14 +191,9 @@
       }
     };
     const sound = ambience(view, settings, (key, message) => { status.textContent = use.tr(key, {}, message); });
-    elements.dial.dataset.theme = theme.value = settings.theme;
     rain.disabled = !host.AudioContext;
     rain.checked = settings.rain && !rain.disabled;
     if (rain.disabled) settings.rain = false;
-    theme.onchange = () => {
-      save({ theme: theme.value }, status);
-      elements.dial.dataset.theme = theme.value = settings.theme;
-    };
     rain.onchange = () => {
       if (!save({ rain: rain.checked }, status) && !rain.checked) settings.rain = false;
       rain.checked = settings.rain;

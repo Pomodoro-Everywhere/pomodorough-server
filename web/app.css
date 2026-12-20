@@ -3823,14 +3823,6 @@ html:has(.floating-timer) { min-width: 0; }
   font-weight: 700;
 }
 
-/* The dusk palette preserves the clear area behind the clock digits. */
-.dial[data-theme="dusk"] #daylight stop:first-child { stop-color: #b6b9ff; }
-.dial[data-theme="dusk"] #daylight stop:nth-child(2) { stop-color: #ffc4b2; }
-.dial[data-theme="dusk"] #daylight stop:last-child { stop-color: #ffe7b5; }
-.dial[data-theme="dusk"] .peaks { fill: #8971a1; }
-.dial[data-theme="dusk"] .valley { fill: #564578; }
-.dial[data-theme="dusk"] .foothills { fill: #302449; }
-
 .personal-settings, .preset-tools {
   border-block-start: 1px solid var(--steel);
   margin-block-start: 1em;
@@ -3854,7 +3846,7 @@ html:has(.floating-timer) { min-width: 0; }
 .schedule-tools, .personal-settings label { justify-content: space-between; }
 .personal-settings label:has(input) { justify-content: start; }
 .schedule-tools label, .personal-settings label { min-block-size: 44px; cursor: pointer; }
-.personal-settings select, .preset-actions select {
+.preset-actions select {
   color: var(--page-text);
   background: var(--surface);
   border: 1px solid var(--steel);

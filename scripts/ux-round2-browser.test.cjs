@@ -1085,24 +1085,20 @@ test("Focus stays bright and both breaks use moonlight, with an optional sky tra
   const { page, context, errors } = await openApp(await launchBrowser(t), scene);
   t.after(() => context.close());
   await idleTimer(page);
-  await page.locator(".personal-settings summary").click();
   await page.locator(".durations summary").click();
-  for (const theme of ["alpine", "dusk"]) {
-    await page.selectOption("#dialTheme", theme);
-    for (const phase of ["focus", "short_break", "long_break"]) {
-      await chooseSky(page, phase);
-      const sky = await page.evaluate(() => {
-        const dial = document.querySelector("#dial");
-        return {
-          layers: [".sun", ".daylight", ".moon", ".stars"].map(
-            (selector) => Number(getComputedStyle(dial.querySelector(selector)).opacity)),
-          moving: dial.querySelector(".dial-face").getAnimations({ subtree: true }).length
-        };
-      });
-      assert.deepEqual(sky.layers, phase === "focus" ? [1, 1, 0, 0] : [0, 0, 1, 1]);
-      assert.equal(sky.moving, 0, "reduced motion snaps to the new phase");
-      await shot(page, scene, `${theme}-${phase}`);
-    }
+  for (const phase of ["focus", "short_break", "long_break"]) {
+    await chooseSky(page, phase);
+    const sky = await page.evaluate(() => {
+      const dial = document.querySelector("#dial");
+      return {
+        layers: [".sun", ".daylight", ".moon", ".stars"].map(
+          (selector) => Number(getComputedStyle(dial.querySelector(selector)).opacity)),
+        moving: dial.querySelector(".dial-face").getAnimations({ subtree: true }).length
+      };
+    });
+    assert.deepEqual(sky.layers, phase === "focus" ? [1, 1, 0, 0] : [0, 0, 1, 1]);
+    assert.equal(sky.moving, 0, "reduced motion snaps to the new phase");
+    await shot(page, scene, `sky-${phase}`);
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   for (const phase of ["focus", "short_break", "focus"]) await verifySkyOrbit(page, phase);
@@ -1114,13 +1110,12 @@ test("Focus stays bright and both breaks use moonlight, with an optional sky tra
   assert.deepEqual(errors, []);
 });
 
-test("Dial theme, rain and duration presets survive a reload on this device", async (t) => {
+test("Rain and duration presets survive a reload on this device", async (t) => {
   const { page, context, errors } = await openApp(await launchBrowser(t), SCENES[2]);
   t.after(() => context.close());
   await idleTimer(page);
   await page.locator(".personal-settings summary").click();
   assert.equal(await page.isChecked("#focusRain"), false);
-  await page.selectOption("#dialTheme", "dusk");
   await page.check("#focusRain");
   await page.locator(".durations summary").click();
   const before = await page.inputValue("#focusDuration");
@@ -1128,7 +1123,6 @@ test("Dial theme, rain and duration presets survive a reload on this device", as
   await page.reload();
   await ready(page);
   await idleTimer(page);
-  assert.equal(await page.getAttribute("#dial", "data-theme"), "dusk");
   await page.locator(".personal-settings summary").click();
   assert.equal(await page.isChecked("#focusRain"), true);
   await page.uncheck("#focusRain");
