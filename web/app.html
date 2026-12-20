@@ -12,7 +12,7 @@
   <title>Pomodorough</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/app.css?v=44">
+  <link rel="stylesheet" href="/app.css?v=45">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=12" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -22,7 +22,7 @@
   <script src="/workspace-core.js?v=2" defer></script>
   <script src="/workspace-transaction.js?v=4" defer></script>
   <script src="/sync-storage.js?v=38" defer></script>
-  <script src="/i18n.js?v=14" defer></script>
+  <script src="/i18n.js?v=15" defer></script>
   <script src="/app-runtime.js?v=1" defer></script>
   <script src="/account-operation.js?v=1" defer></script>
   <script src="/app-state.js?v=14" defer></script>
@@ -32,7 +32,7 @@
   <script src="/app-sync.js?v=13" defer></script>
   <script src="/app-bootstrap.js?v=9" defer></script>
   <script src="/app-session.js?v=14" defer></script>
-  <script src="/timer-preferences.js?v=1" defer></script>
+  <script src="/timer-preferences.js?v=2" defer></script>
   <script src="/history-view.js?v=2" defer></script>
   <script src="/app-view.js?v=31" defer></script>
   <script src="/app.js?v=52" defer></script>
@@ -405,13 +405,7 @@
         </label>
 
         <details class="personal-settings">
-          <summary class="rail-heading" data-i18n="personal.title">Dial and sound</summary>
-          <label><span data-i18n="personal.theme">Dial theme</span>
-            <select id="dialTheme">
-              <option value="alpine" data-i18n="personal.alpine">Alpine</option>
-              <option value="dusk" data-i18n="personal.dusk">Dusk</option>
-            </select>
-          </label>
+          <summary class="rail-heading" data-i18n="personal.title">Sound</summary>
           <label><input id="focusRain" type="checkbox">
             <span data-i18n="personal.rain">Soft rain during focus</span>
           </label>

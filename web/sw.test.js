@@ -103,8 +103,8 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 
 test("shell entry assets use cache-busting version URLs", () => {
   for (const asset of ["app.css"]) {
-    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=44`));
-    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=44`));
+    assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=45`));
+    assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=45`));
   }
   assert.match(appSource, /\/app\.js\?v=52/);
   assert.match(workerSource, /\/app\.js\?v=52/);
@@ -125,20 +125,20 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(workerSource, /\/sync-core\.js\?v=31/);
   assert.match(appSource, /\/sync-storage\.js\?v=38/);
   assert.match(workerSource, /\/sync-storage\.js\?v=38/);
-  assert.match(appSource, /\/i18n\.js\?v=14/);
-  for (const asset of ["/i18n.js?v=14", "/locales/en.json?v=13", "/locales/ar-XB.json?v=13"]) {
+  assert.match(appSource, /\/i18n\.js\?v=15/);
+  for (const asset of ["/i18n.js?v=15", "/locales/en.json?v=14", "/locales/ar-XB.json?v=14"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
     "app-state.js": 14, "app-storage.js": 17, "app-actions.js": 16, "app-sync.js": 13,
-    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 2, "timer-preferences.js": 1, "app-view.js": 31
+    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 2, "timer-preferences.js": 2, "app-view.js": 31
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v105-/);
+  assert.match(workerSource, /pomodorough-shell-v106-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

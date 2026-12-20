@@ -414,14 +414,11 @@ test("an automatic break shows late focus credit only for the previous timer", a
   assert.equal(elements.sessionReceipt.hidden, true);
 });
 
-test("Dusk and presets stay local, while applying a saved duration uses Core settings", async (t) => {
+test("Presets stay local, while applying a saved duration uses Core settings", async (t) => {
   const { elements, host, state, use } = await taskPage(t);
-  elements.dialTheme.value = "dusk";
-  elements.dialTheme.onchange();
-  assert.equal(elements.dial.dataset.theme, "dusk");
   elements.savePreset.click();
   elements.savePreset.click();
-  assert.deepEqual(preferences.read(host), { theme: "dusk", rain: false, presets: [[25, 5, 15]] });
+  assert.deepEqual(preferences.read(host), { rain: false, presets: [[25, 5, 15]] });
   assert.equal(await use.issueDurationOperation("focus", 1_800_000), true);
   assert.equal(state.durationsMs.focus, 1_800_000);
   await elements.applyPreset.onclick();
