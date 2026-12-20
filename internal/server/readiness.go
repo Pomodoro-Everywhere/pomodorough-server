@@ -50,7 +50,7 @@ var readinessAssets = []readinessAsset{
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
 	{"sentry-client.js", "6c204bf4a57a5b35941d07e6dce05b326c0f7b1f2c2bdc82f391c092890f2be5", false},
-	{"app.html", "73f59ab5a75e280f0e21ddae455af4e31bf7da504f27edb2a73c77d2fd4ace30", false},
+	{"app.html", "b9ccfac579c489cf9b72272cd3ba779d5fd0b5495bee2bc9b703b8709ae7094d", false},
 	{"app.css", "5e1ed4a70aa2a375610cf5f03a77cf8a98008a63074537394737c8d6efccedac", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
