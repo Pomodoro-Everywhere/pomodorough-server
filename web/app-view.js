@@ -109,8 +109,52 @@
     root.style[edge] = height > 0 ? `${height + inset}px` : "";
   }
 
-  function setTextOnChange(element, text) {
-    if (element && element.textContent !== text) element.textContent = text;
+  const updates = new WeakMap();
+
+  function motionAllowed(element) {
+    const page = element?.ownerDocument;
+    return typeof element?.animate === "function" && !page?.hidden
+      && !page?.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function animateUpdate(element, from = { opacity: 0.55 }) {
+    if (!motionAllowed(element)) return;
+    updates.get(element)?.cancel?.();
+    updates.set(element, element.animate([from, {}], { duration: 200, easing: "ease-out" }));
+  }
+
+  function setTextOnChange(element, text, animate = true) {
+    if (!element || element.textContent === text) return;
+    element.textContent = text;
+    if (animate && text) animateUpdate(element);
+  }
+
+  // Measure only when a visible list actually changes. Keep the live editor
+  // in place and animate the other rows from their previous positions.
+  function taskPositions(list, rows) {
+    if (!motionAllowed(list) || !list.getClientRects().length) return null;
+    const current = Array.from(list.children);
+    if (current.length === rows.length && current.every((row, index) => rows[index] === row)) return null;
+    return new Map(current.map((row) => [row.dataset.taskId, { row, top: row.getBoundingClientRect().top }]));
+  }
+
+  function animateTasks(previous, rows, kept) {
+    if (!previous) return;
+    const tops = rows.map((row) => row.getBoundingClientRect().top);
+    rows.forEach((row, index) => {
+      if (row === kept) return;
+      const before = previous.get(row.dataset.taskId);
+      const shift = before && before.top - tops[index];
+      if (shift) animateUpdate(row, { translate: "0 " + shift + "px" });
+      else if (before?.row !== row) animateUpdate(row);
+    });
+  }
+
+  function replaceHistory(list, rows) {
+    const changed = motionAllowed(list) && (list.children.length !== rows.length
+      || rows.some((row, index) => !row.isEqualNode(list.children[index])));
+    list.replaceChildren(...rows);
+    if (changed) animateUpdate(list);
   }
 
   const ENDED_TIMER_STATUSES = new Set(["completed", "cancelled", "superseded"]);
@@ -377,7 +421,11 @@
         button.disabled = blocked || active;
       }
       for (const input of elements.durationInputs) {
-        if (document.activeElement !== input) input.value = String(state.durationsMs[input.name] / 60_000);
+        const minutes = String(state.durationsMs[input.name] / 60_000);
+        if (document.activeElement !== input && input.value !== minutes) {
+          input.value = minutes;
+          animateUpdate(input);
+        }
         input.disabled = blocked || active;
       }
       for (const button of elements.stepButtons) this.renderStepButton(button, blocked || active);
@@ -444,8 +492,10 @@
       create.value = "create-task";
       create.textContent = use.tr("tasks.new", {}, "New task");
       options.push(create);
+      const previous = elements.taskSelector.value;
       elements.taskSelector.replaceChildren(...options);
       elements.taskSelector.value = selectedTaskId;
+      if (elements.taskSelector.value !== previous) animateUpdate(elements.taskSelector);
       elements.taskSelector.disabled = use.controlsBlocked();
     }
 
@@ -484,6 +534,7 @@
       const target = this.durationStepTarget(button);
       if (!target || target.next === target.base) return;
       target.input.value = String(target.next);
+      animateUpdate(target.input);
       this.commitDurationInput(target.input);
     }
 
@@ -812,13 +863,13 @@
       const task = this.timerDockActive && timer.phase === "focus" && timer.taskId
         ? this.state.tasks.find((item) => item.id === timer.taskId)?.title : "";
       setTextOnChange(elements.timerDockTask, task || this.use.phaseLabel(timer.phase));
-      setTextOnChange(elements.timerDockClock, view.timeText);
+      setTextOnChange(elements.timerDockClock, view.timeText, false);
       // A new label or a clock of another length can change the dock's height
       // at the bottom edge. A clock that only counts keeps its length.
       if (elements.timerDockToggle.textContent !== elements.timerToggle.textContent
         || elements.timerDockDisplay.textContent.length !== String(view.timeText).length) this.timerDockMeasureDue = true;
       setTextOnChange(elements.timerDockToggle, elements.timerToggle.textContent);
-      setTextOnChange(elements.timerDockDisplay, view.timeText);
+      setTextOnChange(elements.timerDockDisplay, view.timeText, false);
       if (elements.timerDockToggle.disabled !== elements.timerToggle.disabled) {
         elements.timerDockToggle.disabled = elements.timerToggle.disabled;
       }
@@ -980,7 +1031,10 @@
       if (elements.timerDisplay.dateTime !== dateTime) elements.timerDisplay.dateTime = dateTime;
       elements.timerDisplay.setAttribute("aria-label", this.timerClockLabel(timer, view));
       const phaseText = use.phaseLabel(timer.phase).toUpperCase();
-      if (elements.phaseLabel.textContent !== phaseText) elements.phaseLabel.textContent = phaseText;
+      if (elements.phaseLabel.textContent !== phaseText) {
+        elements.phaseLabel.textContent = phaseText;
+        animateUpdate(elements.phaseLabel);
+      }
       setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
       if (elements.dial.dataset.status !== view.status) elements.dial.dataset.status = view.status;
       if (elements.dial.dataset.phase !== timer.phase) elements.dial.dataset.phase = timer.phase;
@@ -1165,12 +1219,12 @@
     renderTimerInstruction(timer, status) {
       const { use, elements } = this;
       if (status === "running") {
-        elements.timerToggle.textContent = use.tr("timer.pause", {}, "Pause");
+        setTextOnChange(elements.timerToggle, use.tr("timer.pause", {}, "Pause"));
       } else if (status === "paused") {
-        elements.timerToggle.textContent = use.tr("timer.resume", {}, "Resume");
+        setTextOnChange(elements.timerToggle, use.tr("timer.resume", {}, "Resume"));
       } else {
         const label = use.phaseLabel(timer.phase).toLowerCase();
-        elements.timerToggle.textContent = use.tr("timer.start", { phase: label }, `Start ${label}`);
+        setTextOnChange(elements.timerToggle, use.tr("timer.start", { phase: label }, `Start ${label}`));
       }
       const instruction = status === "running"
         ? this.runningTimerInstruction(timer) : this.terminalTimerInstruction(status);
@@ -1273,7 +1327,7 @@
       elements.skipButton.disabled = blocked || !destination;
       if (!destination) return;
       const label = use.phaseLabel(destination).toLowerCase();
-      elements.skipButton.textContent = use.tr("timer.skipTo", { phase: label }, `Skip to ${label}`);
+      setTextOnChange(elements.skipButton, use.tr("timer.skipTo", { phase: label }, `Skip to ${label}`));
     }
 
     renderCompletionLimit() {
@@ -1340,7 +1394,7 @@
       }
       setTextOnChange(floating.phase, this.use.phaseLabel(timer.phase));
       setTextOnChange(floating.task, this.document.getElementById("runningTask")?.textContent ?? "");
-      setTextOnChange(floating.clock, view.timeText);
+      setTextOnChange(floating.clock, view.timeText, false);
       setTextOnChange(floating.toggle, this.elements.timerToggle.textContent);
       floating.toggle.disabled = this.elements.timerToggle.disabled;
     }
@@ -1619,13 +1673,13 @@
       if (arrivals.length === 0) {
         const empty = this.emptyHistoryItem();
         if (rows.length) empty.textContent = use.tr("history.noDay", {}, "No sessions this day.");
-        elements.historyList.replaceChildren(empty);
+        replaceHistory(elements.historyList, [empty]);
         return;
       }
       const sorted = arrivals
         .map((item) => ({ item, timeMs: use.historyDateMs(item) }))
         .sort((left, right) => right.timeMs - left.timeMs);
-      elements.historyList.replaceChildren(...sorted.map(({ item }) => this.historyListItem(item, taskTitles)));
+      replaceHistory(elements.historyList, sorted.map(({ item }) => this.historyListItem(item, taskTitles)));
     }
 
     arrivalHistoryItems(history) {
@@ -2657,7 +2711,10 @@
       elements.taskInput.disabled = blocked;
       elements.taskForm.querySelector("button[type='submit']").disabled = blocked;
       const kept = this.keptTaskRenameRow();
-      this.placeTaskRows(this.shownTaskRows(this.taskListRows(this.boardRows(tasks), blocked, kept)), kept);
+      const rows = this.shownTaskRows(this.taskListRows(this.boardRows(tasks), blocked, kept));
+      const positions = taskPositions(elements.taskList, rows);
+      this.placeTaskRows(rows, kept);
+      animateTasks(positions, rows, kept);
       this.restoreTaskControlFocus(focus, blocked);
     }
 
@@ -3159,7 +3216,9 @@
       const shown = this.shown?.staleWhen?.() ? null : this.shown;
       if (noticeYields(precedence, shown?.precedence)) return;
       this.shown = { kind, subject, retry, staleWhen, precedence };
+      // Distinct failures can have the same text. Announce each occurrence.
       text.textContent = message;
+      if (!elements.notice.hidden) animateUpdate(text);
       if (elements.noticeRetry) elements.noticeRetry.hidden = typeof retry !== "function";
       elements.notice.hidden = false;
       elements.notice.setAttribute?.("role", "alert");

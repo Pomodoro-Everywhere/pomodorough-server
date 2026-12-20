@@ -3375,6 +3375,30 @@ main {
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  button, select, input, .sync-status, .sync-lamp, .duration-row, .task-row, .screen-nav button svg {
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease,
+      box-shadow 180ms ease, opacity 180ms ease, scale 120ms ease;
+  }
+
+  button:enabled:active {
+    scale: 0.98;
+  }
+
+  /* Hide outgoing controls immediately, including after an account switch. */
+  [role="tabpanel"], .notice, .conflict-panel, .timer-dock, .profile, .recipe-rail,
+  .action-bank > :not([hidden]), .bootstrap-dialog[open], .bootstrap-dialog[open]::backdrop,
+  .bootstrap-dialog :is(p, div, button):not([hidden]), #savedClaimRecovery, #accountSection,
+  .durations[open] > :not(summary), .task-extra, .task-rename-input, #estimateForm,
+  .session-lane, #weekTrend meter, #weekTasks li, #continueTask, #sessionReceipt, #finishHint {
+    animation: reveal-content 200ms ease-out;
+  }
+
+  @keyframes reveal-content {
+    from { opacity: 0.65; }
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --page-bg: #0d1722;
