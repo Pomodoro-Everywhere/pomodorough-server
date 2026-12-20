@@ -1448,6 +1448,12 @@ main {
   initial-value: 0%;
 }
 
+@property --night-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 .dial {
   /* R55-W17: the dial pointer's size and offset, shared with the board's
      clearance below it. */
@@ -1490,6 +1496,7 @@ main {
 
 .dial[data-phase$="_break"] {
   --night: 100%;
+  --night-progress: 1;
 }
 
 .dial:not([data-phase$="_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
@@ -1509,20 +1516,20 @@ main {
   position: relative;
 }
 
-/* Let the shadow spread beyond long labels that cross the snow or stars.
+/* User shadow preset: day alpha 0, night alpha 0, twilight per-element soft
+   blur (#3a5a73 @ 0.59, power 4.5, inkSwitch 0.5, blur 5.5%, spread 1.03 x 1.09).
    Only the shadow blurs. The glyphs keep their sharp edges. */
 .dial-center > ::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -4cqi;
+  inset: 0;
+  border-radius: 50%;
+  transform: scale(1.03, 1.09);
   background: var(--dial-shadow);
-  filter: blur(3.5cqi);
-  pointer-events: none;
-}
-
-.dial-center > .clear-sky::before {
+  filter: blur(5.5cqi);
   opacity: 0;
+  pointer-events: none;
 }
 
 .dial:not([data-phase$="_break"]) .peaks { fill: #6798b7; }
@@ -1558,7 +1565,7 @@ main {
   .dial[data-sky-motion] {
     --twilight: 1.2s ease-in-out;
     --blue-hour: calc(100% - abs(2 * var(--night) - 100%));
-    transition: width 360ms ease, --night var(--twilight);
+    transition: width 360ms ease, --night var(--twilight), --night-progress var(--twilight);
   }
 
   .dial[data-sky-motion] .blue-hour {
@@ -1584,9 +1591,8 @@ main {
   }
 
   .dial[data-sky-motion] .dial-center > ::before {
-    --haze: color-mix(in srgb, transparent, #4d799f var(--blue-hour));
-    background-image: linear-gradient(var(--haze), var(--haze));
-    transition: background-color var(--twilight), opacity var(--twilight);
+    background: color-mix(in srgb, var(--dial-shadow), #3a5a73 var(--blue-hour));
+    opacity: calc(0.59 * pow(sin(var(--night-progress) * 180deg), 4.5));
   }
 
   .dial[data-sky-motion] :is(.dial-track, .dial-rim) {

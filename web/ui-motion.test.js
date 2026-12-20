@@ -75,3 +75,18 @@ test("reordering slides the other rows while a live rename editor keeps focus", 
   assert.equal(animations.some(({ element }) => element === editing), false);
   assert.equal(document.activeElement, editor);
 });
+
+test("dial background shadow preset stays zero at steady day and night and peaks at twilight", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  const baseRule = css.match(/\.dial-center\s*>\s*::before\s*\{[^}]*\}/);
+  assert.ok(baseRule, "expected .dial-center > ::before rule");
+  assert.match(baseRule[0], /opacity:\s*0;/);
+  assert.match(baseRule[0], /filter:\s*blur\(5\.5cqi\);/);
+  assert.match(baseRule[0], /transform:\s*scale\(1\.03,\s*1\.09\);/);
+  const twilightRule = css.match(/\.dial\[data-sky-motion\]\s+\.dial-center\s*>\s*::before\s*\{[^}]*\}/);
+  assert.ok(twilightRule, "expected twilight .dial-center > ::before rule");
+  assert.match(twilightRule[0], /#3a5a73/);
+  assert.match(twilightRule[0], /0\.59\s*\*\s*pow\(sin\(var\(--night-progress\)\s*\*\s*180deg\),\s*4\.5\)/);
+});
