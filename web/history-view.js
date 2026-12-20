@@ -205,7 +205,7 @@
       lane.end = block.right;
       lane.node.append(blockButton(view, titles, block, detail));
     }
-    const message = blocks.length ? use.tr("history.inspect", {}, "Choose a session for details. Stripes mark interruptions.")
+    const message = blocks.length ? use.tr("history.inspect", {}, "Stripes mark interruptions.")
       : use.tr("history.noDay", {}, "No sessions this day.");
     if (detail.textContent !== message) detail.textContent = message;
     chart.replaceChildren(...lanes.map(({ node }) => node));

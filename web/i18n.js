@@ -137,7 +137,7 @@
       SUPPORTED_LOCALES
     );
     const load = async (candidate) => {
-      const response = await fetch(`/locales/${candidate}.json?v=14`, { cache: "no-cache" });
+      const response = await fetch(`/locales/${candidate}.json?v=15`, { cache: "no-cache" });
       if (!response.ok) throw new Error(`locale ${candidate} failed (${response.status})`);
       return response.json();
     };

@@ -1568,9 +1568,7 @@
       empty.className = "history-empty";
       const title = document.createElement("strong");
       title.textContent = use.tr("history.empty", {}, "No sessions yet");
-      const detail = document.createElement("span");
-      detail.textContent = use.tr("history.empty.detail", {}, "Your first run appears here.");
-      empty.append(title, detail);
+      empty.append(title);
       return empty;
     }
 
@@ -1719,11 +1717,7 @@
       empty.className = "task-empty";
       const title = document.createElement("strong");
       title.textContent = use.tr("tasks.empty", {}, "No tasks yet");
-      const detail = document.createElement("span");
-      detail.textContent = use.tr(
-        "tasks.empty.detail", {}, "Add a task to start your first focus session."
-      );
-      empty.append(title, detail);
+      empty.append(title);
       return empty;
     }
 
