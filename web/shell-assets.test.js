@@ -39,12 +39,12 @@ const pageAssetSelector = [
 ].join(", ");
 
 // Evaluates sw.js with offline caches whose match() answers the given entries.
-function loadWorker(cachedEntries = {}) {
+function loadWorker(cachedEntries = {}, fetchResponse) {
   const listeners = {};
   const precached = [];
   const context = {
     URL,
-    fetch: () => Promise.reject(new TypeError("offline")),
+    fetch: fetchResponse ?? (() => Promise.reject(new TypeError("offline"))),
     importScripts() {
       context.self.PomodoroughSharedCoreMetadata = require("./shared-core-metadata.js");
     },
@@ -104,6 +104,18 @@ test("offline requests from v107 pages and locale loader survive a mixed rollout
     } else {
       await assert.rejects(response, /offline/);
     }
+  }
+});
+
+test("compatible assets survive HTTP errors and cache misses preserve the response", async () => {
+  const unavailable = { status: 503 };
+  const cached = { status: 200 };
+  const request = { method: "GET", url: origin + "/app-view.js?v=31" };
+  for (const entry of [cached, undefined]) {
+    const worker = loadWorker({ "/app-view.js?v=32": entry }, async () => unavailable);
+    let response;
+    worker.listeners.fetch({ request, respondWith(result) { response = result; } });
+    assert.equal(await response, entry ?? unavailable);
   }
 });
 

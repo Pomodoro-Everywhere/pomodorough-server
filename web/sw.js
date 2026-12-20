@@ -100,11 +100,7 @@ self.addEventListener("fetch", (event) => {
   }[url.pathname];
   if (previousVersion && url.search === `?v=${previousVersion}`) {
     const current = `${url.pathname}?v=${previousVersion + 1}`;
-    event.respondWith(fetch(request).catch(async error => {
-      const cached = await caches.match(current);
-      if (cached) return cached;
-      throw error;
-    }));
+    event.respondWith(caches.match(current).then(cached => cached || fetch(request)));
     return;
   }
 

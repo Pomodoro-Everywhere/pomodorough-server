@@ -79,7 +79,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "21a857f435e35ab092bdb6de8e87c6a90c58a6bcda16485e685ca42798f0d13a", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "6c2137d2dcc96e99bc3cb51f198abb002334cd11803ae9f97d519971316020d6", false},
+	{"sw.js", "6ca6a4d63fcc7d6e925700bfb99fc119575d5b63a5f6aef96e0c4cf43734f7f9", false},
 	{"openapi.yaml", "c06f51c8511cbfda1acb91455567c4f785f7b2a7732b47e8415f0d6fbcb08f30", false},
 }
 

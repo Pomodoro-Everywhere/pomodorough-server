@@ -380,6 +380,11 @@ details, stable error codes, scan bounds, and no-side-effect guarantees are in
 Readiness has no reduced mode: missing web assets or Core runtime always return
 `503` and never admit traffic.
 
+During upgrades and rollbacks, pin each worker installation to one release
+across proxies and CDNs. Drain old traffic before switching if needed.
+A v107 worker caching v108 HTML or its locale loader can lose offline startup
+or translations. Instance readiness cannot detect mixed releases.
+
 Terminate TLS with a reverse proxy such as Caddy and forward requests to the
 configured `LISTEN_ADDR`. Validate and reload the proxy after deployment:
 
