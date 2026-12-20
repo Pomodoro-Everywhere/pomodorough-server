@@ -92,6 +92,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // During a rolling deploy, v107 HTML or its locale loader can land in
+  // this shell. Only these copy-only changes are interchangeable offline.
+  const previousVersion = {
+    "/app-view.js": 31, "/history-view.js": 2, "/i18n.js": 15,
+    "/locales/en.json": 14, "/locales/ar-XB.json": 14
+  }[url.pathname];
+  if (previousVersion && url.search === `?v=${previousVersion}`) {
+    const current = `${url.pathname}?v=${previousVersion + 1}`;
+    event.respondWith(fetch(request).catch(async error => {
+      const cached = await caches.match(current);
+      if (cached) return cached;
+      throw error;
+    }));
+    return;
+  }
+
   if (!SHELL.includes(`${url.pathname}${url.search}`)) {
     event.respondWith(fetch(request));
     return;

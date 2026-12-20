@@ -85,6 +85,28 @@ function sameOriginPageAssets(html, pageURL) {
   return assets;
 }
 
+test("offline requests from v107 pages and locale loader survive a mixed rollout", async () => {
+  const shell = await precachedShell();
+  const entries = Object.fromEntries(shell.map(key => [key, key]));
+  const worker = loadWorker(entries);
+  const previous = [
+    "/app-view.js?v=31", "/history-view.js?v=2", "/i18n.js?v=15",
+    "/locales/en.json?v=14", "/locales/ar-XB.json?v=14"
+  ];
+  for (const key of [...previous, "/app-view.js?v=30", "/app-view.js?v=31&other=1"]) {
+    const request = { method: "GET", url: origin + key };
+    let response;
+    worker.listeners.fetch({ request, respondWith(result) { response = result; } });
+    if (previous.includes(key)) {
+      const current = shell.find(asset => asset.startsWith(key.split("?")[0] + "?"));
+      assert.ok(current);
+      assert.equal(await response, current);
+    } else {
+      await assert.rejects(response, /offline/);
+    }
+  }
+});
+
 function isPageEntry(entry) {
   const pathname = new URL(entry, origin).pathname;
   return path.extname(pathname) === "" || pathname.endsWith(".html");
