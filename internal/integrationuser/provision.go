@@ -188,15 +188,9 @@ func prepareDataDir(dataDir string) error {
 }
 
 func validateRequest(request Request) (time.Time, string, error) {
-	if strings.TrimSpace(request.DataDir) == "" {
-		return time.Time{}, "", errors.New("data directory is required")
-	}
-	dataDir, err := filepath.Abs(request.DataDir)
+	dataDir, err := resolveDataDir(request.DataDir)
 	if err != nil {
-		return time.Time{}, "", fmt.Errorf("resolve data directory: %w", err)
-	}
-	if dataDir == string(filepath.Separator) {
-		return time.Time{}, "", errors.New("refusing filesystem root as data directory")
+		return time.Time{}, "", err
 	}
 	if len(request.AppSecret) < 32 {
 		return time.Time{}, "", errors.New("app secret must contain at least 32 bytes")
@@ -210,24 +204,52 @@ func validateRequest(request Request) (time.Time, string, error) {
 	if request.TTL < time.Minute || request.TTL > 30*24*time.Hour {
 		return time.Time{}, "", errors.New("TTL must be between one minute and 30 days")
 	}
-	seenNames := make(map[string]struct{}, len(request.Devices))
-	seenDeviceIDs := make(map[string]struct{}, len(request.Devices))
-	for _, device := range request.Devices {
-		if !clientNamePattern.MatchString(device.Name) || !identityPattern.MatchString(device.DeviceID) || !platformPattern.MatchString(device.Platform) {
-			return time.Time{}, "", fmt.Errorf("invalid device %q", device.Name)
-		}
-		if _, duplicate := seenNames[device.Name]; duplicate {
-			return time.Time{}, "", fmt.Errorf("duplicate device name %q", device.Name)
-		}
-		if _, duplicate := seenDeviceIDs[device.DeviceID]; duplicate {
-			return time.Time{}, "", fmt.Errorf("duplicate device ID %q", device.DeviceID)
-		}
-		seenNames[device.Name] = struct{}{}
-		seenDeviceIDs[device.DeviceID] = struct{}{}
+	if err := validateDevices(request.Devices); err != nil {
+		return time.Time{}, "", err
 	}
 	now := request.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
 	return now.UTC(), dataDir, nil
+}
+
+func resolveDataDir(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", errors.New("data directory is required")
+	}
+	dataDir, err := filepath.Abs(raw)
+	if err != nil {
+		return "", fmt.Errorf("resolve data directory: %w", err)
+	}
+	if dataDir == string(filepath.Separator) {
+		return "", errors.New("refusing filesystem root as data directory")
+	}
+	return dataDir, nil
+}
+
+func validateDevices(devices []Device) error {
+	seenNames := make(map[string]struct{}, len(devices))
+	seenDeviceIDs := make(map[string]struct{}, len(devices))
+	for _, device := range devices {
+		if err := validateDevice(device, seenNames, seenDeviceIDs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateDevice(device Device, seenNames, seenDeviceIDs map[string]struct{}) error {
+	if !clientNamePattern.MatchString(device.Name) || !identityPattern.MatchString(device.DeviceID) || !platformPattern.MatchString(device.Platform) {
+		return fmt.Errorf("invalid device %q", device.Name)
+	}
+	if _, duplicate := seenNames[device.Name]; duplicate {
+		return fmt.Errorf("duplicate device name %q", device.Name)
+	}
+	if _, duplicate := seenDeviceIDs[device.DeviceID]; duplicate {
+		return fmt.Errorf("duplicate device ID %q", device.DeviceID)
+	}
+	seenNames[device.Name] = struct{}{}
+	seenDeviceIDs[device.DeviceID] = struct{}{}
+	return nil
 }

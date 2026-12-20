@@ -329,6 +329,29 @@ func TestProvisionRejectsUnsafeInputsWithoutCreatingAccount(t *testing.T) {
 	}
 }
 
+func TestValidateRequestErrorPrecedence(t *testing.T) {
+	device := Device{Name: "client-ios", DeviceID: "device-ios", Platform: "ios"}
+	invalid := device
+	invalid.Platform = ""
+	request := Request{DataDir: t.TempDir(), AppSecret: make([]byte, 32), Subject: "integration-subject"}
+	for _, tc := range []struct {
+		devices []Device
+		ttl     time.Duration
+		want    string
+	}{
+		{nil, 0, "between 1 and 32 devices are required"},
+		{[]Device{invalid}, 0, "TTL must be between one minute and 30 days"},
+		{[]Device{device, invalid}, time.Hour, `invalid device "client-ios"`},
+		{[]Device{device, device}, time.Hour, `duplicate device name "client-ios"`},
+	} {
+		request.Devices, request.TTL = tc.devices, tc.ttl
+		now, dataDir, err := validateRequest(request)
+		if err == nil || err.Error() != tc.want || !now.IsZero() || dataDir != "" {
+			t.Errorf("validateRequest() = (%v, %q, %v), want (zero time, empty directory, %q)", now, dataDir, err, tc.want)
+		}
+	}
+}
+
 func TestParseDevices(t *testing.T) {
 	devices, err := ParseDevices("client-pwa=device-pwa:web,client-ios=device-ios:ios")
 	if err != nil {
