@@ -50,7 +50,7 @@ var readinessAssets = []readinessAsset{
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
 	{"sentry-client.js", "6c204bf4a57a5b35941d07e6dce05b326c0f7b1f2c2bdc82f391c092890f2be5", false},
-	{"app.html", "b9ccfac579c489cf9b72272cd3ba779d5fd0b5495bee2bc9b703b8709ae7094d", false},
+	{"app.html", "bdc4f16952030e0ef6d86b83bc4d31c699c43063c6ac1bbf909243a36a2afac4", false},
 	{"app.css", "5e1ed4a70aa2a375610cf5f03a77cf8a98008a63074537394737c8d6efccedac", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
@@ -75,11 +75,11 @@ var readinessAssets = []readinessAsset{
 	{"app-sync.js", "739e1fbfeb69fd2f8cb7b5a1c6255d573b15d2309e2f8799951f86a43681be95", false},
 	{"app-bootstrap.js", "9e1600457f7dbb14c256b47a99da2581cda43428504be07bb8159334bea7fb36", false},
 	{"app-session.js", "0c9ca06fbcd6b285b95f9efe7ab95f05128926401f442a5a7d901f9820a896a6", false},
-	{"app-view.js", "1bf162529b1205f0d5eb207e0ebcac052acdbbedb0eb30ce568c03ab2f9418b9", false},
+	{"app-view.js", "fb87e94f46e6b4da8605df5dad36111fcd21005a4ea8dea22e7bc596434940b1", false},
 	{"app.js", "21a857f435e35ab092bdb6de8e87c6a90c58a6bcda16485e685ca42798f0d13a", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "6ca6a4d63fcc7d6e925700bfb99fc119575d5b63a5f6aef96e0c4cf43734f7f9", false},
+	{"sw.js", "9155e7f9e9108b259593e4a41024c5d03d08d7fcd64125b89be92c701f557200", false},
 	{"openapi.yaml", "c06f51c8511cbfda1acb91455567c4f785f7b2a7732b47e8415f0d6fbcb08f30", false},
 }
 
