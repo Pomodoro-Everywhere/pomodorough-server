@@ -196,7 +196,7 @@ test("browser locale loading honors query selection and applies the selected cat
     }
   }, loadBrowserI18n);
   assert.equal(instance.locale, "ar-XB");
-  assert.deepEqual(requests.map(([url]) => url), ["/locales/en.json?v=15", "/locales/ar-XB.json?v=15"]);
+  assert.deepEqual(requests.map(([url]) => url), ["/locales/en.json?v=16", "/locales/ar-XB.json?v=16"]);
   assert.ok(requests.every(([, options]) => options.cache === "no-cache"));
   assert.ok(attributes.some(([name, value]) => name === "dir" && value === "rtl"));
 });

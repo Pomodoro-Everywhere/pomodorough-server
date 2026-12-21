@@ -1670,7 +1670,7 @@
 
       if (arrivals.length === 0) {
         const empty = this.emptyHistoryItem();
-        if (rows.length) empty.textContent = use.tr("history.noDay", {}, "No sessions this day.");
+        if (rows.length) empty.textContent = use.tr("history.noDay", {}, "No sessions on this day");
         replaceHistory(elements.historyList, [empty]);
         return;
       }
@@ -2747,7 +2747,7 @@
       if (rows.length) return rows;
       if (this.board && this.search?.value.trim()) {
         const empty = this.document.createElement("p");
-        empty.textContent = this.use.tr("tasks.noMatch", {}, "No matching tasks.");
+        empty.textContent = this.use.tr("tasks.noMatch", {}, "No matching tasks");
         return [empty];
       }
       if (this.board && (!this.boardToggle.hidden || this.backlogCollapsed && !this.backlogToggle?.hidden)) return [];
