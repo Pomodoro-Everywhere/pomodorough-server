@@ -90,7 +90,7 @@ test("offline requests from v107 pages and locale loader survive a mixed rollout
   const entries = Object.fromEntries(shell.map(key => [key, key]));
   const worker = loadWorker(entries);
   const previous = [
-    "/app-view.js?v=31", "/history-view.js?v=2", "/i18n.js?v=15",
+    "/app-view.js?v=31", "/app-view.js?v=32", "/history-view.js?v=2", "/i18n.js?v=15",
     "/locales/en.json?v=14", "/locales/ar-XB.json?v=14"
   ];
   for (const key of [...previous, "/app-view.js?v=30", "/app-view.js?v=31&other=1"]) {
@@ -112,7 +112,7 @@ test("compatible assets survive HTTP errors and cache misses preserve the respon
   const cached = { status: 200 };
   const request = { method: "GET", url: origin + "/app-view.js?v=31" };
   for (const entry of [cached, undefined]) {
-    const worker = loadWorker({ "/app-view.js?v=32": entry }, async () => unavailable);
+    const worker = loadWorker({ "/app-view.js?v=33": entry }, async () => unavailable);
     let response;
     worker.listeners.fetch({ request, respondWith(result) { response = result; } });
     assert.equal(await response, entry ?? unavailable);

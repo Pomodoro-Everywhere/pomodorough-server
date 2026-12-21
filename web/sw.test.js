@@ -131,14 +131,14 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   const scriptVersions = {
     "app-state.js": 14, "app-storage.js": 17, "app-actions.js": 16, "app-sync.js": 13,
-    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 3, "timer-preferences.js": 2, "app-view.js": 32
+    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 3, "timer-preferences.js": 2, "app-view.js": 33
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v108-/);
+  assert.match(workerSource, /pomodorough-shell-v109-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

@@ -7,7 +7,7 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v108-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v109-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -42,7 +42,7 @@ const SHELL = [
   "/app-session.js?v=14",
   "/history-view.js?v=3",
   "/timer-preferences.js?v=2",
-  "/app-view.js?v=32",
+  "/app-view.js?v=33",
   "/app.js?v=52",
   "/manifest.webmanifest",
   "/icon.svg"
@@ -98,8 +98,9 @@ self.addEventListener("fetch", (event) => {
     "/app-view.js": 31, "/history-view.js": 2, "/i18n.js": 15,
     "/locales/en.json": 14, "/locales/ar-XB.json": 14
   }[url.pathname];
-  if (previousVersion && url.search === `?v=${previousVersion}`) {
-    const current = `${url.pathname}?v=${previousVersion + 1}`;
+  if ((previousVersion && url.search === `?v=${previousVersion}`) ||
+      (url.pathname === "/app-view.js" && url.search === "?v=32")) {
+    const current = SHELL.find(asset => asset.startsWith(`${url.pathname}?v=`));
     event.respondWith(caches.match(current).then(cached => cached || fetch(request)));
     return;
   }

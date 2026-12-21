@@ -1212,7 +1212,7 @@
       if (status === "completed") {
         return use.tr("timer.detailNext", { minutes }, `Next / ${minutes} min`);
       }
-      const statusLabel = use.timerStatusLabel(status);
+      const statusLabel = status === "running" ? "▶︎" : status === "paused" ? "⏸︎" : use.timerStatusLabel(status);
       return use.tr("timer.detail", { status: statusLabel, minutes }, `${statusLabel} / ${minutes} min`);
     }
 
