@@ -150,7 +150,7 @@ test("R49 combos enlarged+insets+fold keep controls placed and readable", { time
   for (let i = 0; i < 60; i += 1) {
     await page.keyboard.press("Tab");
     const active = await page.evaluate(() => document.activeElement?.textContent?.trim());
-    if (active === "Privacy") { privacyReached = true; break; }
+    if (active === "Privacy policy") { privacyReached = true; break; }
   }
   assert.ok(privacyReached, "footer Privacy reachable by Tab enlarged");
   const outline = await page.evaluate(() => {
