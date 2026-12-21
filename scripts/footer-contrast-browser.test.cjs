@@ -128,14 +128,14 @@ test("R48-S10 footer contrast readable in both themes", { timeout: 180_000 }, as
     assert.ok(focus >= 4.5, `${scheme} focus ${ff.focusColor} = ${focus.toFixed(2)}`);
     console.log(`${scheme} ok unvisited=${unvisited.toFixed(2)} visited=${visited.toFixed(2)} hover=${hover.toFixed(2)} focus=${focus.toFixed(2)}`);
   }
-  const kb = await page.getByRole("link", { name: "Privacy" }).count();
+  const kb = await page.getByRole("link", { name: "Privacy policy", exact: true }).count();
   assert.ok(kb >= 1, "Privacy link exposed to assistive tech");
   let reached = false;
   await page.evaluate(() => document.body.focus());
   for (let i = 0; i < 60; i += 1) {
     await page.keyboard.press("Tab");
     const active = await page.evaluate(() => document.activeElement?.textContent?.trim());
-    if (active === "Privacy") { reached = true; break; }
+    if (active === "Privacy policy") { reached = true; break; }
   }
   assert.ok(reached, "Privacy link reachable by Tab");
   const fin = await focusFrame(page);
