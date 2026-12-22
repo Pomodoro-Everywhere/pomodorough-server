@@ -833,9 +833,11 @@ test("view detail line names the next phase length after a completed run", () =>
   assert.equal(fixture.elements.timerDetail.textContent, "idle / 5 min");
   const focus = { phase: "focus", plannedDurationMs: 1_500_000 };
   fixture.view.renderTimerClock(focus, { ...clock, status: "paused" });
-  assert.equal(fixture.elements.timerDetail.textContent, "⏸︎ / 25 min");
+  assert.equal(fixture.elements.phaseLabel.textContent, "FOCUS ⏸︎");
+  assert.equal(fixture.elements.timerDetail.textContent, "25 min");
   fixture.view.renderTimerClock(focus, { ...clock, status: "running" });
-  assert.equal(fixture.elements.timerDetail.textContent, "▶︎ / 25 min");
+  assert.equal(fixture.elements.phaseLabel.textContent, "FOCUS ▶︎");
+  assert.equal(fixture.elements.timerDetail.textContent, "25 min");
 });
 
 function skyFixture(reducedMotion = false) {
