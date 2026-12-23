@@ -1030,7 +1030,8 @@
       const dateTime = `PT${Math.floor(view.totalSeconds / 60)}M${view.seconds}S`;
       if (elements.timerDisplay.dateTime !== dateTime) elements.timerDisplay.dateTime = dateTime;
       elements.timerDisplay.setAttribute("aria-label", this.timerClockLabel(timer, view));
-      const phaseText = use.phaseLabel(timer.phase).toUpperCase();
+      const symbol = view.status === "running" ? " ▶︎" : view.status === "paused" ? " ⏸︎" : "";
+      const phaseText = use.phaseLabel(timer.phase).toUpperCase() + symbol;
       if (elements.phaseLabel.textContent !== phaseText) {
         elements.phaseLabel.textContent = phaseText;
         animateUpdate(elements.phaseLabel);
@@ -1212,7 +1213,10 @@
       if (status === "completed") {
         return use.tr("timer.detailNext", { minutes }, `Next / ${minutes} min`);
       }
-      const statusLabel = status === "running" ? "▶︎" : status === "paused" ? "⏸︎" : use.timerStatusLabel(status);
+      if (status === "running" || status === "paused") {
+        return use.tr("duration.minutesShort", { count: minutes }, `${minutes} min`);
+      }
+      const statusLabel = use.timerStatusLabel(status);
       return use.tr("timer.detail", { status: statusLabel, minutes }, `${statusLabel} / ${minutes} min`);
     }
 
