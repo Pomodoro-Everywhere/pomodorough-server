@@ -7,7 +7,7 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v111-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v112-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -18,7 +18,8 @@ const SHELL = [
   "/landing.js?v=2",
   "/sentry-client.js?v=5",
   "/app?local=1",
-  "/app.css?v=46",
+  "/dial-spec.css?v=1",
+  "/app.css?v=47",
   "/shared-core-metadata.js?v=12",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
@@ -42,7 +43,9 @@ const SHELL = [
   "/app-session.js?v=14",
   "/history-view.js?v=4",
   "/timer-preferences.js?v=2",
-  "/app-view.js?v=35",
+  "/dial-spec.js?v=1",
+  "/dial-face.js?v=1",
+  "/app-view.js?v=36",
   "/app.js?v=52",
   "/manifest.webmanifest",
   "/icon.svg"
@@ -93,13 +96,14 @@ self.addEventListener("fetch", (event) => {
   }
 
   // During a rolling deploy, v107 through v109 HTML or its locale loader can land in
-  // this shell. Only these copy-only changes are interchangeable offline.
+  // this shell. Only these copy-only changes are interchangeable offline. The
+  // v112 view draws the dial from dial-face.js, which older pages do not load,
+  // so older view scripts are no longer interchangeable.
   const firstVersion = {
-    "/app-view.js": 31, "/history-view.js": 2, "/i18n.js": 15,
+    "/history-view.js": 2, "/i18n.js": 15,
     "/locales/en.json": 14, "/locales/ar-XB.json": 14
   }[url.pathname];
-  if ((firstVersion && [firstVersion, firstVersion + 1].some(version => url.search === `?v=${version}`)) ||
-      (url.pathname === "/app-view.js" && ["?v=33", "?v=34"].includes(url.search))) {
+  if (firstVersion && [firstVersion, firstVersion + 1].some(version => url.search === `?v=${version}`)) {
     const current = SHELL.find(asset => asset.startsWith(`${url.pathname}?v=`));
     event.respondWith(caches.match(current).then(cached => cached || fetch(request)));
     return;

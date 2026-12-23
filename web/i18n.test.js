@@ -12,7 +12,7 @@ const rtl = JSON.parse(fs.readFileSync(path.join(webDirectory, "locales/ar-XB.js
 const sync = require("./sync-core.js");
 const applicationScript = [
   "app.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
-  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "app-view.js"
+  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "app-view.js"
 ].map((file) => fs.readFileSync(path.join(webDirectory, file), "utf8")).join("\n");
 
 test("HTML and dynamic application resource references exist in English catalog", () => {

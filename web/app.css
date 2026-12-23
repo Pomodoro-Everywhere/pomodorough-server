@@ -1457,13 +1457,9 @@ main {
 .dial {
   /* R55-W17: the dial pointer's size and offset, shared with the board's
      clearance below it. */
-  --dial-pointer-height: min(1rem, 3cqi);
-  --dial-pointer-offset: 2.4%;
-  --phase-accent: var(--signal);
-  --phase-light: #ffab83;
-  --phase-halo: #4daff987;
-  --phase-track: #294568;
-  --phase-rim: #527696;
+  /* dial-face.js sets the tip size and offset from the dial spec's ring. */
+  --dial-pointer-height: var(--dial-tip-size);
+  --dial-pointer-offset: var(--dial-tip-offset);
   position: relative;
   z-index: 1;
   width: min(100%, 32rem, max(22rem, 50svh));
@@ -1490,80 +1486,59 @@ main {
   display: none;
 }
 
-.dial:not([data-phase$="_break"]) {
-  --phase-light: #fff6b0;
-}
-
-.dial[data-phase$="_break"] {
+.dial:not([data-dial-theme="focus"], :not([data-dial-theme])) {
   --night: 100%;
   --night-progress: 1;
 }
 
-.dial:not([data-phase$="_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
-  color: #0c2446;
-}
-
 .dial-center {
-  --dial-shadow: #0c1b39;
   --label-gap: min(0.5rem, 2cqi);
-}
-
-.dial:not([data-phase$="_break"]) .dial-center {
-  --dial-shadow: #eef9ff;
 }
 
 .dial-center > * {
   position: relative;
 }
 
-/* User shadow preset: day alpha 0, night alpha 0, twilight per-element soft
-   blur (#3a5a73 @ 0.59, power 4.5, inkSwitch 0.5, blur 5.5%, spread 1.03 x 1.09).
-   Only the shadow blurs. The glyphs keep their sharp edges. */
+/* Twilight shadow from the dial spec: none by day or night, a soft blur behind
+   each label while the sky changes. Only the shadow blurs. The glyphs keep
+   their sharp edges. */
 .dial-center > ::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
   border-radius: 50%;
-  transform: scale(1.03, 1.09);
-  background: var(--dial-shadow);
-  filter: blur(5.5cqi);
+  transform: scale(var(--dial-shadow-spread-x), var(--dial-shadow-spread-y));
+  background: var(--dial-shadow-color);
+  filter: blur(var(--dial-shadow-blur));
   opacity: 0;
   pointer-events: none;
 }
 
-.dial:not([data-phase$="_break"]) .peaks { fill: #6798b7; }
-.dial:not([data-phase$="_break"]) .snow { fill: white; opacity: .94; }
-.dial:not([data-phase$="_break"]) .valley { fill: #317786; }
-.dial:not([data-phase$="_break"]) .foothills { fill: #174562; }
-.dial[data-phase$="_break"] #tickInk stop:first-child { stop-color: var(--phase-light); }
-
-.dial[data-phase="short_break"] #twilight stop:first-child {
-  stop-color: #0c233c;
-}
-
-.dial[data-phase="short_break"] #twilight stop:nth-child(2) {
-  stop-color: #16394f;
-}
-
-.dial[data-phase="short_break"] #twilight stop:last-child {
-  stop-color: #198b94;
-}
-
-.dial[data-phase="long_break"] #twilight stop:last-child {
-  stop-color: #674da6;
-}
-
-.dial[data-phase$="_break"] .sun,
-.dial:not([data-phase$="_break"]) .moon {
+.dial:not([data-dial-theme="short_break"]) .sky-short-break,
+.dial:not([data-dial-theme="long_break"]) .sky-long-break,
+.blue-hour {
   opacity: 0;
 }
 
-/* At twilight the dark ink deepens to black, then hands off to white
-   before the night colors settle. Keep the sky blue under both inks. */
+.cloud { fill: white; }
+.stars { fill: var(--porcelain); }
+.moon-face { fill: currentColor; }
+.peaks { fill: var(--dial-peaks); }
+.snow { fill: var(--dial-snow); opacity: var(--dial-snow-opacity); }
+.valley { fill: var(--dial-valley); }
+.foothills { fill: var(--dial-foothills); }
+
+.dial:not([data-dial-theme="focus"], :not([data-dial-theme])) .sun,
+.dial:is([data-dial-theme="focus"], :not([data-dial-theme])) .moon {
+  opacity: 0;
+}
+
+/* The sky crosses through the spec's twilight in its transition time. Label
+   ink holds its colour until the spec's ink switch, then changes at once. */
 @media (prefers-reduced-motion: no-preference) {
   .dial[data-sky-motion] {
-    --twilight: 1.2s ease-in-out;
+    --twilight: var(--dial-seconds) var(--dial-easing);
     --blue-hour: calc(100% - abs(2 * var(--night) - 100%));
     transition: width 360ms ease, --night var(--twilight), --night-progress var(--twilight);
   }
@@ -1572,7 +1547,7 @@ main {
     opacity: var(--blue-hour);
   }
 
-  .dial[data-sky-motion] :is(.daylight, .stars, .peaks, .snow, .valley, .foothills) {
+  .dial[data-sky-motion] :is(.daylight, .dial-sky, .stars, .peaks, .snow, .valley, .foothills) {
     transition: opacity var(--twilight), fill var(--twilight);
   }
 
@@ -1580,22 +1555,16 @@ main {
     transition: color var(--twilight), filter var(--twilight);
   }
 
-  .dial[data-sky-motion] :is(#twilight, #tickInk) stop {
-    transition: stop-color var(--twilight);
-  }
-
   .dial[data-sky-motion] .dial-center > * {
-    --day-ink: color-mix(in srgb, #0c2446, black var(--blue-hour));
-    --night-ink: color-mix(in srgb, var(--label-color), white var(--blue-hour));
-    color: color-mix(in srgb, var(--day-ink), var(--night-ink) round(nearest, var(--night), 100%));
+    transition: color 0s linear calc(var(--dial-seconds) * var(--dial-ink-switch));
   }
 
   .dial[data-sky-motion] .dial-center > ::before {
-    background: color-mix(in srgb, var(--dial-shadow), #3a5a73 var(--blue-hour));
-    opacity: calc(0.59 * pow(sin(var(--night-progress) * 180deg), 4.5));
+    opacity: calc(var(--dial-shadow-opacity)
+      * pow(sin(var(--night-progress) * 180deg), var(--dial-shadow-power)));
   }
 
-  .dial[data-sky-motion] :is(.dial-track, .dial-rim) {
+  .dial[data-sky-motion] :is(.dial-track, .dial-rim, .dial-ticks line) {
     transition: stroke var(--twilight);
   }
 
@@ -1618,8 +1587,8 @@ main {
 }
 
 .dial-face {
-  color: var(--phase-light);
-  filter: drop-shadow(0 0 4cqi var(--phase-halo));
+  color: var(--dial-light);
+  filter: drop-shadow(0 0 4cqi color-mix(in srgb, var(--dial-halo) var(--dial-halo-opacity), transparent));
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1634,47 +1603,25 @@ main {
 }
 
 .dial-rim {
-  stroke: var(--phase-rim);
-  stroke-width: 0.7;
+  stroke: var(--dial-rim);
 }
 
 .dial-ticks line {
-  stroke: url(#tickInk);
-  stroke-width: 0.9;
+  stroke: var(--dial-tick);
   stroke-linecap: round;
 }
 
-.dial-ticks line.major {
-  stroke-width: 1.6;
+.dial-ticks line.land {
+  stroke: var(--dial-tick-on-land);
 }
 
 .dial-track {
-  stroke: var(--phase-track);
-  stroke-width: 5;
-}
-
-.dial[data-phase="short_break"] {
-  --phase-accent: var(--mint);
-  --phase-light: #a8e7d7;
-  --phase-halo: #29adbe8f;
-  --phase-track: #0b283e;
-  --phase-rim: #6ca8ac;
-}
-
-.dial[data-phase="long_break"] {
-  --phase-accent: var(--ticket);
-  --phase-light: var(--ticket);
-  --phase-halo: #9271ea8f;
-  --phase-track: #231d49;
-  --phase-rim: #928bc3;
+  stroke: var(--dial-ring-track);
 }
 
 .dial-progress {
-  stroke: var(--phase-accent);
-  stroke-width: 5;
+  stroke: var(--dial-ring);
   stroke-linecap: round;
-  transform: rotate(-90deg);
-  transform-origin: 140px 140px;
   transition: stroke-dashoffset 0.25s linear;
 }
 
@@ -1734,15 +1681,13 @@ main {
 }
 
 .dial-phase {
-  --label-color: var(--porcelain);
-  color: var(--label-color);
+  color: var(--dial-label);
   font-size: clamp(0.875rem, 1.35vw, 1.125rem);
 }
 
 .timer-display {
   margin: var(--label-gap) 0 0;
-  --label-color: var(--ticket);
-  color: var(--label-color);
+  color: var(--dial-digits);
   font-family: var(--display);
   /* Leave room for a six-character countdown and the minute ticks. */
   font-size: min(clamp(4.25rem, 10vw, 7.8rem), 21cqi);
@@ -1756,8 +1701,7 @@ main {
   max-width: 90%;
   margin-top: var(--label-gap);
   overflow: hidden;
-  --label-color: var(--sky);
-  color: var(--label-color);
+  color: var(--dial-label);
   font-size: clamp(0.8125rem, 1vw, 0.95rem);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1765,8 +1709,7 @@ main {
 
 .long-break-progress {
   margin-top: var(--label-gap);
-  --label-color: var(--ticket);
-  color: var(--label-color);
+  color: var(--dial-digits);
   font-size: clamp(0.8rem, 1.4vw, 1rem);
   display: flex;
   gap: min(.48em, 2cqi);
@@ -1806,7 +1749,7 @@ main {
 }
 
 .dial[data-status="running"] .dial-pointer {
-  background: var(--phase-accent);
+  background: var(--dial-ring);
 }
 
 .dial[data-status="paused"] .dial-progress {

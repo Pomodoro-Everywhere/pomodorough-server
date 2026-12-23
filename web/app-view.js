@@ -15,10 +15,11 @@
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
   const sessionModule = typeof module === "object" && module.exports
     ? require("./app-session.js") : globalThis.PomodoroughAppSession;
+  const dialFace = typeof module === "object" && module.exports
+    ? require("./dial-face.js") : globalThis.PomodoroughDialFace;
 
-  const DIAL_RADIUS = 108;
-  const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
-  const SKY_TRANSITION = { duration: 1200, easing: "ease-in-out" };
+  const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
+  const SKY_TRANSITION = dialFace.skyTransition();
   const PENDING_LOGOUT_KEY = "pomodoroughPendingLogout";
 
   function timingMs(name, fallback) {
@@ -182,17 +183,11 @@
     elements.dialTicks.replaceChildren();
     const namespace = "http://www.w3.org/2000/svg";
     const fragment = document.createDocumentFragment();
-    for (let index = 0; index < total; index += 1) {
-      const angle = (index * 360 / total - 90) * (Math.PI / 180);
-      const major = index % 5 === 0;
-      const innerRadius = major ? 110 : 115;
-      const outerRadius = 120;
+    for (const { major, land, ...ends } of dialFace.tickLines(total)) {
       const line = document.createElementNS(namespace, "line");
-      line.setAttribute("x1", String(140 + Math.cos(angle) * innerRadius));
-      line.setAttribute("y1", String(140 + Math.sin(angle) * innerRadius));
-      line.setAttribute("x2", String(140 + Math.cos(angle) * outerRadius));
-      line.setAttribute("y2", String(140 + Math.sin(angle) * outerRadius));
+      for (const [name, value] of Object.entries(ends)) line.setAttribute(name, String(value));
       if (major) line.classList.add("major");
+      if (land) line.classList.add("land");
       fragment.append(line);
     }
     elements.dialTicks.append(fragment);
@@ -586,17 +581,11 @@
   }
 
   // The SVG origin is the dial center. Counter-rotation keeps the crescent
-  // upright while its center and glow follow the same circular arc.
-  function orbitLight({ symbol, x, y }, edgeDegrees) {
-    const radius = Math.hypot(x, y);
-    const at = (angle) => `rotate(${angle}rad) translateY(-${radius}px) rotate(${-angle}rad)`;
-    const edge = at(edgeDegrees * Math.PI / 180);
-    symbol.animate?.([
-      { offset: 0, transform: at(Math.atan2(x, -y)), opacity: 1 },
-      { offset: 0.31, opacity: 1, easing: "ease-in-out" },
-      { offset: 0.62, transform: edge, opacity: 0 },
-      { offset: 1, transform: edge, opacity: 0 }
-    ], { ...SKY_TRANSITION, direction: edgeDegrees < 0 ? "reverse" : "normal" });
+  // upright while its center and glow follow the same circular arc. A
+  // direction of 1 sets the light; -1 raises it.
+  function orbitLight({ symbol, x, y }, direction) {
+    const { keyframes, options } = dialFace.orbitKeyframes({ x, y }, direction);
+    symbol.animate?.(keyframes, options);
   }
 
   // The fourth dot adds a wide, delayed fan below the countdown. All rays
@@ -636,6 +625,8 @@
     constructor(state, external, use) {
       super(state, external, use);
       const dial = this.elements.dial;
+      dialFace.drawFace(dial?.querySelector?.(".dial-face"));
+      dialFace.applyMotion(dial);
       this.watchDialLabels(dial);
       this.sun = dial?.querySelector?.(".sun");
       this.moon = dial?.querySelector?.(".moon");
@@ -1039,6 +1030,8 @@
       setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
       if (elements.dial.dataset.status !== view.status) elements.dial.dataset.status = view.status;
       if (elements.dial.dataset.phase !== timer.phase) elements.dial.dataset.phase = timer.phase;
+      const theme = dialFace.themeFor(timer.phase);
+      if (elements.dial.dataset.dialTheme !== theme) elements.dial.dataset.dialTheme = theme;
       const offset = String(DIAL_CIRCUMFERENCE * (1 - view.progress));
       if (elements.dialProgress.style.strokeDashoffset !== offset) {
         elements.dialProgress.style.strokeDashoffset = offset;
@@ -1054,7 +1047,8 @@
       if (!board || typeof this.host.ResizeObserver !== "function") return;
       const labels = Array.from(board.children);
       const observer = new this.host.ResizeObserver(() => {
-        const diameter = dial.clientWidth * 264 / 280;
+        // The disc fills the dial face's square.
+        const diameter = dial.clientWidth;
         if (!diameter) return;
         const top = (dial.clientHeight - diameter) / 2;
         for (const label of labels) {
@@ -1084,8 +1078,8 @@
         return;
       }
       for (const orbit of orbits) orbit.cancel();
-      orbitLight(previous, 70);
-      orbitLight(this.sky, -70);
+      orbitLight(previous, 1);
+      orbitLight(this.sky, -1);
     }
 
     renderSky({ progress, status }, phase) {
@@ -1094,9 +1088,7 @@
       if (!symbol) return;
       const active = status === "running" || status === "paused";
       const journey = active && !this.reducedMotion?.matches ? Math.min(1, Math.max(0, progress)) : 0.5;
-      const position = 2 * journey - 1;
-      const x = 16 * position;
-      const y = 4 * position * position - 34;
+      const { x, y } = dialFace.lightPosition(journey);
       const transform = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
       const previous = this.sky;
       this.sky = { phase, symbol, x, y, transform, progress, status, ready: this.state.ready };
@@ -1105,16 +1097,15 @@
         this.elements.dial.dataset.skyMotion = phase;
         if (previous.symbol !== symbol) this.changeSky(previous);
       }
-      const night = focus ? 0 : 1 - 0.45 * position ** 2;
+      const night = focus ? 0 : dialFace.nightLevel(journey);
       this.daylight.setAttribute("opacity", focus ? 1 : 0);
-      symbol.querySelector(".radiance").setAttribute("opacity", focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night);
+      symbol.querySelector(".radiance").setAttribute("opacity", dialFace.radianceOpacity(focus, journey));
       symbol.setAttribute("transform", transform);
       this.stars.setAttribute("opacity", night > 0 ? 1 : 0);
       if (!night) return;
       for (const star of this.stars.children) {
-        const distance = Math.hypot(50 + x - star.getAttribute("cx"), 50 + y - star.getAttribute("cy"));
-        const clearance = Math.min(1, Math.max(0, (distance - 7) / 6));
-        star.setAttribute("opacity", clearance * night ** (0.5 / star.getAttribute("r")) * 0.9);
+        const at = ["cx", "cy"].map((name) => Number(star.getAttribute(name)));
+        star.setAttribute("opacity", dialFace.starOpacity(at, { x, y }, night));
       }
     }
 

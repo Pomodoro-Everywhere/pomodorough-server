@@ -843,7 +843,9 @@ test("view detail line names the next phase length after a completed run", () =>
 function skyFixture(reducedMotion = false) {
   const { JSDOM } = require("jsdom");
   const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, "app.html"), "utf8")).window;
-  const sky = Object.fromEntries([".sun", ".moon", ".daylight", ".stars"].map((name) => [name, document.querySelector(name)]));
+  // The view draws the face itself, so the stars below come from the dial spec.
+  const parts = [".dial-face", ".sun", ".moon", ".daylight", ".stars"];
+  const sky = Object.fromEntries(parts.map((name) => [name, document.querySelector(name)]));
   const fixture = dialFixture(sky, reducedMotion);
   const animations = [];
   for (const symbol of [sky[".sun"], sky[".moon"]]) {
@@ -858,12 +860,13 @@ function skyFixture(reducedMotion = false) {
 
 test("sunlight stays visible during focus, both breaks show stars and pauses hold the sky still", () => {
   const { render, sun, stars, daylight, moon, animations } = skyFixture();
+  // Dial spec arc: x = reachX * p, y = sideDrop * p * p - topRise, p = 2 * progress - 1.
   for (const [status, progress, transform] of [
-    ["running", 0, "translate(-16.00 -30.00)"],
+    ["running", 0, "translate(-16.00 -31.00)"],
     ["running", 0.5, "translate(0.00 -34.00)"],
     ["paused", 0.5, "translate(0.00 -34.00)"],
-    ["running", 0.8, "translate(9.60 -32.56)"],
-    ["running", 1, "translate(16.00 -30.00)"],
+    ["running", 0.8, "translate(9.60 -32.92)"],
+    ["running", 1, "translate(16.00 -31.00)"],
     ["idle", 0, "translate(0.00 -34.00)"]
   ]) {
     render(status, progress);
@@ -901,7 +904,7 @@ test("the old light leaves its last position and the next light lands on its own
         assert.equal(name, [from, to][index] === "focus" ? "sun" : "moon");
         assert.equal(timing.direction, index === 0 ? "normal" : "reverse");
         assert.equal(timing.duration, 1200);
-        assert.ok(frames[0].transform.startsWith(`rotate(${Math.atan2(sign * 16, 30)}rad)`));
+        assert.ok(frames[0].transform.startsWith(`rotate(${Math.atan2(sign * 16, 31)}rad)`));
         assert.ok(frames.at(-1).transform.startsWith(`rotate(${sign * 70 * Math.PI / 180}rad)`));
         assert.equal(frames[0].opacity, 1);
         assert.equal(frames.at(-1).opacity, 0);
