@@ -102,16 +102,21 @@ test("phases map to the generated dial themes and dusk waits for overtime", () =
   for (const theme of ["short_break", "long_break"]) assert.ok(css.includes(`[data-dial-theme="${theme}"]`));
 });
 
-test("app.css draws the dial only from spec variables", () => {
-  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
-  const dialRules = css.match(/\.dial[^{]*\{[^}]*\}/g) || [];
-  assert.ok(dialRules.length > 0);
-  for (const rule of dialRules) {
-    const body = rule.slice(rule.indexOf("{"));
-    assert.doesNotMatch(body, /#[0-9a-f]{3,8}\b/i, `literal colour in ${rule.slice(0, 60)}`);
+test("the dial styles draw only from spec variables", () => {
+  const css = ["app.css", "dial.css"].map((file) => fs.readFileSync(path.join(__dirname, file), "utf8")).join("\n");
+  // The app and the landing share dial.css; each page's own dial rules are
+  // held to the same rule, so the two dials cannot drift apart in colour.
+  for (const file of ["app.css", "dial.css", "landing.css"]) {
+    const source = fs.readFileSync(path.join(__dirname, file), "utf8");
+    const dialRules = source.match(/\.dial[^{]*\{[^}]*\}/g) || [];
+    assert.ok(dialRules.length > 0, `${file} has dial rules`);
+    for (const rule of dialRules) {
+      const body = rule.slice(rule.indexOf("{"));
+      assert.doesNotMatch(body, /#[0-9a-f]{3,8}\b/i, `literal colour in ${file}: ${rule.slice(0, 60)}`);
+    }
   }
   for (const [name, value] of Object.entries(dialFace.motionProperties())) {
-    assert.ok(css.includes(`var(${name})`), `${name} is read by app.css`);
+    assert.ok(css.includes(`var(${name})`), `${name} is read by the app dial styles`);
     assert.equal(typeof value, "string");
   }
 });

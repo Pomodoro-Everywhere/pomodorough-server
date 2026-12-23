@@ -16,7 +16,8 @@ const catalogs = { en: JSON.parse(read("locales/en.json")), "ar-XB": JSON.parse(
 const { createI18n } = require("./i18n.js");
 
 // Brand names, decorative codes and the wordmark letter stay as written.
-const untranslated = new Set(["Pomodorough", "P", "Apple", "Android", "APL", "DSK", "AND", "PMD / 25", "↗", "!"]);
+// "25:00" is the landing dial's clock: digits, not words.
+const untranslated = new Set(["Pomodorough", "P", "Apple", "Android", "APL", "DSK", "AND", "PMD / 25", "↗", "!", "25:00"]);
 
 function englishTextNodes(document) {
   const walker = document.createTreeWalker(document.body, document.defaultView.NodeFilter.SHOW_TEXT);
@@ -67,7 +68,7 @@ test("PWA-18 app minute units and the screen navigation label are localized", ()
 
 test("PWA-18 the landing page has no English left in the pseudolocale", async (t) => {
   const { document, requests } = await openPublicPage(t, "index.html");
-  assert.deepEqual(requests, ["/locales/en.json?v=16", "/locales/ar-XB.json?v=16"]);
+  assert.deepEqual(requests, ["/locales/en.json?v=17", "/locales/ar-XB.json?v=17"]);
   assert.equal(document.documentElement.dir, "rtl");
   assert.deepEqual(englishTextNodes(document), []);
   assert.equal(document.title, catalogs["ar-XB"]["landing.documentTitle"]);

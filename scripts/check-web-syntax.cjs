@@ -34,6 +34,7 @@ const WEB_RUNTIME_FILES = Object.freeze([
   "web/app.js",
   "web/sw.js",
   "web/platform-selector.js",
+  "web/landing-dial.js",
   "web/landing.js"
 ]);
 

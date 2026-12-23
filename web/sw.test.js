@@ -103,12 +103,12 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 });
 
 test("shell entry assets use cache-busting version URLs", () => {
-  for (const [asset, version] of [["app.css", 47], ["dial-spec.css", 1]]) {
+  for (const [asset, version] of [["app.css", 48], ["dial-spec.css", 1], ["dial.css", 1]]) {
     assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=${version}"`));
     assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=${version}"`));
   }
-  assert.match(appSource, /\/app\.js\?v=52/);
-  assert.match(workerSource, /\/app\.js\?v=52/);
+  assert.match(appSource, /\/app\.js\?v=53/);
+  assert.match(workerSource, /\/app\.js\?v=53/);
   assert.match(appSource, /\/shared-core-metadata\.js\?v=12/);
   assert.match(appSource, /\/shared-core\.js\?v=7/);
   assert.match(workerSource, /\/shared-core-metadata\.js\?v=12/);
@@ -126,8 +126,8 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(workerSource, /\/sync-core\.js\?v=31/);
   assert.match(appSource, /\/sync-storage\.js\?v=38/);
   assert.match(workerSource, /\/sync-storage\.js\?v=38/);
-  assert.match(appSource, /\/i18n\.js\?v=17/);
-  for (const asset of ["/i18n.js?v=17", "/locales/en.json?v=16", "/locales/ar-XB.json?v=16"]) {
+  assert.match(appSource, /\/i18n\.js\?v=18/);
+  for (const asset of ["/i18n.js?v=18", "/locales/en.json?v=17", "/locales/ar-XB.json?v=17"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
@@ -139,13 +139,13 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v112-/);
+  assert.match(workerSource, /pomodorough-shell-v113-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);
   assert.match(workerSource, /"\/app\?local=1"/);
   assert.doesNotMatch(workerSource.split("];")[0], /"\/app"/);
-  for (const asset of ["/landing.css?v=6", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]) {
+  for (const asset of ["/landing.css?v=7", "/platform-selector.js?v=1", "/landing-dial.js?v=1", "/landing.js?v=3", "/icon.svg"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
 });
@@ -211,7 +211,7 @@ test("offline navigation keeps root landing and app route distinct", async () =>
 test("offline landing migration serves exact cached redirect assets", async () => {
   const cachedLanding = { name: "cached landing" };
   const assets = Object.fromEntries(
-    ["/landing.css?v=6", "/platform-selector.js?v=1", "/landing.js?v=2", "/icon.svg"]
+    ["/landing.css?v=7", "/platform-selector.js?v=1", "/landing-dial.js?v=1", "/landing.js?v=3", "/icon.svg"]
       .map((url) => [url, { url }])
   );
   const fixture = workerFixture([], { name: "cached app" }, cachedLanding, assets);

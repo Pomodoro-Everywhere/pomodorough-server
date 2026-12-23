@@ -34,6 +34,16 @@ Window chrome and inspector/sidebar presentation remain native to macOS, Windows
 
 The canonical/source timer is synchronization and history truth. A full-duration next phase shown after completion is presentation state and never changes the completed timer identity or status.
 
+## The dial and the brand
+
+Every client draws the timer dial from one source: `dial/dial-v1.json` in pomodorough-core. The Core generator turns it into each client's dial and brand constants (for the Web, `web/dial-spec.js` and `web/dial-spec.css`); clients never edit those files and never restate a dial colour, size, tick rule, sun or moon path, or motion timing by hand. A change to the dial is a change to the spec, regenerated for every client in the same release.
+
+The brand colours (platform, signal, ticket, mint, sky, porcelain, track, steel, muted, danger) come from the same spec. The public pages use the app's sky, dial and type, so the landing page and the app read as one product.
+
+### Landing timer
+
+The Web landing page runs one real 25-minute focus on the shared dial, with no account and no stored record. **Keep this timer** opens the app in local mode (`/app?local=1#keep=focus`); the app clears the handoff from the address, selects Focus if needed, and starts the timer through the same Start intent as its own button, so Core decides. The kept focus starts at the app's full Focus duration: Core does not back-date a start, so time already spent on the landing is not carried over. A signed-in app ignores the handoff.
+
 ## Pattern edits during an active timer
 
 Duration, automatic-break, and selected-phase edits remain available and are labelled **Applies to next timer** while a timer is running or paused. They never change the active timer's phase, planned duration, elapsed value, task, or completion deadline.

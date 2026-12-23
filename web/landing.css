@@ -1,26 +1,18 @@
+/* The brand colours come from dial-spec.css, which every public page loads
+   first, so the landing page and the app share one palette and one face. */
 :root {
   color-scheme: light dark;
-  --platform: #142c5c;
-  --platform-deep: #0c1b39;
-  --signal: #ff604f;
-  --ticket: #f5d05b;
-  --sky: #dceaf1;
-  --porcelain: #f7f8f2;
-  --track: #111923;
-  --steel: #8fa8b8;
-  --muted: #526675;
-  --mint: #a8d9cb;
   --page-bg: var(--sky);
   --page-text: var(--track);
   --surface: var(--porcelain);
   --surface-border: var(--track);
   --copy: #354753;
   --subtle: var(--muted);
-  --grid-line: rgba(20, 44, 92, 0.08);
-  --watermark: rgba(20, 44, 92, 0.075);
-  --display: Impact, Haettenschweiler, "Arial Narrow Bold", "Arial Black", sans-serif;
-  --body: "Trebuchet MS", "Avenir Next", Avenir, "Segoe UI", sans-serif;
-  --utility: "Courier New", Courier, monospace;
+  --ink: var(--platform);
+  --card-shadow: 0 0.6rem 1.8rem rgb(12 27 57 / 12%);
+  --display: "Avenir Next", ui-rounded, system-ui, sans-serif;
+  --body: "Avenir Next", system-ui, sans-serif;
+  --utility: var(--body);
   font-family: var(--body);
   color: var(--page-text);
   background: var(--page-bg);
@@ -40,11 +32,7 @@ html {
 body {
   min-height: 100vh;
   margin: 0;
-  background:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
-    var(--page-bg);
-  background-size: 3rem 3rem;
+  background: var(--page-bg);
 }
 
 a {
@@ -66,7 +54,8 @@ a:focus-visible {
   color: var(--track);
   background: var(--ticket);
   border: 2px solid var(--track);
-  font-weight: 900;
+  border-radius: 0.7rem;
+  font-weight: 700;
   transform: translateY(-180%);
 }
 
@@ -86,9 +75,7 @@ a:focus-visible {
   padding-right: max(clamp(1rem, 4.5vw, 5rem), env(safe-area-inset-right, 0px));
   padding-bottom: 1.25rem;
   padding-left: max(clamp(1rem, 4.5vw, 5rem), env(safe-area-inset-left, 0px));
-  color: var(--porcelain);
-  background: var(--platform);
-  border-bottom: 1px solid rgba(247, 248, 242, 0.35);
+  color: var(--ink);
 }
 
 /* R50-S04: wordmark shrinks and wraps within available inline size. */
@@ -135,24 +122,19 @@ a:focus-visible {
 .wordmark strong {
   font-family: var(--display);
   font-size: clamp(1.7rem, 4vw, 3.1rem);
-  letter-spacing: 0.015em;
-  line-height: 0.88;
-  text-transform: uppercase;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .wordmark small,
-.station-code,
 .eyebrow,
 .board-label,
 .board-status,
 .departure-header,
-.choice-note,
-.route-code,
-footer {
+.choice-note {
   font-family: var(--utility);
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .wordmark small {
@@ -161,15 +143,7 @@ footer {
   font-size: 0.67rem;
 }
 
-.station-code {
-  padding: 0.7rem 0.85rem;
-  color: var(--ticket);
-  border: 1px solid rgba(247, 248, 242, 0.4);
-  font-size: 0.72rem;
-}
-
-/* R50-S04: main never masks overflowing controls; descendants reflow.
-   The decorative watermark stays inside via right: 0 on .hero::before. */
+/* R50-S04: main never masks overflowing controls; descendants reflow. */
 main {
   min-width: 0;
 }
@@ -200,8 +174,10 @@ main {
   min-height: calc(100vh - 7.25rem);
   display: grid;
   /* R50-S04: 32rem floors the departure track to 1024px at 200% text.
-     Zero-minimum tracks let both columns shrink and reflow instead. */
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+     Zero-minimum tracks let both columns shrink and reflow instead.
+     The live dial comes first and holds the first column. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "timer copy" "timer departure";
   align-items: center;
   gap: clamp(2rem, 7vw, 8rem);
   margin: 0 auto;
@@ -211,6 +187,7 @@ main {
 /* Signed-out and not-found pages hold only the copy column. */
 .hero-single {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: none;
 }
 
 .hero-single .primary-actions {
@@ -222,17 +199,129 @@ main {
   grid-column: 1 / -1;
 }
 
-.hero::before {
-  content: "25";
-  position: absolute;
-  right: 0;
-  bottom: -0.22em;
-  z-index: 0;
-  color: var(--watermark);
+/* The live dial: the app's Timer machine, holding a real 25-minute focus.
+   dial.css draws the face; this page lays out the labels on it. */
+.landing-timer {
+  grid-area: timer;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 2rem);
+  color: var(--porcelain);
+  background: linear-gradient(155deg, var(--platform), var(--platform-deep) 62%, #0d1722);
+  border-radius: 1.5rem;
+  box-shadow: var(--card-shadow);
+}
+
+.landing-timer .dial {
+  --dial-pointer-height: var(--dial-tip-size);
+  position: relative;
+  width: min(100%, 30rem);
+  container-type: inline-size;
+  display: grid;
+  grid-template-areas: "dial";
+  place-items: center;
+}
+
+/* The spacer makes the dial a square, as in the app. */
+.landing-timer .dial::after {
+  content: "";
+  grid-area: dial;
+  padding-top: 100%;
+}
+
+.landing-timer .dial-center {
+  position: relative;
+  z-index: 2;
+  grid-area: dial;
+  display: grid;
+  justify-items: center;
+  gap: min(0.5rem, 2cqi);
+}
+
+.landing-timer .dial-phase {
+  color: var(--dial-label);
+  font-size: clamp(0.875rem, 4cqi, 1.125rem);
+  font-weight: 600;
+  letter-spacing: 0.025em;
+}
+
+.landing-timer .timer-display {
+  color: var(--dial-digits);
   font-family: var(--display);
-  font-size: min(58vw, 44rem);
-  line-height: 0.8;
-  pointer-events: none;
+  font-size: 21cqi;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.landing-timer .dial-pointer {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 50%;
+  width: var(--dial-pointer-height);
+  height: var(--dial-pointer-height);
+  margin-top: var(--dial-tip-offset);
+  background: var(--ticket);
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+.landing-timer .dial[data-status="running"] .dial-pointer {
+  background: var(--dial-ring);
+}
+
+.landing-actions {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.8rem;
+}
+
+.landing-actions > [hidden] {
+  display: none;
+}
+
+.button-start {
+  color: var(--track);
+  background: var(--ticket);
+  border-color: var(--ticket);
+}
+
+.button-keep {
+  color: var(--porcelain);
+  background: transparent;
+  border-color: var(--porcelain);
+}
+
+.landing-timer .button:focus-visible {
+  outline-color: var(--ticket);
+}
+
+.landing-timer-note {
+  margin: 0;
+  color: var(--sky);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.hero-copy {
+  grid-area: copy;
+  align-self: end;
+}
+
+.departure {
+  grid-area: departure;
+  align-self: start;
+}
+
+.hero-single .hero-copy {
+  grid-area: auto;
 }
 
 .hero-copy,
@@ -257,16 +346,15 @@ p {
 }
 
 h1 {
-  max-width: min(7ch, 100%);
+  max-width: min(14ch, 100%);
   overflow-wrap: break-word;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1rem;
   color: var(--platform-deep);
   font-family: var(--display);
-  font-size: clamp(4rem, 9vw, 8.6rem);
-  font-weight: 900;
-  letter-spacing: -0.025em;
-  line-height: 0.82;
-  text-transform: uppercase;
+  font-size: clamp(2.4rem, 5vw, 4.2rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
 }
 
 .hero-summary {
@@ -278,9 +366,9 @@ h1 {
 }
 
 .departure {
-  border: 5px solid var(--track);
-  background: var(--porcelain);
-  box-shadow: 1.1rem 1.1rem 0 var(--platform);
+  background: var(--surface);
+  border-radius: 1.5rem;
+  box-shadow: var(--card-shadow);
 }
 
 .departure-header {
@@ -293,27 +381,14 @@ h1 {
   font-size: 0.7rem;
 }
 
-.signal {
-  width: 0.85rem;
-  height: 0.85rem;
-  background: var(--signal);
-  border-radius: 50%;
-  box-shadow: 0 0 0 0.35rem rgba(255, 96, 79, 0.22);
-  animation: signal-pulse 2.4s ease-in-out infinite;
-}
-
 .departure-board {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   justify-content: space-between;
   gap: 1.5rem;
-  padding: clamp(1.5rem, 4vw, 3rem);
-  color: var(--ticket);
-  background:
-    repeating-linear-gradient(0deg, rgba(247, 248, 242, 0.04) 0, rgba(247, 248, 242, 0.04) 1px, transparent 1px, transparent 1.7rem),
-    var(--platform-deep);
-  border-bottom: 5px solid var(--track);
+  padding: clamp(1.5rem, 4vw, 3rem) clamp(1.5rem, 4vw, 3rem) 0;
+  color: var(--ink);
 }
 
 .board-label {
@@ -331,10 +406,9 @@ h1 {
   margin-bottom: 0;
   overflow-wrap: break-word;
   font-family: var(--display);
-  font-size: clamp(2.7rem, 7vw, 5.5rem);
-  letter-spacing: 0.025em;
-  line-height: 0.9;
-  text-transform: uppercase;
+  font-size: clamp(1.6rem, 3.2vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.1;
 }
 
 .board-status {
@@ -343,11 +417,9 @@ h1 {
 }
 
 .recommendation {
-  min-height: 4.8rem;
   margin: 0;
-  padding: 1.25rem clamp(1.5rem, 4vw, 3rem);
+  padding: 0.75rem clamp(1.5rem, 4vw, 3rem) 0;
   color: var(--muted);
-  border-bottom: 2px dashed var(--steel);
   line-height: 1.5;
 }
 
@@ -371,16 +443,25 @@ h1 {
   justify-content: center;
   padding: 0.9rem 1rem;
   overflow-wrap: break-word;
-  border: 3px solid var(--track);
-  font-weight: 900;
+  border: 2px solid var(--platform);
+  border-radius: 0.7rem;
+  font: inherit;
+  font-family: var(--display);
+  font-weight: 700;
   text-align: center;
   text-decoration: none;
-  transition: transform 150ms ease, box-shadow 150ms ease;
+  cursor: pointer;
 }
 
-.button:hover {
-  transform: translate(-3px, -3px);
-  box-shadow: 5px 5px 0 var(--track);
+@media (hover: hover) {
+  .button:hover {
+    filter: brightness(1.08);
+  }
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 4px;
 }
 
 .button-native {
@@ -403,9 +484,7 @@ h1 {
 
 .native-section {
   padding: clamp(4rem, 8vw, 8rem) clamp(1rem, 5vw, 5rem);
-  color: var(--porcelain);
-  background: var(--platform-deep);
-  border-top: 0.8rem solid var(--ticket);
+  color: var(--page-text);
 }
 
 .section-heading,
@@ -436,15 +515,15 @@ h1 {
   margin-bottom: 0;
   overflow-wrap: break-word;
   font-family: var(--display);
-  font-size: clamp(3rem, 7vw, 6rem);
-  line-height: 0.9;
-  text-transform: uppercase;
+  font-size: clamp(1.6rem, 3.2vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.1;
 }
 
 .section-heading > p:last-child {
   max-width: 32rem;
   margin-bottom: 0;
-  color: var(--steel);
+  color: var(--subtle);
   font-size: 1.05rem;
   line-height: 1.6;
 }
@@ -453,43 +532,36 @@ h1 {
 .route-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--steel);
-  border: 1px solid var(--steel);
+  gap: 1rem;
 }
 
 .route-card {
-  min-height: 14rem;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   min-width: 0;
-  align-items: end;
+  align-items: center;
   gap: 1rem;
   padding: clamp(1.25rem, 3vw, 2.2rem);
-  color: var(--porcelain);
-  background: var(--platform);
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 1.5rem;
+  box-shadow: var(--card-shadow);
   text-decoration: none;
-  transition: background-color 160ms ease, color 160ms ease;
 }
 
-.route-card:hover {
-  color: var(--track);
-  background: var(--ticket);
-}
-
-.route-code {
-  align-self: start;
-  grid-column: 1 / -1;
-  color: var(--mint);
-  font-size: 0.7rem;
-}
-
-.route-card:hover .route-code {
-  color: var(--platform);
+@media (hover: hover) {
+  .route-card:hover {
+    filter: brightness(1.04);
+  }
 }
 
 .route-card > * {
   min-width: 0;
+}
+
+/* The copy takes the name and platform columns; the arrow keeps the end. */
+.route-copy {
+  grid-column: 1 / 3;
 }
 
 .route-copy strong,
@@ -500,45 +572,30 @@ h1 {
 
 .route-copy strong {
   font-family: var(--display);
-  font-size: clamp(2rem, 4vw, 3.4rem);
-  line-height: 0.9;
-  text-transform: uppercase;
+  font-size: clamp(1.4rem, 2.6vw, 2rem);
+  line-height: 1.1;
 }
 
 .route-copy small {
-  margin-top: 0.75rem;
-  color: var(--steel);
-}
-
-.route-card:hover .route-copy small {
-  color: var(--platform-deep);
+  margin-top: 0.4rem;
+  color: var(--subtle);
 }
 
 .route-arrow {
+  grid-column: 3;
   font-size: 1.75rem;
 }
 
 .release-note {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-top: 2rem;
   padding: 1.25rem 1.5rem;
   color: var(--track);
-  background: var(--sky);
-  border-left: 0.6rem solid var(--signal);
-}
-
-.notice-mark {
-  width: 2rem;
-  height: 2rem;
-  display: grid;
-  place-items: center;
-  color: var(--porcelain);
-  background: var(--signal);
-  border-radius: 50%;
-  font-family: var(--utility);
-  font-weight: 900;
+  background: var(--surface);
+  border-left: 0.6rem solid var(--ticket);
+  border-radius: 0.7rem;
 }
 
 .release-note h3 {
@@ -559,9 +616,8 @@ footer {
   align-items: center;
   gap: 1.5rem;
   padding: 1.4rem max(clamp(1rem, 5vw, 5rem), env(safe-area-inset-right, 0px)) calc(1.4rem + env(safe-area-inset-bottom, 0px)) max(clamp(1rem, 5vw, 5rem), env(safe-area-inset-left, 0px));
-  color: var(--track);
-  background: var(--ticket);
-  font-size: 0.62rem;
+  color: var(--subtle);
+  font-size: 0.875rem;
 }
 
 /* PWA-10: a footer link is a touch target, so it gets the 44 px minimum. */
@@ -571,17 +627,12 @@ footer a {
   min-height: 2.75rem;
 }
 
-@keyframes signal-pulse {
-  50% {
-    box-shadow: 0 0 0 0.65rem rgba(255, 96, 79, 0.08);
-  }
-}
-
 /* R55-W25: a vertical fold uses the narrow layout inside its first segment. */
 @media (max-width: 900px), (horizontal-viewport-segments: 2) {
   .hero {
     min-height: auto;
     grid-template-columns: 1fr;
+    grid-template-areas: "timer" "copy" "departure";
     gap: 3rem;
   }
 
@@ -600,9 +651,6 @@ footer a {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .route-card {
-    min-height: 10rem;
-  }
 }
 
 /* R55-W25: a vertical fold uses the narrow layout inside its first segment. */
@@ -617,10 +665,6 @@ footer a {
     font-size: 1.8rem;
   }
 
-  .station-code {
-    display: none;
-  }
-
   .hero {
     padding-top: 3.5rem;
     padding-bottom: 4.5rem;
@@ -631,12 +675,7 @@ footer a {
   }
 
   h1 {
-    font-size: clamp(3.6rem, 20vw, 5.6rem);
-  }
-
-  .departure {
-    border-width: 3px;
-    box-shadow: 0.55rem 0.55rem 0 var(--platform);
+    font-size: clamp(2.2rem, 10vw, 3.4rem);
   }
 
   .departure-board {
@@ -714,8 +753,7 @@ footer a {
     --surface-border: #91a7b5;
     --copy: #c7d2d8;
     --subtle: #b7c5cd;
-    --grid-line: rgba(143, 168, 184, 0.09);
-    --watermark: rgba(143, 168, 184, 0.075);
+    --ink: var(--page-text);
   }
 
   h1 {
@@ -741,8 +779,8 @@ footer a {
     border-color: var(--surface-border);
   }
 
-  .button:hover {
-    box-shadow: 5px 5px 0 var(--surface-border);
+  .landing-timer {
+    box-shadow: 0 0 0 1px var(--surface-border);
   }
 
   .release-note {
@@ -842,14 +880,10 @@ footer a {
     overflow-wrap: anywhere;
   }
 
-  .hero::before {
-    font-size: min(58cqi, 44rem);
-  }
-
   /* R55-W26: the narrow title size follows the segment, not 20vw of the
      whole viewport; the rem bounds still scale with text. */
   h1 {
-    font-size: clamp(3.6rem, 20cqi, 5.6rem);
+    font-size: clamp(2.2rem, 10cqi, 3.4rem);
   }
 }
 
@@ -943,7 +977,7 @@ footer a {
      free room while the route copy beside it broke words. anywhere lowers
      both minima to one letter; words still break only when they do not fit
      their line. */
-  body :is(.button, footer a, .route-code) {
+  body :is(.button, footer a) {
     overflow-wrap: anywhere;
   }
 
@@ -977,24 +1011,5 @@ footer a {
   .skip-link {
     max-width: calc(100% - 2 * 0.75rem);
     overflow-wrap: anywhere;
-  }
-}
-
-@media (prefers-color-scheme: light) {
-  html, .masthead, .departure-board, .native-section {
-    color: var(--platform);
-    background: #d7efff;
-  }
-
-  .wordmark small, .station-code, .board-label, .board-status,
-  .section-heading .eyebrow, .section-heading > p:last-child,
-  .route-code, .route-copy small {
-    color: var(--platform);
-  }
-
-  .station-code { border-color: currentColor; }
-  .route-card:not(:hover) {
-    color: var(--platform);
-    background: #ecf9ff;
   }
 }
