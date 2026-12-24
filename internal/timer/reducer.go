@@ -18,8 +18,9 @@ type Command struct {
 	HLCCounter        int64
 	ObservedElapsedMs int64
 	// OpenEnded starts a focus that counts on after its planned time. Only a
-	// focus start carries it.
-	OpenEnded bool
+	// focus start carries it. Stored bootstrap digests cover this struct, so the
+	// zero value must stay out of its JSON.
+	OpenEnded bool `json:",omitempty"`
 }
 
 type Intent struct {
