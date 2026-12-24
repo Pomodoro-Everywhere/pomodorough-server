@@ -33,19 +33,28 @@ func TestInviteRoundTrip(t *testing.T) {
 }
 
 func TestInviteRejectsUnknownFieldAndMismatchedRoom(t *testing.T) {
-	unknown := base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"roomId":"x","endpointTicket":"endpoint-test","roomSecret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","extra":true}`))
+	unknown := base64.RawURLEncoding.EncodeToString([]byte(`{"v":2,"roomId":"x","endpointTicket":"endpoint-test","roomSecret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","extra":true}`))
 	if _, _, err := ParseInvite(InvitePrefix + unknown); err == nil || !strings.Contains(err.Error(), "unknown field") {
 		t.Fatalf("unknown-field error = %v", err)
 	}
-	mismatch := base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"roomId":"wrong","endpointTicket":"endpoint-test","roomSecret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`))
+	mismatch := base64.RawURLEncoding.EncodeToString([]byte(`{"v":2,"roomId":"wrong","endpointTicket":"endpoint-test","roomSecret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`))
 	if _, _, err := ParseInvite(InvitePrefix + mismatch); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("mismatch error = %v", err)
 	}
 }
 
+func TestInviteRejectsVersionOne(t *testing.T) {
+	secret := make([]byte, 32)
+	body := `{"v":1,"roomId":"` + RoomID(secret) + `","endpointTicket":"endpoint-test","roomSecret":"` + base64.RawURLEncoding.EncodeToString(secret) + `"}`
+	encoded := InvitePrefix + base64.RawURLEncoding.EncodeToString([]byte(body))
+	if _, _, err := ParseInvite(encoded); err == nil || !strings.Contains(err.Error(), "unsupported invite version") {
+		t.Fatalf("version 1 invite error = %v", err)
+	}
+}
+
 func TestAuthenticatedFrameRoundTripAndTamper(t *testing.T) {
 	secret := bytes.Repeat([]byte{0x5a}, 32)
-	body := []byte(`{"protocolVersion":1,"kind":"hello"}`)
+	body := []byte(`{"protocolVersion":2,"kind":"hello"}`)
 	frame, err := EncodeFrame(secret, body)
 	if err != nil {
 		t.Fatal(err)
