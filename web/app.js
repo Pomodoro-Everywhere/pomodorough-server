@@ -14,7 +14,7 @@
 
   const SINGLE_ELEMENT_IDS = Object.freeze([
     "installButton", "syncStatus", "syncStatusText", "syncLastSync", "syncQueue", "syncSettings",
-    "syncAttention", "syncAttentionText", "syncAttentionAction", "settingsButton", "settingsDot", "breakSuggestion", "backToIt", "backToItContinue", "backToItSwitch", "backToItStop",
+    "syncAttention", "syncAttentionText", "syncAttentionAction", "settingsButton", "settingsDot", "breakSuggestion", "backToIt", "backToItContinue", "backToItSwitch", "backToItStop", "showAsClock", "roleExit", "deviceRoleStatus",
     "profile", "profileAvatar",
     "logoutButton", "deleteAccountButton", "accountSection", "conflictPanel", "conflictReason",
     "conflictDismiss", "savedClaimRecovery", "savedClaimRecoveryText", "savedClaimDiscard",

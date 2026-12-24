@@ -19,6 +19,8 @@
     ? require("./dial-face.js") : globalThis.PomodoroughDialFace;
   const syncAttention = typeof module === "object" && module.exports
     ? require("./sync-attention.js") : globalThis.PomodoroughSyncAttention;
+  const deviceRole = typeof module === "object" && module.exports
+    ? require("./device-role.js") : globalThis.PomodoroughDeviceRole;
 
   const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
   const SKY_TRANSITION = dialFace.skyTransition();
@@ -1418,6 +1420,7 @@
       this.renderCompletionLimit();
       this.syncWakeLock(status);
       this.breaks?.render(timer, status);
+      this.roles?.render();
     }
   }
 
@@ -1527,6 +1530,90 @@
       const waiting = this.awaitingTaskChoice;
       if (!waiting || (this.state.selectedTaskId ?? null) === waiting.from) return;
       this.startFocus();
+    }
+  }
+
+  // DESIGN 6: "This device is" shows the whole app, a clock or a remote. The
+  // role only changes what this page shows; it sends nothing to the
+  // workspace, so a change never creates a timer command.
+  class DeviceRoleView extends ViewPart {
+    constructor(state, external, use, view) {
+      super(state, external, use);
+      this.view = view;
+      this.role = deviceRole.readRole(this.host);
+      this.controlsTimer = null;
+      this.installEvents();
+      this.apply();
+    }
+
+    installEvents() {
+      const { elements, document } = this;
+      for (const input of this.roleInputs()) {
+        input.addEventListener("change", () => { if (input.checked) this.choose(input.value); });
+      }
+      elements.showAsClock?.addEventListener("click", () => this.choose("dial"));
+      elements.roleExit?.addEventListener("click", () => this.choose("full"));
+      document?.addEventListener?.("keydown", (event) => this.handleKey(event));
+      // Capture sees the tap before any control handles it, so the first tap
+      // on a hidden clock only reveals its controls.
+      document?.addEventListener?.("click", () => this.revealClockControls(), true);
+    }
+
+    roleInputs() {
+      return [...(this.document?.querySelectorAll?.('input[name="deviceRole"]') ?? [])];
+    }
+
+    handleKey(event) {
+      if (this.role !== "dial") return;
+      if (event.key === "Escape") this.choose("full");
+      else this.revealClockControls();
+    }
+
+    choose(role) {
+      if (!deviceRole.isRole(role) || role === this.role) return;
+      const saved = deviceRole.writeRole(this.host, role);
+      const status = this.elements.deviceRoleStatus;
+      if (status) {
+        status.textContent = saved ? ""
+          : this.use.tr("role.failure", {}, "Could not save. This device keeps the role until you reload.");
+      }
+      this.role = role;
+      this.apply();
+      if (role === "full") this.elements.timerToggle?.focus?.();
+    }
+
+    apply() {
+      const { document, elements, view } = this;
+      if (!document?.body) return;
+      document.body.dataset.deviceRole = this.role;
+      for (const input of this.roleInputs()) input.checked = input.value === this.role;
+      if (elements.roleExit) elements.roleExit.hidden = this.role === "full";
+      this.hideClockControls();
+      if (this.role !== "full") {
+        const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
+        if (timerTab && this.state.activeScreen !== "timer") view.activateScreen(timerTab);
+      }
+      this.render();
+    }
+
+    render() {
+      const button = this.elements.showAsClock;
+      if (!button) return;
+      const offered = deviceRole.offersClock({ role: this.role, timer: this.state.timer, deviceId: this.state.deviceId });
+      if (button.hidden !== !offered) button.hidden = !offered;
+    }
+
+    revealClockControls() {
+      if (this.role !== "dial") return;
+      this.document.body.classList.add("clock-controls");
+      this.host.clearTimeout?.(this.controlsTimer);
+      this.controlsTimer = this.host.setTimeout(() => this.hideClockControls(), deviceRole.CLOCK_CONTROLS_MS);
+    }
+
+    hideClockControls() {
+      this.host.clearTimeout?.(this.controlsTimer);
+      this.controlsTimer = null;
+      this.document?.body?.classList.remove("clock-controls");
     }
   }
 
@@ -3836,6 +3923,7 @@
       ...new AccountView(state, external, use).actions(),
       ...notice.actions()
     };
+    timer.roles = new DeviceRoleView(state, external, use, view);
     const installer = new ViewEventInstaller(state, external, use, view);
     return { render: new ViewRenderer(view).render, ...view, ...installer.actions() };
   }

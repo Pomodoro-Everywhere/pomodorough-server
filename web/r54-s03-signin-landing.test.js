@@ -21,7 +21,7 @@ const companion = "pomodoroughPendingLogoutOwner";
 const signInToken = "pomodoroughPendingLogoutSignIn";
 const scripts = ["shared-core-metadata.js", "shared-core.js", "sync-core.js", "sync-authority.js", "sync-storage-uuid.js",
   "workspace-core.js", "workspace-transaction.js", "sync-storage.js", "app-runtime.js", "account-operation.js", "app-state.js",
-  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "app-view.js", "app.js"];
+  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "app-view.js", "app.js"];
 const sources = new Map(scripts.concat("app.html").map((name) => [name, fs.readFileSync(path.join(__dirname, name), "utf8")]));
 let core = null;
 

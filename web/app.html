@@ -14,7 +14,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/dial-spec.css?v=1">
   <link rel="stylesheet" href="/dial.css?v=1">
-  <link rel="stylesheet" href="/app.css?v=50">
+  <link rel="stylesheet" href="/app.css?v=51">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=12" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -24,7 +24,7 @@
   <script src="/workspace-core.js?v=2" defer></script>
   <script src="/workspace-transaction.js?v=4" defer></script>
   <script src="/sync-storage.js?v=38" defer></script>
-  <script src="/i18n.js?v=20" defer></script>
+  <script src="/i18n.js?v=21" defer></script>
   <script src="/app-runtime.js?v=1" defer></script>
   <script src="/account-operation.js?v=1" defer></script>
   <script src="/app-state.js?v=15" defer></script>
@@ -39,8 +39,9 @@
   <script src="/dial-spec.js?v=1" defer></script>
   <script src="/dial-face.js?v=1" defer></script>
   <script src="/sync-attention.js?v=1" defer></script>
-  <script src="/app-view.js?v=38" defer></script>
-  <script src="/app.js?v=55" defer></script>
+  <script src="/device-role.js?v=1" defer></script>
+  <script src="/app-view.js?v=39" defer></script>
+  <script src="/app.js?v=56" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
@@ -58,6 +59,7 @@
     <div class="masthead-tools">
       <button class="text-button" id="enableSync" type="button" hidden data-i18n="account.enableSync">Set up sync</button>
       <button id="installButton" class="install-button" type="button" hidden data-i18n="account.install">Install</button>
+      <button id="showAsClock" class="text-button" type="button" hidden data-i18n="role.showAsClock">Show as clock</button>
       <button id="settingsButton" class="text-button settings-button" type="button" aria-controls="durationForm">
         <span data-i18n="settings.title">Settings</span>
         <span id="settingsDot" class="settings-dot" hidden><span class="visually-hidden" data-i18n="settings.attention">Needs attention</span></span>
@@ -294,6 +296,7 @@
         <div class="timer-tools">
           <button id="showControls" class="text-button" type="button" aria-controls="durationForm" hidden data-i18n="timer.showControls">Show controls</button>
           <button id="popOut" class="text-button" type="button" hidden data-i18n="timer.popOut">Pop out timer</button>
+          <button id="roleExit" class="text-button role-exit" type="button" hidden data-i18n="role.backToEverything">Back to everything</button>
         </div>
         <p id="completionLimit" class="completion-limit" role="note" data-i18n="timer.completionLimit">Completion sound and notifications require an active browser or installed PWA. Overdue timers reconcile when you reopen it.</p>
       </article>
@@ -390,6 +393,15 @@
             </span>
           </span>
         </label>
+
+        <fieldset id="deviceRole" class="device-role">
+          <legend class="device-role-title" data-i18n="role.title">This device is</legend>
+          <label><input type="radio" name="deviceRole" value="full" checked> <span data-i18n="role.full">Everything</span></label>
+          <label><input type="radio" name="deviceRole" value="dial"> <span data-i18n="role.dial">A clock</span></label>
+          <label><input type="radio" name="deviceRole" value="remote"> <span data-i18n="role.remote">A remote</span></label>
+          <small data-i18n="role.local">Only on this device. It is never synced.</small>
+          <small id="deviceRoleStatus" role="status"></small>
+        </fieldset>
 
         <details class="personal-settings">
           <summary class="rail-heading" data-i18n="personal.title">Sound</summary>

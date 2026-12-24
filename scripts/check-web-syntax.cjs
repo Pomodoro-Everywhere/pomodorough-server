@@ -31,6 +31,7 @@ const WEB_RUNTIME_FILES = Object.freeze([
   "web/dial-spec.js",
   "web/dial-face.js",
   "web/sync-attention.js",
+  "web/device-role.js",
   "web/app-view.js",
   "web/app.js",
   "web/sw.js",

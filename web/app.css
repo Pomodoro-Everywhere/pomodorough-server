@@ -3939,3 +3939,74 @@ html:has(.floating-timer) { min-width: 0; }
     --muted: var(--dial-secondary-text);
   }
 }
+
+/* DESIGN 6: device roles. The role is this browser's own choice; it only
+   changes what the page shows. */
+.device-role {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.device-role-title {
+  padding-block: 0.8em;
+  font-weight: 700;
+}
+
+.device-role label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+}
+
+.role-exit[hidden],
+#showAsClock[hidden] {
+  display: none;
+}
+
+/* A clock: the dial and the task name, nothing else. A tap or a key shows
+   the controls and the way back for a few seconds. */
+body[data-device-role="dial"] :is(.masthead, .screen-nav, .site-footer, .timer-dock, .recipe-rail,
+  .completion-limit, .timer-instruction, .timer-hint, .break-suggestion, #popOut, #showControls) {
+  display: none;
+}
+
+body[data-device-role="dial"]:not(.clock-controls) :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton, .timer-tools, .back-to-it) {
+  display: none;
+}
+
+body[data-device-role="dial"] main {
+  display: grid;
+  min-block-size: 100svh;
+  align-content: center;
+}
+
+body[data-device-role="dial"] .timer-machine {
+  grid-column: 1 / -1;
+}
+
+body[data-device-role="dial"] .timer-machine .dial {
+  width: min(100%, 85svh);
+}
+
+/* A remote: large controls and the task picker, without the dial. */
+body[data-device-role="remote"] :is(.screen-nav, .site-footer, .timer-dock, .dial, .completion-limit,
+  .timer-hint, #popOut, #showControls) {
+  display: none;
+}
+
+body[data-device-role="remote"] .recipe-rail {
+  display: block;
+}
+
+body[data-device-role="remote"] .recipe-rail > :not(.task-selector-row) {
+  display: none;
+}
+
+body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]) {
+  min-block-size: max(44px, 4.5rem);
+  font-size: 1.35rem;
+}

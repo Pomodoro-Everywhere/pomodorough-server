@@ -83,6 +83,27 @@ The message sits in the page flow above the screen, never floating over the dial
 - The question never starts anything by itself and blocks nothing else. After
   a focus, the completed state and automatic breaks are unchanged.
 
+## Device roles
+
+Each device chooses what it is: "This device is" Everything (`full`, the
+default), A clock (`dial`) or A remote (`remote`).
+
+- The role is stored on the device only. The web keeps it in localStorage
+  under `pomodorough.deviceRole.v1`. It is never synced and never part of a
+  workspace, a command or a wire payload.
+- Choosing a role never creates a timer command. Alarms, sounds and
+  notifications do not change with the role.
+- A clock shows the full-screen dial and the task name, nothing else. A tap
+  or a key shows the controls and the way back for 5 seconds. The screen
+  stays awake while a timer runs.
+- A remote shows large controls and the task picker without the dial.
+- A clock and a remote always have a one-tap way back to Everything. On
+  Desktop and web, Escape also leaves the clock.
+- When a timer started by another device runs, a device showing Everything
+  offers "Show as clock" as a button in the top bar, never as a dialog.
+- An unknown or unreadable stored role counts as Everything. A role that
+  cannot be saved still applies until reload, and the device says so.
+
 ## Pattern edits during an active timer
 
 Duration, automatic-break, and selected-phase edits remain available and are labelled **Applies to next timer** while a timer is running or paused. They never change the active timer's phase, planned duration, elapsed value, task, or completion deadline.
