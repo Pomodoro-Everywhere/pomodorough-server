@@ -3838,3 +3838,104 @@ html:has(.floating-timer) { min-width: 0; }
   .site-footer a:visited { color: #564578; }
   .site-footer a:focus-visible { outline-color: var(--focus-ring); }
 }
+
+/* Real breaks (DESIGN 5): while a break runs, the view puts the dial's break
+   theme on <html>, so the page, bars and cards take that theme's page,
+   surface and text colours from dial-spec.css and fade with the dial's own
+   transition time. High-contrast and forced-colour modes keep their colours. */
+.break-suggestion {
+  margin: 0 0 1rem;
+  font-size: clamp(1.35rem, 4.5cqi, 2rem);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.break-suggestion[hidden],
+.back-to-it[hidden],
+#timerToggle[hidden] {
+  display: none;
+}
+
+/* The suggestion is the only thing under the dial that speaks during a break. */
+.break-suggestion:not([hidden]) + .timer-instruction {
+  display: none;
+}
+
+.back-to-it {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  inline-size: 100%;
+  margin-block-end: 1rem;
+}
+
+.back-to-it-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 4.5cqi, 2rem);
+}
+
+.back-to-it-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  inline-size: 100%;
+}
+
+.back-to-it-choices button {
+  min-block-size: 44px;
+  flex: 1 1 12rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html, body, .masthead, .screen-nav, .timer-machine, .recipe-rail, .site-footer, .panel {
+    transition: background-color var(--dial-seconds, 0s) var(--dial-easing, ease),
+      color var(--dial-seconds, 0s) var(--dial-easing, ease);
+  }
+}
+
+@media (forced-colors: none) and (not (prefers-contrast: more)) {
+  html[data-dial-theme] {
+    --page-bg: var(--dial-page);
+    color: var(--dial-text);
+    background: var(--dial-page);
+  }
+
+  html[data-dial-theme] :is(.masthead, .screen-nav, .timer-dock, .floating-timer, .site-footer) {
+    color: var(--dial-text);
+    background: var(--dial-page);
+  }
+
+  html[data-dial-theme] :is(.timer-machine, .recipe-rail, .task-form) {
+    color: var(--dial-text);
+    background: var(--dial-surface);
+  }
+
+  html[data-dial-theme] .break-suggestion {
+    color: var(--dial-digits);
+  }
+
+  /* The light scheme gives these navy or dark red ink; at night they sit on
+     the night surface, so they take the night text colours instead. */
+  html[data-dial-theme] :is(.timer-instruction, .completion-limit, .app-version, .site-footer a:any-link) {
+    color: var(--dial-secondary-text);
+  }
+
+  html[data-dial-theme] .timer-machine .action-danger {
+    color: var(--dial-text);
+  }
+
+  html[data-dial-theme] .task-selector-row select {
+    color: var(--dial-text);
+    background: var(--dial-surface);
+  }
+
+  /* Lists stay reachable at secondary emphasis; that text keeps 4.5:1. */
+  html[data-dial-theme] :is(.recipe-rail, #tasksScreen, #historyScreen) {
+    --track: var(--dial-secondary-text);
+    --platform: var(--dial-secondary-text);
+    --muted: var(--dial-secondary-text);
+  }
+}

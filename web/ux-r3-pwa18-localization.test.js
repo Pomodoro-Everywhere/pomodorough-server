@@ -68,7 +68,7 @@ test("PWA-18 app minute units and the screen navigation label are localized", ()
 
 test("PWA-18 the landing page has no English left in the pseudolocale", async (t) => {
   const { document, requests } = await openPublicPage(t, "index.html");
-  assert.deepEqual(requests, ["/locales/en.json?v=18", "/locales/ar-XB.json?v=18"]);
+  assert.deepEqual(requests, ["/locales/en.json?v=19", "/locales/ar-XB.json?v=19"]);
   assert.equal(document.documentElement.dir, "rtl");
   assert.deepEqual(englishTextNodes(document), []);
   assert.equal(document.title, catalogs["ar-XB"]["landing.documentTitle"]);

@@ -634,6 +634,8 @@
       const dial = this.elements.dial;
       dialFace.drawFace(dial?.querySelector?.(".dial-face"));
       dialFace.applyMotion(dial);
+      // The page shares the dial's transition time when a break turns it to night.
+      dialFace.applyMotion(this.document?.documentElement);
       this.watchDialLabels(dial);
       this.sun = dial?.querySelector?.(".sun");
       this.moon = dial?.querySelector?.(".moon");
@@ -1415,6 +1417,116 @@
       this.mirrorFloatingTimer(timer, view);
       this.renderCompletionLimit();
       this.syncWakeLock(status);
+      this.breaks?.render(timer, status);
+    }
+  }
+
+  // DESIGN 5: one suggestion per break, in table order. Every device picks
+  // the same one from the timer ID: the sum of its UTF-8 bytes, modulo 3.
+  const BREAK_SUGGESTIONS = Object.freeze([
+    ["stand", "Stand up. Stretch."],
+    ["drink", "Drink some water."],
+    ["lookFar", "Look at something far away."]
+  ]);
+
+  function breakSuggestionFor(timerId) {
+    const sum = new TextEncoder().encode(String(timerId)).reduce((total, byte) => total + byte, 0);
+    return BREAK_SUGGESTIONS[sum % BREAK_SUGGESTIONS.length];
+  }
+
+  function isBreakPhase(phase) {
+    return phase === "short_break" || phase === "long_break";
+  }
+
+  // Real breaks: the page takes the break sky while a break runs, shows one
+  // suggestion, and asks "Back to it?" once the break has ended. The question
+  // sits in place of Start; it never starts anything by itself and never
+  // blocks the rest of the app.
+  class BreakView extends ViewPart {
+    constructor(state, external, use) {
+      super(state, external, use);
+      this.awaitingTaskChoice = null;
+      const { elements } = this;
+      elements.backToItContinue?.addEventListener("click", () => this.startFocus());
+      elements.backToItSwitch?.addEventListener("click", () => this.chooseTask());
+      elements.backToItStop?.addEventListener("click", () => use.cancelAndClearTimer());
+    }
+
+    render(timer, status) {
+      const resting = isBreakPhase(timer.phase) && (status === "running" || status === "paused");
+      this.renderMood(resting ? dialFace.themeFor(timer.phase) : null);
+      this.renderSuggestion(resting ? timer.id : null);
+      this.renderQuestion(this.breakEnded());
+    }
+
+    // The canonical timer, not the displayed next phase, says a break ended.
+    breakEnded() {
+      const { timer } = this.state;
+      return timer.status === "completed" && isBreakPhase(timer.phase);
+    }
+
+    renderMood(theme) {
+      const root = this.document?.documentElement;
+      if (!root || (root.dataset.dialTheme ?? null) === theme) return;
+      if (theme) root.dataset.dialTheme = theme;
+      else delete root.dataset.dialTheme;
+    }
+
+    renderSuggestion(timerId) {
+      const note = this.elements.breakSuggestion;
+      if (!note) return;
+      if (note.hidden !== !timerId) note.hidden = !timerId;
+      if (!timerId) return;
+      const [key, english] = breakSuggestionFor(timerId);
+      setTextOnChange(note, this.use.tr(`break.suggestion.${key}`, {}, english), false);
+    }
+
+    renderQuestion(asking) {
+      const { elements, state, use } = this;
+      if (!elements.backToIt) return;
+      if (elements.backToIt.hidden !== !asking) elements.backToIt.hidden = !asking;
+      if (elements.timerToggle.hidden !== asking) elements.timerToggle.hidden = asking;
+      if (!asking) {
+        this.awaitingTaskChoice = null;
+        return;
+      }
+      const task = state.tasks.find((item) => item.id === state.selectedTaskId);
+      setTextOnChange(elements.backToItContinue, task
+        ? use.tr("break.continueTask", { task: task.title }, `Continue ${task.title}`)
+        : use.tr("break.continue", {}, "Continue"), false);
+      const blocked = use.controlsBlocked();
+      for (const button of [elements.backToItContinue, elements.backToItSwitch, elements.backToItStop]) {
+        button.disabled = blocked;
+      }
+      this.startAfterTaskChoice();
+    }
+
+    startFocus() {
+      if (!this.breakEnded()) return;
+      this.awaitingTaskChoice = null;
+      this.use.primeCompletionAlerts({ requestPermission: false });
+      this.use.issueCommand("start");
+    }
+
+    // Switch task opens the task choice; the focus starts once the selection
+    // has really changed, so a dismissed picker starts nothing.
+    chooseTask() {
+      const selector = this.elements.taskSelector;
+      this.awaitingTaskChoice = { from: this.state.selectedTaskId ?? null };
+      selector.focus();
+      try {
+        selector.showPicker?.();
+      } catch (error) {
+        // Browsers refuse the picker without fresh activation; the focused
+        // selector is still the task choice.
+        if (error?.name !== "NotAllowedError") throw error;
+      }
+    }
+
+    startAfterTaskChoice() {
+      const waiting = this.awaitingTaskChoice;
+      if (!waiting || (this.state.selectedTaskId ?? null) === waiting.from) return;
+      this.startFocus();
     }
   }
 
@@ -3704,6 +3816,7 @@
   function create({ state, external, use }) {
     const notice = new NoticePresenter(state, external, use);
     const timer = new TimerView(state, external, use);
+    timer.breaks = new BreakView(state, external, use);
     const mergeQuestion = new TaskMergeQuestion(state, external, use);
     const activity = new ActivityView(state, external, use, { notice, mergeQuestion });
     timer.formatDuration = activity.formatTaskDuration.bind(activity);

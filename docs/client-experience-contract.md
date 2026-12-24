@@ -59,6 +59,30 @@ Only these cases reach the page, highest first, and only one shows at a time:
 
 The message sits in the page flow above the screen, never floating over the dial, and has exactly one action. While a message shows, the Settings button carries a dot, and Settings opens on its Sync section. A case clears itself when its cause is gone; there is no dismiss. On the Web, an expired session redirects to sign-in at once and the server has no version signal, so cases 1 and 5 do not arise there today.
 
+## Real breaks
+
+- While a short or long break runs or is paused, the page goes to night: the
+  root carries `data-dial-theme` with the break's dial theme, and the page,
+  bars and cards take the dial spec's page, surface and text colours. Focus,
+  an idle timer and a completed timer stay in day. Colours change over the
+  dial's own transition time; reduced motion changes them at once. Forced
+  colours and high contrast keep their own colours.
+- During a break one suggestion shows under the dial, large:
+  `break.suggestion.stand` "Stand up. Stretch.", `break.suggestion.drink`
+  "Drink some water.", `break.suggestion.lookFar` "Look at something far
+  away.". The pick is the sum of the timer ID's UTF-8 bytes modulo 3, in that
+  order, so every device shows the same one. Lists stay reachable at secondary
+  emphasis with text contrast of at least 4.5:1.
+- When the canonical timer is a completed break, the timer asks
+  `break.backToIt` "Back to it?" in place of the start button. The answers, in
+  order: `break.continueTask` "Continue {task}" (or `break.continue`
+  "Continue" without a selected task) starts focus; `break.switchTask` "Switch
+  task" opens the task choice and starts focus only once another task is
+  selected, so a dismissed choice starts nothing; `break.stop` "Stop for now"
+  clears the timer, with no warning text.
+- The question never starts anything by itself and blocks nothing else. After
+  a focus, the completed state and automatic breaks are unchanged.
+
 ## Pattern edits during an active timer
 
 Duration, automatic-break, and selected-phase edits remain available and are labelled **Applies to next timer** while a timer is running or paused. They never change the active timer's phase, planned duration, elapsed value, task, or completion deadline.

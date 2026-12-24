@@ -14,7 +14,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/dial-spec.css?v=1">
   <link rel="stylesheet" href="/dial.css?v=1">
-  <link rel="stylesheet" href="/app.css?v=49">
+  <link rel="stylesheet" href="/app.css?v=50">
   <script src="/sentry-client.js?v=5" defer></script>
   <script src="/shared-core-metadata.js?v=12" defer></script>
   <script src="/shared-core.js?v=7" defer></script>
@@ -24,7 +24,7 @@
   <script src="/workspace-core.js?v=2" defer></script>
   <script src="/workspace-transaction.js?v=4" defer></script>
   <script src="/sync-storage.js?v=38" defer></script>
-  <script src="/i18n.js?v=19" defer></script>
+  <script src="/i18n.js?v=20" defer></script>
   <script src="/app-runtime.js?v=1" defer></script>
   <script src="/account-operation.js?v=1" defer></script>
   <script src="/app-state.js?v=15" defer></script>
@@ -39,8 +39,8 @@
   <script src="/dial-spec.js?v=1" defer></script>
   <script src="/dial-face.js?v=1" defer></script>
   <script src="/sync-attention.js?v=1" defer></script>
-  <script src="/app-view.js?v=37" defer></script>
-  <script src="/app.js?v=54" defer></script>
+  <script src="/app-view.js?v=38" defer></script>
+  <script src="/app.js?v=55" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
@@ -270,10 +270,19 @@
         </div>
 
         <strong id="runningTask" dir="auto"></strong>
+        <p id="breakSuggestion" class="break-suggestion" hidden></p>
         <p id="timerInstruction" class="timer-instruction"></p>
 
         <p class="timer-hint" id="sessionReceipt" role="status" hidden></p>
         <p class="timer-hint" id="finishHint" hidden data-i18n="timer.finishHint">Finish counts elapsed focus time. Cancel leaves it out of completed focus totals.</p>
+        <div id="backToIt" class="back-to-it" role="group" aria-labelledby="backToItTitle" hidden>
+          <h2 id="backToItTitle" class="back-to-it-title" data-i18n="break.backToIt">Back to it?</h2>
+          <div class="back-to-it-choices">
+            <button id="backToItContinue" class="action-primary" type="button" data-i18n="break.continue">Continue</button>
+            <button id="backToItSwitch" class="action-key" type="button" data-i18n="break.switchTask">Switch task</button>
+            <button id="backToItStop" class="action-key" type="button" data-i18n="break.stop">Stop for now</button>
+          </div>
+        </div>
         <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
           <button id="timerToggle" class="action-primary" type="button" data-i18n="timer.startFocus">Start focus</button>
           <button id="skipButton" class="action-key action-skip" type="button" disabled hidden>Skip</button>
