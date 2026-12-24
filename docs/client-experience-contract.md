@@ -44,6 +44,21 @@ The brand colours (platform, signal, ticket, mint, sky, porcelain, track, steel,
 
 The Web landing page runs one real 25-minute focus on the shared dial, with no account and no stored record. **Keep this timer** opens the app in local mode (`/app?local=1#keep=focus`); the app clears the handoff from the address, selects Focus if needed, and starts the timer through the same Start intent as its own button, so Core decides. The kept focus starts at the app's full Focus duration: Core does not back-date a start, so time already spent on the landing is not carried over. A signed-in app ignores the handoff.
 
+## Quiet sync
+
+A healthy app says nothing about sync: no badge, banner or status line on the Timer, Tasks, Pattern or Arrivals screens. Sync details live in **Settings → Sync**: the current state, the last successful sync time, and the number of changes waiting.
+
+Only these cases reach the page, highest first, and only one shows at a time:
+
+1. **Sign-in expired** — "Your sign-in expired. Sign in to keep syncing." Action: **Sign in**.
+2. **First-sync choice** — "Choose which data to keep before this device syncs." Action: **Choose** (opens the existing choice).
+3. **Change refused** — "A change was refused and will not sync." Action: **Review** (goes to the refused change).
+4. **Storage failed** — the localized storage sentence. Action: **Reload**.
+5. **Version too old** — "This version is too old for the server. Reload to update." Action: **Reload** (Web) or the platform's update route.
+6. **Changes waiting** — a queued change is more than 24 hours old (strictly; exactly 24 hours stays quiet): "Some changes have waited more than a day to sync." Action: **Sync now**. Being offline alone never shows a message.
+
+The message sits in the page flow above the screen, never floating over the dial, and has exactly one action. While a message shows, the Settings button carries a dot, and Settings opens on its Sync section. A case clears itself when its cause is gone; there is no dismiss. On the Web, an expired session redirects to sign-in at once and the server has no version signal, so cases 1 and 5 do not arise there today.
+
 ## Pattern edits during an active timer
 
 Duration, automatic-break, and selected-phase edits remain available and are labelled **Applies to next timer** while a timer is running or paused. They never change the active timer's phase, planned duration, elapsed value, task, or completion deadline.

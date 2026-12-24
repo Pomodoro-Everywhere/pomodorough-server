@@ -17,6 +17,8 @@
     ? require("./app-session.js") : globalThis.PomodoroughAppSession;
   const dialFace = typeof module === "object" && module.exports
     ? require("./dial-face.js") : globalThis.PomodoroughDialFace;
+  const syncAttention = typeof module === "object" && module.exports
+    ? require("./sync-attention.js") : globalThis.PomodoroughSyncAttention;
 
   const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
   const SKY_TRANSITION = dialFace.skyTransition();
@@ -227,11 +229,11 @@
       "arrivalHistoryItems", "historyTaskContext", "historyStatusLabel", "renderHistory",
       "renderTasks", "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration", "formatHistoryDate", "renderProfile", "hideUnreachableAvatar",
       "showBlankTaskTitleNotice", "taskTitleAttempt", "answerBlankTaskTitle",
-      "renderSyncStatus", "renderConflict", "renderBootstrapDialog", "renderDeviceMark", "showNotice", "dismissNotice",
+      "renderSyncStatus", "runSyncAttention", "openSettings", "renderConflict", "renderBootstrapDialog", "renderDeviceMark", "showNotice", "dismissNotice",
       "clearNotice", "retryNotice", "renderNotice",
       "createDialTicks", "dialTickCountFor", "commitDurationInput", "stepDuration", "setupPreferenceEvents", "setupTaskEvents",
       "setupTimerEvents", "setupAccountEvents", "resetBootstrapChoice", "focusBootstrapDialog", "refocusBootstrapAfterCancel",
-      "setupBootstrapEvents", "setupConnectivityEvents", "setupInstallEvents", "setupEvents"
+      "setupBootstrapEvents", "setupConnectivityEvents", "setupInstallEvents", "setupSettingsEvents", "setupEvents"
     ],
     emits: [],
     listens: []
@@ -322,6 +324,11 @@
       this.document?.addEventListener?.("keydown", (event) => {
         if (event.key === "Escape" || event.key === "Tab") reveal();
       });
+      // Capture runs before the button's own handler, so Settings is
+      // already visible when that handler moves focus into it.
+      this.document?.addEventListener?.("click", (event) => {
+        if (event.target.closest?.("#settingsButton")) reveal();
+      }, true);
     }
 
     setImmersive(active) {
@@ -2846,7 +2853,8 @@
   class AccountView extends ViewPart {
     actions() {
       return super.actions([
-        "renderProfile", "hideUnreachableAvatar", "renderSyncStatus", "renderConflict", "renderBootstrapDialog",
+        "renderProfile", "hideUnreachableAvatar", "renderSyncStatus", "runSyncAttention", "openSettings",
+        "renderConflict", "renderBootstrapDialog",
         "resetBootstrapChoice", "focusBootstrapDialog", "refocusBootstrapAfterCancel"
       ]);
     }
@@ -2940,14 +2948,104 @@
       this.showSyncStatus(syncState, label);
     }
 
-    // The status is a polite live region: an unchanged state writes nothing.
+    // The status is a status region in Settings: an unchanged state writes
+    // nothing. It no longer sits in the notice stack, so it reserves no
+    // scroll edge.
     showSyncStatus(syncState, label) {
-      const { syncStatus, syncStatusText, noticeStack } = this.elements;
-      const stateChanged = syncStatus.dataset.state !== syncState;
-      const textChanged = Boolean(syncStatusText && syncStatusText.textContent !== label);
-      if (stateChanged) syncStatus.dataset.state = syncState;
+      const { syncStatus, syncStatusText } = this.elements;
+      if (syncStatus.dataset.state !== syncState) syncStatus.dataset.state = syncState;
       setTextOnChange(syncStatusText, label);
-      if (stateChanged || textChanged) reserveScrollEdge(this.document, "scrollPaddingTop", noticeStack);
+      this.renderSyncDetails();
+      this.renderSyncAttention();
+    }
+
+    // Settings, section Sync: the healthy states live here, never on the page.
+    renderSyncDetails() {
+      const { state, use, elements } = this;
+      const count = this.pendingCount();
+      const last = Number.isFinite(state.lastSyncAt) && state.lastSyncAt > 0
+        ? use.tr("sync.lastSync", { time: this.formatSyncTime(state.lastSyncAt) },
+          `Last sync: ${this.formatSyncTime(state.lastSyncAt)}`)
+        : use.tr("sync.neverSynced", {}, "Not synced yet");
+      setTextOnChange(elements.syncLastSync, last, false);
+      setTextOnChange(elements.syncQueue, use.tr("sync.queueSize", { count },
+        `Changes waiting: ${count}`), false);
+    }
+
+    formatSyncTime(value) {
+      return new Intl.DateTimeFormat(undefined, {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+      }).format(new Date(value));
+    }
+
+    syncAttentionKind() {
+      const { state } = this;
+      const bootstrapChoice = Boolean(state.bootstrapError || state.bootstrapLimitError
+        || (state.bootstrapBlocked && state.bootstrapPlan?.mode === "choose"));
+      return syncAttention.attentionFor({
+        bootstrapChoice,
+        changeRefused: Boolean(state.conflict),
+        storageFailed: Boolean(state.storageFailure),
+        oldestQueuedAtMs: syncAttention.oldestQueuedAtMs(state),
+        nowMs: Date.now()
+      });
+    }
+
+    syncAttentionCopy(kind) {
+      const { state, use } = this;
+      const reload = use.tr("sync.attention.reload", {}, "Reload");
+      const copy = {
+        signInExpired: [use.tr("sync.attention.signIn", {}, "Your sign-in expired. Sign in to keep syncing."),
+          use.tr("sync.attention.signInAction", {}, "Sign in")],
+        bootstrapChoice: [use.tr("sync.attention.choice", {}, "Choose which data to keep before this device syncs."),
+          use.tr("sync.attention.choose", {}, "Choose")],
+        changeRefused: [use.tr("sync.attention.refused", {}, "A change was refused and will not sync."),
+          use.tr("sync.attention.review", {}, "Review")],
+        storageFailed: [state.storageFailure, reload],
+        versionTooOld: [use.tr("sync.attention.tooOld", {}, "This version is too old for the server. Reload to update."), reload],
+        changesWaiting: [use.tr("sync.attention.waiting", {}, "Some changes have waited more than a day to sync."),
+          use.tr("sync.attention.syncNow", {}, "Sync now")]
+      };
+      return copy[kind];
+    }
+
+    // One message at a time, in the page flow below the top bar, with one
+    // action. The Settings button carries a dot for the same cases only.
+    renderSyncAttention() {
+      const { elements } = this;
+      if (!elements.syncAttention) return;
+      const kind = this.syncAttentionKind();
+      // Writing an unchanged hidden still records a mutation on the alert.
+      if (elements.syncAttention.hidden !== !kind) elements.syncAttention.hidden = !kind;
+      if (elements.settingsDot && elements.settingsDot.hidden !== !kind) elements.settingsDot.hidden = !kind;
+      if (elements.syncAttention.dataset.kind === (kind ?? "")) return;
+      elements.syncAttention.dataset.kind = kind ?? "";
+      const [text, action] = kind ? this.syncAttentionCopy(kind) : ["", ""];
+      setTextOnChange(elements.syncAttentionText, text, false);
+      setTextOnChange(elements.syncAttentionAction, action, false);
+    }
+
+    runSyncAttention() {
+      const { elements, use, host } = this;
+      const kind = elements.syncAttention?.dataset.kind;
+      if (kind === "signInExpired") use.redirectToLogin();
+      if (kind === "bootstrapChoice") this.focusBootstrapDialog();
+      if (kind === "storageFailed" || kind === "versionTooOld") host.location.reload();
+      if (kind === "changesWaiting") use.scheduleSync(0, true);
+      if (kind !== "changeRefused") return;
+      elements.conflictPanel.scrollIntoView?.({ block: "nearest" });
+      elements.conflictDismiss.focus();
+    }
+
+    // Settings live in the Timer screen's rail until the Today screen lands.
+    openSettings() {
+      const { elements } = this;
+      const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
+      if (timerTab && this.state.activeScreen !== "timer") timerTab.click();
+      const attention = Boolean(elements.syncAttention?.dataset.kind);
+      if (attention && elements.syncSettings) elements.syncSettings.open = true;
+      const target = attention ? elements.syncSettings : elements.durationForm;
+      target?.querySelector?.("summary")?.focus();
     }
 
     renderConflict() {
@@ -3286,7 +3384,7 @@
       return super.actions([
         "setupScreenNavigation", "setupPreferenceEvents", "setupTaskEvents", "setupTimerEvents",
         "setupAccountEvents", "setupBootstrapEvents", "setupConnectivityEvents",
-        "setupInstallEvents", "setupEvents"
+        "setupInstallEvents", "setupSettingsEvents", "setupEvents"
       ]);
     }
 
@@ -3593,6 +3691,13 @@
       this.setupBootstrapEvents();
       this.setupConnectivityEvents();
       this.setupInstallEvents();
+      this.setupSettingsEvents();
+    }
+
+    setupSettingsEvents() {
+      const { elements, view } = this;
+      elements.syncAttentionAction?.addEventListener("click", view.runSyncAttention);
+      elements.settingsButton?.addEventListener("click", view.openSettings);
     }
   }
 

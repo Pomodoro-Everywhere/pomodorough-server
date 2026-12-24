@@ -259,37 +259,70 @@ summary:focus-visible {
   clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0 100%);
 }
 
-/* R56-S08: keep the sync status live region mounted in the accessibility tree
-   in every state (never display: none) so screen readers do not drop updates
-   when a sync problem appears, and keep visible sync problems in normal flow
-   inside .notice-stack instead of floating over .timer-machine or .task-form. */
+/* Quiet sync: the sync status lives in Settings, section Sync, and never
+   on the page. Only a problem the user must act on reaches the page, as
+   .sync-attention in normal flow below the top bar. The status stays in
+   the document (never display: none) so it reads the same when opened. */
 .sync-status {
   display: flex;
   position: static;
   align-items: center;
   gap: 0.65em;
   max-width: 100%;
-  margin: 0 0 0.75rem;
-  padding: 0.65em min(1em, 6.25cqi);
-  color: var(--porcelain);
-  background: var(--platform-deep);
-  border: 1px solid var(--ticket);
-  border-radius: 1rem;
-  box-shadow: 0 0.3em 1em rgb(12 27 57 / 20%);
+  margin-block-start: 0.5em;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.sync-status:not([data-state="error"], [data-state="offline"], [data-state="conflict"]) {
-  background: transparent;
-  color: var(--page-text);
-  padding-block: 0.2em;
-  border-color: transparent;
-  box-shadow: none;
-  font-size: 0.875rem;
+.sync-status:is([data-state="synced"], [data-state="local"]) .sync-lamp {
+  background: currentColor;
 }
 
-.sync-status:is([data-state="synced"], [data-state="local"]) .sync-lamp {
+.sync-attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--porcelain);
+  background: var(--platform-deep);
+  border: 1px solid var(--ticket);
+  border-radius: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sync-attention[hidden] {
+  display: none;
+}
+
+/* The one action reads as the primary button on the dark message. */
+.sync-attention .sync-attention-action {
+  color: var(--platform-deep);
+  background: var(--ticket);
+  border-color: var(--ticket);
+}
+
+.settings-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.settings-dot {
+  inline-size: 0.6em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.settings-dot[hidden] {
+  display: none;
+}
+
+.sync-lamp {
   background: currentColor;
 }
 

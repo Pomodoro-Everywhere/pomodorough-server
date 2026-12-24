@@ -13,7 +13,9 @@
   }
 
   const SINGLE_ELEMENT_IDS = Object.freeze([
-    "installButton", "syncStatus", "syncStatusText", "profile", "profileAvatar",
+    "installButton", "syncStatus", "syncStatusText", "syncLastSync", "syncQueue", "syncSettings",
+    "syncAttention", "syncAttentionText", "syncAttentionAction", "settingsButton", "settingsDot",
+    "profile", "profileAvatar",
     "logoutButton", "deleteAccountButton", "accountSection", "conflictPanel", "conflictReason",
     "conflictDismiss", "savedClaimRecovery", "savedClaimRecoveryText", "savedClaimDiscard",
     "savedClaimCancel", "noticeStack", "notice", "noticeText", "noticeRetry", "noticeDismiss",
@@ -140,8 +142,8 @@
   function reportStorageUnavailable(application, error) {
     application.host.console.warn("Pomodorough durable storage unavailable:", error);
     reportFrontendError(error, "startup.storage.unavailable");
-    call(application, "showNotice", call(application, "tr", "notice.storageUnavailable", {},
-      "Storage on this device is unavailable, so changes cannot be saved. Check browser storage, then reload the page."));
+    application.state.storageFailure = call(application, "tr", "notice.storageUnavailable", {},
+      "Storage on this device is unavailable, so changes cannot be saved. Check browser storage, then reload the page.");
     call(application, "renderSyncStatus");
     return false;
   }

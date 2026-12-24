@@ -1,10 +1,10 @@
 "use strict";
 
 // R56-S08: #syncStatus must remain mounted in the accessibility tree across
-// every sync state (never display: none) so screen readers announce updates
-// reliably, and visible sync problems (error, offline, conflict) must sit in
-// normal flow inside .notice-stack instead of floating over .timer-machine or
-// .task-form via position: absolute; top: 100%.
+// every sync state (never display: none) so screen readers read it reliably.
+// Quiet sync (DESIGN 4) moved it out of .notice-stack into Settings, section
+// Sync, so no sync state floats over .timer-machine or .task-form; problems
+// the user must act on reach the page only through the in-flow #syncAttention.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -37,10 +37,8 @@ function extractBlock(css, marker) {
 }
 
 function styledAppDom(t) {
-  const syncRules = [
-    ".sync-status {",
-    ".sync-status:not([data-state=\"error\"], [data-state=\"offline\"], [data-state=\"conflict\"]) {"
-  ].map((marker) => `${marker}${extractBlock(appCss, marker)}}`).join("\n");
+  const syncRules = [".sync-status {", ".sync-attention {"]
+    .map((marker) => `${marker}${extractBlock(appCss, marker)}}`).join("\n");
   const html = appHtml.replace("</head>", `<style>${syncRules}</style></head>`);
   const dom = new JSDOM(html, { url: "https://local.test/app" });
   t.after(() => dom.window.close());
@@ -49,50 +47,43 @@ function styledAppDom(t) {
 
 test("R56-S08 .sync-status CSS never uses display: none or position: absolute; top: 100%", () => {
   const baseBlock = extractBlock(appCss, ".sync-status {");
-  const healthySelector = '.sync-status:not([data-state="error"], [data-state="offline"], [data-state="conflict"]) {';
-  const healthyBlock = extractBlock(appCss, healthySelector);
-
-  for (const [label, block] of [[".sync-status", baseBlock], [healthySelector, healthyBlock]]) {
+  const attentionBlock = extractBlock(appCss, ".sync-attention {");
+  for (const [label, block] of [[".sync-status", baseBlock], [".sync-attention", attentionBlock]]) {
     assert.doesNotMatch(block, /display:\s*none/, `${label} must not toggle display: none`);
     assert.doesNotMatch(block, /visibility:\s*hidden/, `${label} must not hide from the accessibility tree`);
-    assert.doesNotMatch(block, /top:\s*100%/, `${label} must not float below .notice-stack at top: 100%`);
+    assert.doesNotMatch(block, /top:\s*100%/, `${label} must not float at top: 100%`);
+    assert.doesNotMatch(block, /position:\s*(absolute|fixed|sticky)/, `${label} must stay in normal flow`);
+    assert.doesNotMatch(block, /pointer-events:\s*none/, `${label} must not float over controls`);
   }
-
   assert.match(baseBlock, /display:\s*flex;/);
   assert.match(baseBlock, /position:\s*static;/);
-  assert.doesNotMatch(baseBlock, /position:\s*absolute/, "visible .sync-status must stay in normal flow");
-  assert.doesNotMatch(baseBlock, /pointer-events:\s*none/, "visible .sync-status must not float over controls");
-  assert.doesNotMatch(healthyBlock, /clip-path:|overflow:\s*hidden/);
+  assert.doesNotMatch(appCss, /\.sync-status:not\(/, "no state styles the status as a page banner any more");
 });
 
-test("R56-S08 #syncStatus stays mounted in the accessibility tree and sits in-flow for problem states", (t) => {
+test("R56-S08 #syncStatus stays mounted in Settings and never sits in the notice stack", (t) => {
   const dom = styledAppDom(t);
   const { document, getComputedStyle } = dom.window;
   const syncStatus = document.getElementById("syncStatus");
   assert.equal(syncStatus.getAttribute("role"), "status");
-  assert.equal(syncStatus.getAttribute("aria-live"), "polite");
   assert.equal(syncStatus.hidden, false);
+  assert.equal(syncStatus.closest("#noticeStack"), null, "the sync status left the sticky notice stack");
+  assert.equal(syncStatus.closest("#syncSettings")?.closest("#durationForm")?.id, "durationForm");
+  const attention = document.getElementById("syncAttention");
+  assert.equal(attention.parentElement.tagName, "MAIN", "the sync message sits in the page flow");
+  assert.equal(attention.closest("#noticeStack"), null);
 
-  for (const state of HEALTHY_STATES) {
+  for (const state of [...HEALTHY_STATES, ...PROBLEM_STATES]) {
     syncStatus.dataset.state = state;
     const style = getComputedStyle(syncStatus);
-    assert.notEqual(style.display, "none", `${state} must keep #syncStatus mounted`);
-    assert.notEqual(style.visibility, "hidden", `${state} must keep #syncStatus exposed to screen readers`);
-    assert.equal(style.position, "static", `${state} shows save status in normal flow`);
-    assert.notEqual(style.overflow, "hidden");
-  }
-
-  for (const state of PROBLEM_STATES) {
-    syncStatus.dataset.state = state;
-    const style = getComputedStyle(syncStatus);
-    assert.equal(style.display, "flex", `${state} displays #syncStatus as flex`);
+    assert.equal(style.display, "flex", `${state} keeps #syncStatus mounted`);
+    assert.notEqual(style.visibility, "hidden", `${state} keeps #syncStatus exposed to screen readers`);
     assert.equal(style.position, "static", `${state} keeps #syncStatus in normal flow`);
     assert.notEqual(style.top, "100%", `${state} does not float at top: 100%`);
-    assert.notEqual(style.pointerEvents, "none", `${state} sits in-flow instead of floating with pointer-events: none`);
+    assert.notEqual(style.pointerEvents, "none");
   }
 });
 
-test("R56-S08 view transitions keep #syncStatus mounted and update sticky scroll padding", async (t) => {
+test("R56-S08 view transitions keep #syncStatus mounted and leave the sticky scroll padding alone", async (t) => {
   const { core } = await loadCore();
   const current = await viewFixture(t, null, { core });
   await seedMeta(current.use.database(), { snapshot: snapshot("account-A") });
@@ -113,7 +104,9 @@ test("R56-S08 view transitions keep #syncStatus mounted and update sticky scroll
   assert.equal(syncStatus.dataset.state, "error");
   assert.equal(syncStatus.hidden, false);
   assert.equal(syncStatusText.textContent, "Retrying sync");
-  assert.equal(current.document.documentElement.style.scrollPaddingTop, "44px");
+  assert.equal(current.document.documentElement.style.scrollPaddingTop, "",
+    "a sync state change no longer resizes the notice stack");
+  assert.equal(current.elements.syncAttention.hidden, true, "retrying is a quiet state");
 
   stackHeight = 0;
   current.state.retrying = false;
