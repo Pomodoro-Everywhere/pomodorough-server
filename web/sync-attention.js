@@ -6,13 +6,12 @@
   "use strict";
 
   // A healthy app says nothing about sync. These are the only cases that
-  // interrupt the page, highest first; only one shows at a time.
+  // interrupt the page, highest first; only one shows at a time. An expired
+  // sign-in is not one of them: the web app goes to sign-in at once.
   const ATTENTION_ORDER = Object.freeze([
-    "signInExpired",
     "bootstrapChoice",
     "changeRefused",
     "storageFailed",
-    "versionTooOld",
     "changesWaiting"
   ]);
   const QUEUE_WAIT_LIMIT_MS = 24 * 60 * 60 * 1000;

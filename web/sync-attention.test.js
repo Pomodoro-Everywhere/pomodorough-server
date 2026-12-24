@@ -1,6 +1,6 @@
 "use strict";
 
-// Quiet sync (DESIGN 4): a healthy app says nothing about sync. Only six
+// Quiet sync (DESIGN 4): a healthy app says nothing about sync. Only four
 // cases reach the page, one at a time, each with one action. Sync details
 // live in Settings, and the Settings button shows a dot while a case shows.
 
@@ -11,12 +11,12 @@ const { viewFixture, settle } = require("./test/ux-view-fixture.js");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-test("the six cases rank in the design's order and only the highest shows", () => {
+test("the four cases rank in the design's order and only the highest shows", () => {
   assert.deepEqual(attention.ATTENTION_ORDER, [
-    "signInExpired", "bootstrapChoice", "changeRefused", "storageFailed", "versionTooOld", "changesWaiting"
+    "bootstrapChoice", "changeRefused", "storageFailed", "changesWaiting"
   ]);
-  const all = { signInExpired: true, bootstrapChoice: true, changeRefused: true, storageFailed: true,
-    versionTooOld: true, oldestQueuedAtMs: 1, nowMs: 1 + DAY_MS + 1 };
+  const all = { bootstrapChoice: true, changeRefused: true, storageFailed: true,
+    oldestQueuedAtMs: 1, nowMs: 1 + DAY_MS + 1 };
   for (const kind of attention.ATTENTION_ORDER) {
     assert.equal(attention.attentionFor(all), kind);
     if (kind === "changesWaiting") all.oldestQueuedAtMs = null;

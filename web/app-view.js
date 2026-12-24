@@ -3192,16 +3192,12 @@
 
     syncAttentionCopy(kind) {
       const { state, use } = this;
-      const reload = use.tr("sync.attention.reload", {}, "Reload");
       const copy = {
-        signInExpired: [use.tr("sync.attention.signIn", {}, "Your sign-in expired. Sign in to keep syncing."),
-          use.tr("sync.attention.signInAction", {}, "Sign in")],
         bootstrapChoice: [use.tr("sync.attention.choice", {}, "Choose which data to keep before this device syncs."),
           use.tr("sync.attention.choose", {}, "Choose")],
         changeRefused: [use.tr("sync.attention.refused", {}, "A change was refused and will not sync."),
           use.tr("sync.attention.review", {}, "Review")],
-        storageFailed: [state.storageFailure, reload],
-        versionTooOld: [use.tr("sync.attention.tooOld", {}, "This version is too old for the server. Reload to update."), reload],
+        storageFailed: [state.storageFailure, use.tr("sync.attention.reload", {}, "Reload")],
         changesWaiting: [use.tr("sync.attention.waiting", {}, "Some changes have waited more than a day to sync."),
           use.tr("sync.attention.syncNow", {}, "Sync now")]
       };
@@ -3227,9 +3223,8 @@
     runSyncAttention() {
       const { elements, use, host } = this;
       const kind = elements.syncAttention?.dataset.kind;
-      if (kind === "signInExpired") use.redirectToLogin();
       if (kind === "bootstrapChoice") this.focusBootstrapDialog();
-      if (kind === "storageFailed" || kind === "versionTooOld") host.location.reload();
+      if (kind === "storageFailed") host.location.reload();
       if (kind === "changesWaiting") use.scheduleSync(0, true);
       if (kind !== "changeRefused") return;
       elements.conflictPanel.scrollIntoView?.({ block: "nearest" });
