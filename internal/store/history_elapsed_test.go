@@ -61,7 +61,7 @@ func elapsedHistoryFixture(elapsed *int64) (timer.HistoryItem, map[string]coreTi
 	}
 	item := timer.HistoryItem{
 		ID: "timer-000001", TimerID: "timer-000001", Phase: "focus", Status: "completed",
-		PlannedDurationMs: 25 * 60_000, ElapsedMs: elapsed, CompletedAt: endedAt, EndedAt: endedAt,
+		PlannedDurationMs: 25 * 60_000, ElapsedMs: elapsed, StartedAt: session.StartedAt, CompletedAt: endedAt, EndedAt: endedAt,
 	}
 	return item, map[string]coreTimerSession{session.TimerID: session}
 }

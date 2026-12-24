@@ -37,6 +37,7 @@ func (command *syncCommandJSON) UnmarshalJSON(payload []byte) error {
 		HLCWallMs         *int64          `json:"hlcWallMs"`
 		HLCCounter        *int64          `json:"hlcCounter"`
 		ObservedElapsedMs *int64          `json:"observedElapsedMs"`
+		OpenEnded         json.RawMessage `json:"openEnded"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
@@ -57,6 +58,7 @@ func (command *syncCommandJSON) UnmarshalJSON(payload []byte) error {
 		HLCWallMs:          decoded.HLCWallMs,
 		HLCCounter:         decoded.HLCCounter,
 		ObservedElapsedMs:  decoded.ObservedElapsedMs,
+		OpenEnded:          decoded.OpenEnded,
 	}
 	return nil
 }

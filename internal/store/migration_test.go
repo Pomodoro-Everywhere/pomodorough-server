@@ -19,6 +19,7 @@ const (
 ) STRICT`
 	legacyAccountStateRow          = `INSERT INTO account_state(singleton, revision, current_timer_id) VALUES (1, 0, NULL)`
 	legacyTimerCommandsTable       = `CREATE TABLE timer_commands (id TEXT PRIMARY KEY, hlc_wall_ms INTEGER NOT NULL DEFAULT 0, hlc_counter INTEGER NOT NULL DEFAULT 0)`
+	legacyTimerSessionsTable       = `CREATE TABLE timer_sessions (timer_id TEXT PRIMARY KEY)`
 	legacyDurationOperationsTable  = `CREATE TABLE duration_operations (id TEXT PRIMARY KEY, hlc_wall_ms INTEGER NOT NULL DEFAULT 0, hlc_counter INTEGER NOT NULL DEFAULT 0)`
 	legacyAutoStartOperationsTable = `CREATE TABLE auto_start_operations (id TEXT PRIMARY KEY, hlc_wall_ms INTEGER NOT NULL DEFAULT 0, hlc_counter INTEGER NOT NULL DEFAULT 0)`
 )
@@ -35,7 +36,7 @@ func TestMigrateVersionOneAddsTaskSchema(t *testing.T) {
 		legacyAccountStateTable,
 		legacyAccountStateRow,
 		legacyTimerCommandsTable,
-		`CREATE TABLE timer_sessions (timer_id TEXT PRIMARY KEY)`,
+		legacyTimerSessionsTable,
 		`PRAGMA user_version = 1`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
@@ -50,6 +51,9 @@ func TestMigrateVersionOneAddsTaskSchema(t *testing.T) {
 		`SELECT task_id FROM timer_sessions LIMIT 0`,
 		`SELECT id FROM task_operations LIMIT 0`,
 		`SELECT task_id, done, edit_id, updated_at_ms FROM task_completions LIMIT 0`,
+		`SELECT open_ended FROM timer_commands LIMIT 0`,
+		`SELECT open_ended FROM timer_sessions LIMIT 0`,
+		`SELECT task_id, day, rank, estimate, edit_id, updated_at_ms FROM task_plans LIMIT 0`,
 		`SELECT id FROM duration_operations LIMIT 0`,
 		`SELECT id FROM selected_task_operations LIMIT 0`,
 		`SELECT generation FROM account_metadata WHERE singleton = 1`,
@@ -96,6 +100,7 @@ func TestMigrateVersionTwoAddsDurationSchemaWithoutRecreatingTasks(t *testing.T)
 		legacyAccountStateTable,
 		legacyAccountStateRow,
 		legacyTimerCommandsTable,
+		legacyTimerSessionsTable,
 		`PRAGMA user_version = 2`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
@@ -147,6 +152,7 @@ func TestMigrateVersionThreeAddsBootstrapSchemaAndScopedDeleteBypass(t *testing.
 		legacyAccountStateTable,
 		legacyAccountStateRow,
 		legacyTimerCommandsTable,
+		legacyTimerSessionsTable,
 		legacyTaskOperationsTable,
 		legacyDurationOperationsTable,
 		`CREATE TRIGGER timer_commands_no_delete BEFORE DELETE ON timer_commands BEGIN SELECT RAISE(ABORT, 'timer commands are immutable'); END`,
@@ -223,6 +229,7 @@ func TestMigrateVersionFourAddsImmutableAutoStartSchema(t *testing.T) {
 		legacyAccountStateTable,
 		legacyAccountStateRow,
 		legacyTimerCommandsTable,
+		legacyTimerSessionsTable,
 		legacyDurationOperationsTable,
 		`PRAGMA user_version = 4`,
 	} {
@@ -324,6 +331,7 @@ func TestMigrateVersionFiveAddsImmutableNullableSelectedTaskSchema(t *testing.T)
 		legacyAccountStateTable,
 		legacyAccountStateRow,
 		legacyTimerCommandsTable,
+		legacyTimerSessionsTable,
 		legacyDurationOperationsTable,
 		legacyAutoStartOperationsTable,
 		`PRAGMA user_version = 5`,
@@ -425,6 +433,7 @@ func TestConcurrentMigrationsSerializeSchemaOwnership(t *testing.T) {
 		legacyAccountStateTable,
 		legacyAccountStateRow,
 		legacyTimerCommandsTable,
+		legacyTimerSessionsTable,
 		`PRAGMA user_version = 2`,
 	} {
 		if _, err := setup.ExecContext(ctx, statement); err != nil {

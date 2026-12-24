@@ -192,7 +192,7 @@ func validAuthorityTimerOutput(command timer.Command) coreTimerResult {
 	}
 	canonical := &timer.CanonicalTimer{
 		ID: command.TimerID, Phase: command.Phase, Status: "running",
-		PlannedDurationMs: command.PlannedDurationMs, AnchorAt: at,
+		PlannedDurationMs: command.PlannedDurationMs, AnchorAt: at, StartedAt: at,
 		StartedByDeviceID: command.DeviceID, LastIntent: intent,
 	}
 	return coreTimerResult{

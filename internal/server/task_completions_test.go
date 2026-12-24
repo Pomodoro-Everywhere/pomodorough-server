@@ -123,7 +123,7 @@ func TestTaskCompletionReplacement(t *testing.T) {
 
 func TestCompletionBatchRequiresOneChangesKey(t *testing.T) {
 	for _, raw := range []string{`{"changes":[],"changes":[]}`, `{"Changes":[]}`, `{"changes":[],"extra":true}`, `null`, `[]`, `{}`} {
-		var batch completionBatch
+		var batch taskEditBatch
 		if err := json.Unmarshal([]byte(raw), &batch); err == nil {
 			t.Errorf("accepted %s", raw)
 		}

@@ -39,6 +39,30 @@ A client must preserve any edits made while the request was in flight.
 The server commits changed winners and the revision together, then publishes
 the revision. Replacing account history clears the previous completion set.
 
+## Day plan sync
+
+The day plan uses the same exchange. After a successful sync advertises
+`X-Pomodorough-Task-Plans: 1`, post `{"changes":[…]}` to `/api/v1/task-plans`
+with the same authentication and account incarnation. Each edit carries
+`taskId`, `day` (a calendar date or null), `rank`, `estimate` (1 to 12 or null),
+`editId` and `updatedAtMs`. All six fields are required.
+
+Rust operation `task.plans.v1` returns one winner per edited active task. A
+cleared plan stays stored with a null day, so a delayed offline edit cannot
+bring it back. Clients build edits with `task.planDay.v1` and never compute
+ranks themselves. Core's `DAY_PLAN.md` describes both operations.
+
+Completion flags and plans share `internal/store/task_edits.go`. Deleting a task
+or replacing account history removes both.
+
+## Open-ended focus
+
+A focus `start` command may carry `"openEnded": true`. Such a timer passes its
+planned duration and completes by itself after four hours. The server stores the
+flag with the command and replays it, refuses it on every other command, and
+refuses `false` and `null`. Canonical timers and history rows return the flag
+and `startedAt`. Core's `OPEN_ENDED_FOCUS.md` describes the rules.
+
 ## Runtime boundary
 
 `internal/sharedcore.Core` compiles the embedded module once. Each call or batch creates one module instance and closes it after dispatch. This keeps linear memory separate between requests while avoiding thousands of interpreter instantiations for a maximum-size task bootstrap.

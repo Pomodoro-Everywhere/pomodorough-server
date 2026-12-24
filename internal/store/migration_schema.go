@@ -191,6 +191,7 @@ var incrementalMigrations = []schemaMigration{
             updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 0 AND 9007199254740991)
         ) STRICT`,
 	}},
+	{version: 11, statements: dayStatements()},
 }
 
 // canonicalHLCHeadStatements add the persisted canonical HLC head. Bootstrap
@@ -247,5 +248,24 @@ func taskOperationRenameStatements() []string {
 		`CREATE TRIGGER task_operations_no_update BEFORE UPDATE ON task_operations
 		BEGIN SELECT RAISE(ABORT, 'task operations are immutable'); END`,
 		immutableDeleteTriggerStatement(taskOperationsImmutable),
+	}
+}
+
+// dayStatements add open-ended focus and the day plan. timer_sessions does not
+// store whether a start is an estimate: the table never feeds Core, and the
+// projection is rebuilt from commands, which always include the start.
+func dayStatements() []string {
+	return []string{
+		`ALTER TABLE timer_commands ADD COLUMN open_ended INTEGER NOT NULL DEFAULT 0 CHECK (open_ended IN (0, 1))`,
+		`ALTER TABLE timer_sessions ADD COLUMN open_ended INTEGER NOT NULL DEFAULT 0 CHECK (open_ended IN (0, 1))`,
+		`CREATE TABLE task_plans (
+			task_id TEXT PRIMARY KEY,
+			day TEXT CHECK (day IS NULL OR length(day) = 10),
+			rank INTEGER NOT NULL CHECK (rank BETWEEN -9007199254740991 AND 9007199254740991),
+			estimate INTEGER CHECK (estimate BETWEEN 1 AND 12),
+			edit_id TEXT NOT NULL,
+			updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 0 AND 9007199254740991),
+			CHECK (day IS NOT NULL OR rank = 0)
+		) STRICT`,
 	}
 }

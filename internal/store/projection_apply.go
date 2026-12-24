@@ -296,7 +296,7 @@ func resolveSettingsDomains(
 
 func loadCommandsAfterRowID(ctx context.Context, source queryer, afterRowID int64) ([]timer.Command, error) {
 	rows, err := source.QueryContext(ctx, `SELECT id, device_id, device_sequence, timer_id, task_id, command_type, phase,
-		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms
+		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms, open_ended
 	FROM timer_commands WHERE rowid > ? ORDER BY hlc_wall_ms, hlc_counter, device_id, id`, afterRowID)
 	if err != nil {
 		return nil, fmt.Errorf("read incremental timer commands: %w", err)
@@ -554,16 +554,17 @@ func checkStreamRevisionStable(ctx context.Context, db *sql.DB, now time.Time) (
 	var revision, commandCount, outcomeCount int64
 	var currentStatus sql.NullString
 	var plannedMs, elapsedMs, anchorMs sql.NullInt64
+	var openEnded sql.NullBool
 	err := db.QueryRowContext(ctx, `SELECT
 		a.revision,
 		(SELECT COUNT(*) FROM timer_commands),
 		(SELECT COUNT(*) FROM command_outcomes),
-		s.status, s.planned_duration_ms, s.elapsed_at_anchor_ms, s.anchor_at_ms
+		s.status, s.planned_duration_ms, s.elapsed_at_anchor_ms, s.anchor_at_ms, s.open_ended
 	FROM account_state a
 	LEFT JOIN timer_sessions s ON s.timer_id = a.current_timer_id
 	WHERE a.singleton = 1`).Scan(
 		&revision, &commandCount, &outcomeCount,
-		&currentStatus, &plannedMs, &elapsedMs, &anchorMs,
+		&currentStatus, &plannedMs, &elapsedMs, &anchorMs, &openEnded,
 	)
 	if err != nil {
 		return 0, false, fmt.Errorf("read stream revision state: %w", err)
@@ -575,7 +576,7 @@ func checkStreamRevisionStable(ctx context.Context, db *sql.DB, now time.Time) (
 		return 0, false, nil
 	}
 	if currentStatus.Valid && currentStatus.String == "running" {
-		remainingMs := plannedMs.Int64 - elapsedMs.Int64
+		remainingMs := elapsedLimitMs(plannedMs.Int64, openEnded.Bool) - elapsedMs.Int64
 		if remainingMs <= 0 || now.UnixMilli()+1 >= anchorMs.Int64+remainingMs {
 			return 0, false, nil
 		}

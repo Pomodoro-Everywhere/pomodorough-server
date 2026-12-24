@@ -17,6 +17,9 @@ type Command struct {
 	HLCWallMs         int64
 	HLCCounter        int64
 	ObservedElapsedMs int64
+	// OpenEnded starts a focus that counts on after its planned time. Only a
+	// focus start carries it.
+	OpenEnded bool
 }
 
 type Intent struct {
@@ -35,6 +38,9 @@ type CanonicalTimer struct {
 	AnchorAt          string  `json:"anchorAt"`
 	StartedByDeviceID string  `json:"startedByDeviceId,omitempty"`
 	LastIntent        *Intent `json:"lastIntent,omitempty"`
+	// StartedAt is absent when Core only knows an estimated start.
+	StartedAt string `json:"startedAt,omitempty"`
+	OpenEnded bool   `json:"openEnded,omitempty"`
 }
 
 type HistoryItem struct {
@@ -45,12 +51,16 @@ type HistoryItem struct {
 	Phase             string `json:"phase"`
 	Status            string `json:"status"`
 	PlannedDurationMs int64  `json:"plannedDurationMs"`
-	// ElapsedMs is the time the session really ran, in 0..PlannedDurationMs.
+	// ElapsedMs is the time the session really ran, in 0..PlannedDurationMs,
+	// or up to four hours when the session is open-ended.
 	// Core writes it on every projected row; a row stored before the field
 	// existed has none, and the server passes it through without a default.
 	ElapsedMs   *int64 `json:"elapsedMs,omitempty"`
 	CompletedAt string `json:"completedAt,omitempty"`
 	EndedAt     string `json:"endedAt,omitempty"`
+	// StartedAt is absent when Core only knows an estimated start.
+	StartedAt string `json:"startedAt,omitempty"`
+	OpenEnded bool   `json:"openEnded,omitempty"`
 }
 
 type Outcome struct {
@@ -73,6 +83,9 @@ type Session struct {
 	TerminalCommandID   string
 	SupersededByTimerID string
 	LastIntent          *Intent
+	OpenEnded           bool
+	// StartEstimated marks a StartedAt that no start command recorded.
+	StartEstimated bool
 }
 
 type Result struct {
