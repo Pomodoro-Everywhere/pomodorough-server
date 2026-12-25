@@ -400,6 +400,10 @@
     return callWorkspaceCore("task.plans.v1", input);
   }
 
+  function landscape(input) {
+    return callWorkspaceCore("history.landscape.v1", input);
+  }
+
   function sharedCoreAdapter(input, method, message) {
     const adapter = input?.sharedCore || sharedCore;
     if (!adapter || typeof adapter[method] !== "function") throw new Error(message);
@@ -2061,6 +2065,7 @@
     parseStart,
     planDay,
     mergeTaskPlans,
+    landscape,
     finishAppliedPlan,
     guardedMutation,
     invalidateForeignResolution,

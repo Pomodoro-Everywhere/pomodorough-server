@@ -4569,15 +4569,76 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
 }
 
 .mountains-ridge-wrap {
+  position: relative;
   border-radius: 14px;
   overflow: hidden;
   background: linear-gradient(180deg, var(--dial-sky-0), var(--dial-sky-1) 42%, var(--dial-sky-2) 77%);
 }
 
-.mountains-ridge {
+.mountains-ridge,
+.mountains-strip-svg {
   display: block;
   inline-size: 100%;
+}
+
+.mountains-ridge {
   block-size: clamp(12rem, 34svh, 22rem);
+}
+
+.ridge-far {
+  fill: var(--dial-peaks);
+}
+
+.ridge-near {
+  fill: var(--dial-valley);
+}
+
+.ridge-now {
+  stroke: var(--dial-ring);
+  stroke-width: 60;
+  opacity: 0.7;
+}
+
+.mountains-peaks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.peak-target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.peak-target::after {
+  content: "";
+  display: block;
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--porcelain);
+  border: 2px solid var(--platform);
+}
+
+.peak-target[aria-pressed="true"]::after {
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+  background: var(--ticket);
+  border-color: var(--platform-deep);
+}
+
+.peak-target:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -4px;
 }
 
 .mountains-card {
@@ -4589,11 +4650,34 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
   font-size: 1.2rem;
 }
 
+.mountains-card p,
+.mountains-empty {
+  margin: 0.25rem 0 0;
+  color: var(--dial-secondary-text, var(--subtle));
+}
+
 .mountains-list li {
+  display: block;
+}
+
+.mountains-list-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.75rem;
+  inline-size: 100%;
   min-block-size: 44px;
+  padding: 0.45rem 0.25rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.mountains-list li.is-selected .mountains-list-row {
+  background: var(--dial-surface, var(--surface-alt));
+  border-radius: 8px;
 }
 
 /* Settings screen */

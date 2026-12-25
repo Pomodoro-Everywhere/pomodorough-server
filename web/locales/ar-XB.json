@@ -470,6 +470,8 @@
   "mountains.year": "‏⟦Yëàr⟧‏",
   "mountains.previous": "‏⟦Prëvïöûs⟧‏",
   "mountains.next": "‏⟦Nëxt⟧‏",
+  "mountains.range": "‏⟦Tïmë spàn⟧‏",
+  "mountains.openSpan": "‏⟦Öpën {label}⟧‏",
   "mountains.empty": "‏⟦Nö föcûs sëssïöns ïn thïs spàn.⟧‏",
   "mountains.summary": "‏⟦{label}: {time}⟧‏",
   "mountains.detail": "‏⟦{count} sëssïöns, löngëst {longest} ön {task}⟧‏",

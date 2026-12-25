@@ -25,6 +25,8 @@
     ? require("./typed-start.js") : globalThis.PomodoroughTypedStart;
   const todayView = typeof module === "object" && module.exports
     ? require("./today-view.js") : globalThis.PomodoroughTodayView;
+  const mountainsView = typeof module === "object" && module.exports
+    ? require("./mountains-view.js") : globalThis.PomodoroughMountainsView;
 
   const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
   const SKY_TRANSITION = dialFace.skyTransition();
@@ -4008,12 +4010,21 @@
     timer.breaks = new BreakView(state, external, use);
     const mergeQuestion = new TaskMergeQuestion(state, external, use);
     const activity = new ActivityView(state, external, use, { notice, mergeQuestion });
+    activity.mountains = mountainsView?.install({
+      document: activity.document,
+      elements: activity.elements,
+      state,
+      syncStorage: external.syncStorage,
+      tr: (key, vars, fallback) => (typeof use.tr === "function" ? use.tr(key, vars, fallback) : fallback),
+      formatTaskDuration: (ms) => activity.formatTaskDuration(ms),
+      historyTaskContext: (row, titles) => activity.historyTaskContext(row, titles)
+    });
     timer.formatDuration = activity.formatTaskDuration.bind(activity);
     timer.personalization = timerPreferences?.install(timer);
-    // Leaving the Tasks screen ends the undo window; returning to the Timer
-    // screen needs fresh dock geometry.
+    // Leaving the Today screen ends the undo window; returning needs fresh dock geometry.
     const screenObservers = [
       (screen) => { if (screen !== "today") activity.flushTaskDeletion(); },
+      (screen) => { if (screen === "mountains") activity.mountains?.render(); },
       () => timer.watchTimerDock()
     ];
     const preferences = new PreferenceView(state, external, use, { notice, screenObservers });

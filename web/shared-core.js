@@ -111,6 +111,10 @@
       return this.call("task.plans.v1", input);
     }
 
+    landscape(input) {
+      return this.call("history.landscape.v1", input);
+    }
+
     tickHlc(input) {
       const value = this.call("hlc.tick.v1", input);
       this.#validateHlcTick(value);

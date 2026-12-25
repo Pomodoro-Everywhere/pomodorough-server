@@ -7,7 +7,7 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v123-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v124-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -21,19 +21,19 @@ const SHELL = [
   "/app?local=1",
   "/dial-spec.css?v=1",
   "/dial.css?v=2",
-  "/app.css?v=56",
+  "/app.css?v=57",
   "/shared-core-metadata.js?v=13",
-  "/shared-core.js?v=10",
+  "/shared-core.js?v=11",
   CORE_METADATA.wasmURL,
   "/sync-core.js?v=33",
   "/sync-authority.js?v=1",
   "/sync-storage-uuid.js?v=1",
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
-  "/sync-storage.js?v=41",
-  "/i18n.js?v=24",
-  "/locales/en.json?v=23",
-  "/locales/ar-XB.json?v=23",
+  "/sync-storage.js?v=42",
+  "/i18n.js?v=25",
+  "/locales/en.json?v=24",
+  "/locales/ar-XB.json?v=24",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
   "/app-state.js?v=16",
@@ -51,7 +51,8 @@ const SHELL = [
   "/device-role.js?v=1",
   "/typed-start.js?v=3",
   "/today-view.js?v=1",
-  "/app-view.js?v=45",
+  "/mountains-view.js?v=1",
+  "/app-view.js?v=46",
   "/app.js?v=57",
   "/manifest.webmanifest",
   "/icon.svg"

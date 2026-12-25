@@ -448,6 +448,8 @@
   "mountains.year": "Year",
   "mountains.previous": "Previous",
   "mountains.next": "Next",
+  "mountains.range": "Time span",
+  "mountains.openSpan": "Open {label}",
   "mountains.empty": "No focus sessions in this span.",
   "mountains.summary": "{label}: {time}",
   "mountains.detail": "{count} sessions, longest {longest} on {task}",
