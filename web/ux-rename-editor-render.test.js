@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadCore } = require("./test/account-ownership-fixture.js");
-const { viewFixture, settle, waitFor, spy, rowFor } = require("./test/ux-view-fixture.js");
+const { viewFixture, settle, waitFor, spy, rowFor, taskRows } = require("./test/ux-view-fixture.js");
 const { accountUser } = require("./test/incarnation-fixture.js");
 
 // R55-W01: the task list is rendered again at the end of every
@@ -27,9 +27,9 @@ async function editorFixture(t, titles = THREE) {
 }
 
 const taskTitled = (current, title) => current.state.tasks.find((task) => task.title === title);
-const shownRows = (current) => [...current.elements.taskList.children]
+const shownRows = (current) => taskRows(current.elements)
   .map((row) => row.querySelector(".task-name")?.value ?? row.querySelector(".task-name")?.textContent).join(" > ");
-const editors = (current) => current.elements.taskList.querySelectorAll(".task-rename-input");
+const editors = (current) => current.document.querySelectorAll(".task-rename-input");
 
 // The full render that performSync ends with, or that a storage event from
 // another tab asks for.
@@ -57,7 +57,7 @@ function watchEditor(current, input) {
   const observer = new current.window.MutationObserver((records) => {
     for (const record of records) removed.push(...record.removedNodes);
   });
-  observer.observe(current.elements.taskList, { childList: true });
+  observer.observe(input.closest(".task-row").parentNode, { childList: true });
   const blurs = [];
   input.addEventListener("blur", () => blurs.push("blur"));
   input.addEventListener("focusout", () => blurs.push("focusout"));
@@ -133,7 +133,6 @@ test("R55-W01 other rows still change while the editor stays open", async (t) =>
   const expected = current.state.tasks.map((task) => (task.title === "Mid task" ? "Mid draft" : task.title));
   assert.equal(shownRows(current), expected.join(" > "), "the list follows the workspace in its order");
   assert.deepEqual([...expected].sort(), ["Beta", "Mid draft", "Omega"]);
-  assert.equal(current.elements.taskCount.textContent, "03");
   assert.equal(editors(current).length, 1);
   assert.equal(editors(current)[0], input);
   assert.deepEqual(caret(input).slice(0, 2), [1, 3]);
@@ -151,8 +150,7 @@ test("R55-W01 the counts of the edited row still follow the workspace", async (t
     return { ...model, tasks: { ...model.tasks, completedFocusTodayByTask } };
   };
   backgroundRender(current);
-  const stats = [...input.closest(".task-row").querySelectorAll(".task-stat-value")].map((cell) => cell.textContent);
-  assert.deepEqual(stats, ["2", "50 min"]);
+  assert.equal(input.closest(".task-row").querySelector(".marks").getAttribute("aria-label"), "2 sessions");
   assert.equal(editors(current)[0], input);
 });
 
@@ -184,7 +182,6 @@ test("R55-W01 an edited task that another device removes keeps its editor until 
   backgroundRender(current);
   assert.equal(editors(current)[0], input, "the editor stays");
   assert.deepEqual(caret(input).slice(0, 2), [0, 3]);
-  assert.equal(current.elements.taskCount.textContent, "03", "the count is the workspace's");
   assert.deepEqual(current.state.tasks.map((task) => task.title).sort(), ["Alpha", "Elsewhere", "Zulu"]);
   const sent = current.renames.length;
   current.document.activeElement.dispatchEvent(new current.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -220,14 +217,13 @@ test("R55-W01 the only task removed by another device keeps its editor instead o
   backgroundRender(current);
   assert.equal(current.state.tasks.length, 0);
   assert.equal(editors(current)[0], input, "the editor stays");
-  assert.equal(current.elements.taskList.children.length, 1, "only the edited row is shown");
-  assert.equal(current.elements.taskList.firstElementChild, input.closest(".task-row"));
+  assert.equal(taskRows(current.elements).length, 1, "only the edited row is shown");
+  assert.equal(taskRows(current.elements)[0], input.closest(".task-row"));
   assert.deepEqual(caret(input).slice(0, 2), [1, 2]);
   assert.equal(current.document.activeElement, input);
-  assert.equal(current.elements.taskCount.textContent, "00", "the count is the workspace's");
   input.closest(".task-row").querySelector(".task-rename-cancel").click();
   assert.equal(editors(current).length, 0);
-  assert.equal(current.elements.taskList.querySelector(".task-row"), null, "Cancel leaves the empty list");
+  assert.equal(taskRows(current.elements).length, 0, "Cancel leaves no task rows");
   assert.equal(current.elements.taskList.children.length, 1, "the empty-list item is shown");
 });
 

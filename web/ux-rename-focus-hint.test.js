@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadCore } = require("./test/account-ownership-fixture.js");
-const { viewFixture, settle, waitFor, spy, rowFor, answerMergeQuestions } = require("./test/ux-view-fixture.js");
+const { viewFixture, settle, waitFor, spy, rowFor, taskRows, answerMergeQuestions } = require("./test/ux-view-fixture.js");
 
 // R55-W09: a rename gives the task a new identity, and the view moves focus
 // from the old row to the new one. That move belongs to one rename: it lasts
@@ -46,8 +46,8 @@ function failureReports(t) {
 const taskTitled = (current, title) => current.state.tasks.find((task) => task.title === title);
 const titles = (current) => current.state.tasks.map((task) => task.title);
 const control = (current, title, name) => rowFor(current.elements, taskTitled(current, title).id).querySelector(`.task-${name}`);
-const shownRows = (current) => [...current.elements.taskList.querySelectorAll(".task-row .task-name")]
-  .map((name) => name.textContent).join(" > ");
+const shownRows = (current) => taskRows(current.elements)
+  .map((row) => row.querySelector(".task-name").textContent).join(" > ");
 
 function focused(current) {
   const active = current.document.activeElement;
@@ -271,13 +271,13 @@ test("R55-W09 (e) a rename that lands while focus is outside the task list never
   const current = await focusFixture(t);
   const input = beginRename(current, "Mid task", "Mid task two");
   const result = sentRename(current, () => pressEnter(current, input));
-  current.elements.taskInput.focus();
+  current.elements.typedStartInput.focus();
   assert.equal(await result, true);
   await settle();
   assert.equal(shownRows(current), "Alpha > Mid task two > Zulu");
-  assert.equal(focused(current), "#taskInput", "focus stays where the person put it");
+  assert.equal(focused(current), "#typedStartInput", "focus stays where the person put it");
   renderFromAnotherSource(current);
-  assert.equal(focused(current), "#taskInput");
+  assert.equal(focused(current), "#typedStartInput");
   assertFocusStays(current, "Zulu", "delete", "Delete");
   assertFocusStays(current, "Alpha", "rename", "Rename");
 });
@@ -355,7 +355,7 @@ test("R55-W09 a task whose rename is in flight takes no second rename, and focus
   assert.equal(rename.getAttribute("aria-disabled"), "true");
   rename.focus();
   rename.click();
-  assert.equal(current.elements.taskList.querySelector(".task-rename-input"), null, "no second edit opens");
+  assert.equal(current.document.querySelector(".task-rename-input"), null, "no second edit opens");
   assert.equal(focused(current), "task-rename: Rename Mid task");
   current.state.actionLocked = false;
   assert.equal(await first, true);

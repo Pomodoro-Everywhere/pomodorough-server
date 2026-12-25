@@ -47,6 +47,7 @@
     "actions.timer.clear-failed", "actions.timer.finish-failed",
     "actions.completion.notification-failed", "actions.completion.audio-init-failed",
     "actions.completion.audio-resume-failed", "actions.completion.permission-failed",
+    "actions.flow.notification-failed",
     "storage.failure", "i18n.locale.fallback", "startup.localization.unavailable",
     "startup.storage.unavailable", "startup.offline-shell.unavailable"
   ]);

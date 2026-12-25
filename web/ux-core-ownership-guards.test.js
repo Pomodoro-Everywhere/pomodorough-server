@@ -32,34 +32,23 @@ function showDuration(current, name, minutes) {
   current.view.renderDurations();
 }
 
-async function submitTask(current, title) {
-  const notices = current.elements.noticeText.textContent;
-  const count = current.state.tasks.length;
-  current.elements.taskInput.value = title;
-  current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
-  await waitFor(() => current.state.tasks.length !== count || current.elements.noticeText.textContent !== notices,
-    `task ${JSON.stringify(title)} to settle`);
-}
-
-test("a blank task name is refused before core sees it, and the draft stays", async (t) => {
+test("a blank typed-start input sends no task operation", async (t) => {
   const current = await presentingView(t);
   const identities = spy(current.use, "sharedTaskIdentity", []);
   for (const blank of ["   ", "\t \u00a0"]) {
-    current.view.dismissNotice();
-    current.elements.taskInput.value = blank;
-    current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
-    await waitFor(() => shownNotice(current) !== null, `the blank name ${JSON.stringify(blank)} to be answered`);
-    assert.equal(shownNotice(current), "Enter a printable task name.");
+    current.elements.typedStartInput.value = blank;
+    current.elements.typedStartForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(current.state.tasks.length, 0);
-    assert.equal(current.elements.taskInput.value, blank);
+    assert.equal(current.elements.typedStartInput.value, blank);
   }
   assert.equal(identities.length, 0);
 });
 
-test("a task name with edge spaces is sent as typed, never trimmed", async (t) => {
+test("a task name with edge spaces is sent as typed through addTask, never trimmed", async (t) => {
   const current = await presentingView(t);
   const additions = spy(current.use, "addTask", []);
-  await submitTask(current, "  Draft  ");
+  assert.equal(await current.use.addTask("  Draft  "), true);
   assert.deepEqual(additions.map((call) => call.args[0]), ["  Draft  "]);
   assert.deepEqual(current.state.tasks.map((task) => task.title), ["  Draft  "]);
 });
@@ -114,18 +103,19 @@ test("a step button that reaches its bound hands the focus to its field", async 
 });
 
 function historyRow(status, minutes) {
+  const now = new Date();
+  now.setHours(9, 0, 0, 0);
   return { id: `history-${status}`, timerId: `timer-${status}`, phase: "focus", status,
-    plannedDurationMs: minutes * 60_000, completedAt: new Date(Date.UTC(2026, 10, 11, 9)).toISOString(), taskId: null };
+    plannedDurationMs: minutes * 60_000, completedAt: now.toISOString(), taskId: null };
 }
 
-test("cancelled and superseded history rows label their minutes as planned", async (t) => {
+test("Today finished sessions include completed focus today and omit cancelled or superseded rows", async (t) => {
   const current = await presentingView(t);
   current.state.history = [historyRow("completed", 25), historyRow("cancelled", 25), historyRow("superseded", 5)];
   current.view.renderHistory();
-  const durations = Object.fromEntries([...current.elements.historyList.querySelectorAll(".history-item")]
-    .map((row) => [row.querySelector(".history-status").textContent.replace(" / ", ""),
-      row.querySelector(".history-duration").textContent]));
-  assert.deepEqual(durations, { Completed: "25 min", Cancelled: "planned 25 min", Superseded: "planned 5 min" });
+  const rows = [...current.elements.finishedList.querySelectorAll(".finished-row")];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].querySelector(".long").textContent, "25 min");
 });
 
 test("an older history row without a status still reads as completed time", async (t) => {
@@ -134,5 +124,5 @@ test("an older history row without a status still reads as completed time", asyn
   delete row.status;
   current.state.history = [row];
   current.view.renderHistory();
-  assert.equal(current.elements.historyList.querySelector(".history-duration").textContent, "25 min");
+  assert.equal(current.elements.finishedList.querySelector(".long").textContent, "25 min");
 });

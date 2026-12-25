@@ -7,7 +7,7 @@ const { viewFixture } = require("./test/ux-view-fixture.js");
 async function openPicker(t) {
   const current = await viewFixture(t);
   const { elements, view, window, state } = current;
-  state.activeScreen = "timer";
+  state.activeScreen = "today";
   view.setupPreferenceEvents();
   const dialog = elements.timerTaskDialog;
   dialog.showModal = () => { dialog.open = true; };
@@ -24,9 +24,9 @@ async function openPicker(t) {
   return { ...current, input, dialog, create, submit };
 }
 
-test("timer create selects the Core task, keeps the board draft and leaves Start explicit", async (t) => {
+test("timer create selects the Core task, keeps the typed-start draft and leaves Start explicit", async (t) => {
   const { input, dialog, create, submit, state, elements } = await openPicker(t);
-  elements.taskInput.value = "Board draft";
+  elements.typedStartInput.value = "Board draft";
   input.value = "  ";
   input.oninput();
   assert.ok(create.disabled);
@@ -37,8 +37,8 @@ test("timer create selects the Core task, keeps the board draft and leaves Start
   assert.equal(dialog.open, false);
   assert.equal(state.tasks.find(task => task.id === state.selectedTaskId)?.title, "Plan day");
   assert.equal(state.pending.length, 0);
-  assert.equal(elements.taskInput.value, "Board draft");
-  assert.equal(state.activeScreen, "timer");
+  assert.equal(elements.typedStartInput.value, "Board draft");
+  assert.equal(state.activeScreen, "today");
 });
 
 test("a refused timer task stays editable and a changed owner cancels the retry", async (t) => {

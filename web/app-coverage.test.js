@@ -294,7 +294,7 @@ test("view timer instructions and controls distinguish active and terminal state
   fixture.view.renderTimerControls(timer, { status: "completed", remaining: 0 });
   assert.equal(fixture.elements.finishButton.disabled, true);
   assert.equal(fixture.elements.clearButton.disabled, false);
-  assert.deepEqual(updates.at(-1), [fixture.state.timer, "completed", 0, false]);
+  assert.deepEqual(updates.at(-1), [fixture.state.timer, "completed", 0, false, 60000]);
 
   fixture.view.renderTimerInstruction(timer, "cancelled");
   assert.equal(fixture.elements.timerInstruction.textContent, "Run cancelled. Start another.");
@@ -516,7 +516,8 @@ test("view timer projection clamps elapsed time and formats accessible clock tex
   });
   assert.deepEqual(view.timerDisplayView({ plannedDurationMs: 125_000 }, "running"), {
     remaining: 63_999, progress: 61_001 / 125_000, totalSeconds: 64,
-    minutes: 1, seconds: 4, timeText: "01:04", status: "running"
+    minutes: 1, seconds: 4, timeText: "01:04", status: "running",
+    elapsedMs: 61_001, inFlow: false, overtimeMs: 0
   });
   state.readModel = null;
   state.timer = { phase: "focus", status: "paused", id: "paused", plannedDurationMs: 60000, elapsedAtAnchorMs: 500 };
@@ -913,7 +914,7 @@ test("the old light leaves its last position and the next light lands on its own
   }
 });
 
-test("duration settings fold once per run and respect manual changes and active edits", () => {
+test("duration settings preview reflects saved durations and respects native summary toggle", () => {
   const { JSDOM } = require("jsdom");
   const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, "app.html"), "utf8")).window;
   const panel = document.querySelector(".durations");
@@ -931,21 +932,13 @@ test("duration settings fold once per run and respect manual changes and active 
     view.renderDurations();
     return panel.open;
   }
-  assert.equal(render("idle"), false);
-  panel.querySelector("summary").click();
-  assert.equal(panel.open, true);
-  assert.equal(render("running"), false);
+  assert.equal(render("idle"), true);
   assert.equal(panel.querySelector(".duration-preview").textContent, "25 · 5 · 15");
-  assert.equal(render("paused"), true);
+  panel.querySelector("summary").click();
+  assert.equal(panel.open, false);
   assert.equal(render("running"), false);
   elements.dial.click();
   assert.equal(render("running"), false);
   panel.querySelector("summary").click();
-  assert.equal(render("running"), true);
-  panel.querySelector("summary").click();
-  assert.equal(render("paused"), false);
-  panel.querySelector("summary").click();
-  render("idle");
-  elements.durationInputs[0].focus();
-  assert.equal(render("running"), true);
+  assert.equal(render("paused"), true);
 });

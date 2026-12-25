@@ -23,6 +23,8 @@
     ? require("./device-role.js") : globalThis.PomodoroughDeviceRole;
   const typedStart = typeof module === "object" && module.exports
     ? require("./typed-start.js") : globalThis.PomodoroughTypedStart;
+  const todayView = typeof module === "object" && module.exports
+    ? require("./today-view.js") : globalThis.PomodoroughTodayView;
 
   const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
   const SKY_TRANSITION = dialFace.skyTransition();
@@ -91,7 +93,7 @@
 
   // The controls of a task row, by class. A render rebuilds the row, so a
   // control is known by its class and its row's task, not by its node.
-  const TASK_CONTROLS = Object.freeze(["task-more", "task-start", "task-next", "task-complete", "task-pin", "task-estimate", "task-focus", "task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
+  const TASK_CONTROLS = Object.freeze(["task-more", "task-start", "task-next", "task-complete", "task-pin", "task-move-up", "task-move-down", "task-estimate", "task-focus", "task-delete", "task-rename", "task-rename-input", "task-rename-save", "task-rename-cancel"]);
 
   // Whether two task controls (taskControlAt) are the same control of the
   // same task; null is no control.
@@ -226,12 +228,13 @@
       "replayPendingTaskDeletions", "workspaceOwnerId", "sharedTaskIdentity"
     ],
     provides: [
-      "render", "renderScreens", "activateScreen", "handleScreenKeydown", "setupScreenNavigation",
+      "render", "renderScreens", "activateScreen", "applyInitialRoute", "handleScreenKeydown", "setupScreenNavigation",
       "renderDurations", "renderVersion", "renderTaskSelector", "displayTimer", "timerDisplayView",
       "renderTimerClock", "renderTimerInstruction", "renderTimerControls", "renderCompletionLimit", "renderDialTicks", "renderTimer", "resumeWakeLock",
       "watchTimerDock", "renderTimerDock",
       "arrivalHistoryItems", "historyTaskContext", "historyStatusLabel", "renderHistory",
-      "renderTasks", "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration", "formatHistoryDate", "renderProfile", "hideUnreachableAvatar",
+      "renderTasks", "planDroppedToToday", "unplanDroppedToLater",
+      "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration", "formatHistoryDate", "renderProfile", "hideUnreachableAvatar",
       "showBlankTaskTitleNotice", "taskTitleAttempt", "answerBlankTaskTitle",
       "renderSyncStatus", "runSyncAttention", "openSettings", "renderConflict", "renderBootstrapDialog", "renderDeviceMark", "showNotice", "dismissNotice",
       "clearNotice", "retryNotice", "renderNotice",
@@ -312,38 +315,11 @@
       this.screenObservers = screenObservers;
       this.durations = this.elements.durationForm?.querySelector?.(".durations");
       this.durationPreview = this.durations?.querySelector(".duration-preview");
-      this.durations?.querySelector("summary")?.addEventListener("click", () => { this.restoreDurations = false; });
-      const reveal = () => {
-        if (!this.immersive) return;
-        this.setImmersive(false);
-      };
-      this.showControls = this.document?.getElementById?.("showControls");
-      this.showControls?.addEventListener("click", () => {
-        reveal();
-        this.elements.taskSelector.focus();
-      });
-      this.document?.addEventListener?.("click", (event) => {
-        if (!event.target.closest?.("button, a, input, select, summary, dialog, label")) reveal();
-      });
-      this.document?.addEventListener?.("keydown", (event) => {
-        if (event.key === "Escape" || event.key === "Tab") reveal();
-      });
-      // Capture runs before the button's own handler, so Settings is
-      // already visible when that handler moves focus into it.
-      this.document?.addEventListener?.("click", (event) => {
-        if (event.target.closest?.("#settingsButton")) reveal();
-      }, true);
-    }
-
-    setImmersive(active) {
-      this.immersive = active;
-      if (this.showControls) this.showControls.hidden = !active;
-      this.document?.body?.classList?.toggle("immersive", active);
     }
 
     actions() {
       return super.actions([
-        "renderScreens", "activateScreen", "handleScreenKeydown", "renderDurations",
+        "renderScreens", "activateScreen", "applyInitialRoute", "handleScreenKeydown", "renderDurations",
         "renderVersion", "renderTaskSelector", "renderDeviceMark", "createDialTicks",
         "dialTickCountFor", "commitDurationInput", "stepDuration"
       ]);
@@ -351,68 +327,52 @@
 
     renderDeviceMark() {
       const { state, elements } = this;
-      elements.deviceMark.textContent = state.deviceId.slice(-4).toUpperCase();
+      if (elements.deviceMark) elements.deviceMark.textContent = state.deviceId.slice(-4).toUpperCase();
     }
 
     renderScreens() {
-      const { state, elements } = this;
-      const showingTasks = state.activeScreen === "tasks";
-      elements.timerScreen.hidden = showingTasks || state.activeScreen === "history";
-      if (elements.historyScreen) elements.historyScreen.hidden = state.activeScreen !== "history";
-      elements.tasksScreen.hidden = !showingTasks;
-      this.placeNoticeStack(showingTasks);
-      for (const button of elements.screenButtons) {
-        const selected = button.dataset.screenButton === state.activeScreen;
-        button.setAttribute("aria-selected", String(selected));
-        button.tabIndex = selected ? 0 : -1;
+      const { state, elements, use } = this;
+      const screen = todayView.normalizeScreen(state.activeScreen);
+      state.activeScreen = screen;
+      const onToday = screen === "today";
+      const onMountains = screen === "mountains";
+      const onSettings = screen === "settings";
+      if (elements.todayScreen) elements.todayScreen.hidden = !onToday;
+      if (elements.mountainsScreen) elements.mountainsScreen.hidden = !onMountains;
+      if (elements.settingsScreen) elements.settingsScreen.hidden = !onSettings;
+      if (elements.todayBar) elements.todayBar.hidden = !onToday;
+      if (elements.subScreenBar) elements.subScreenBar.hidden = onToday;
+      if (elements.settingsButton) elements.settingsButton.hidden = onSettings;
+      if (elements.todayDate) setTextOnChange(elements.todayDate, todayView.formatTodayDate(), false);
+      if (elements.subScreenTitle && !onToday) {
+        const key = onMountains ? "mountains.title" : "settings.title";
+        const fallback = onMountains ? "Mountains" : "Settings";
+        const title = typeof use.tr === "function" ? use.tr(key, {}, fallback) : fallback;
+        setTextOnChange(elements.subScreenTitle, title, false);
       }
     }
 
-    // The notice stack pins to the top edge once it reaches it. It follows
-    // the Tasks heading in the document, so the heading has scrolled away
-    // before the stack pins and the stack never lies over it. The Timer
-    // heading is not displayed; there the stack leads the panel.
-    placeNoticeStack(showingTasks) {
-      const { elements } = this;
-      const stack = elements.noticeStack;
-      const heading = elements.tasksScreen.querySelector?.(".tasks-heading");
-      if (!stack || typeof heading?.after !== "function" || typeof elements.timerScreen.before !== "function") return;
-      if (showingTasks && heading.nextElementSibling !== stack) heading.after(stack);
-      if (!showingTasks && elements.timerScreen.previousElementSibling !== stack) elements.timerScreen.before(stack);
-    }
-
-    activateScreen(button, focus = false) {
-      const { state } = this;
-      const destination = button.dataset.screenButton;
-      state.activeScreen = ["tasks", "history"].includes(destination) ? destination : "timer";
+    activateScreen(target, focus = false) {
+      const { state, elements } = this;
+      const raw = typeof target === "string" ? target : target?.dataset?.screenButton;
+      state.activeScreen = todayView.normalizeScreen(raw);
       this.renderScreens();
       for (const observer of this.screenObservers) observer(state.activeScreen);
-      if (focus) button.focus();
-      const tabs = button.closest?.(".screen-nav");
-      if (tabs && this.host.getComputedStyle?.(tabs)?.position === "fixed") {
-        this.host.scrollTo?.({ top: 0, behavior: "instant" });
+      if (focus) {
+        if (state.activeScreen === "today") elements.timerToggle?.focus?.();
+        else elements.backToToday?.focus?.();
       }
+      this.host.scrollTo?.({ top: 0, behavior: "instant" });
     }
 
-    handleScreenKeydown(event) {
-      const { elements } = this;
-      const currentIndex = elements.screenButtons.indexOf(event.currentTarget);
-      if (currentIndex < 0) return;
-      let nextIndex;
-      switch (event.key) {
-        case "ArrowLeft":
-          nextIndex = (currentIndex - 1 + elements.screenButtons.length) % elements.screenButtons.length;
-          break;
-        case "ArrowRight":
-          nextIndex = (currentIndex + 1) % elements.screenButtons.length;
-          break;
-        case "Home": nextIndex = 0; break;
-        case "End": nextIndex = elements.screenButtons.length - 1; break;
-        default: return;
-      }
-      event.preventDefault();
-      this.activateScreen(elements.screenButtons[nextIndex], true);
+    applyInitialRoute() {
+      const route = todayView.resolveRoute(this.host.location);
+      this.activateScreen(route.screen, false);
+      if (route.focus === "tasks") this.document?.getElementById?.("typedStartInput")?.focus?.();
+      else if (route.focus === "timer") this.document?.getElementById?.("timer-workbench")?.focus?.();
     }
+
+    handleScreenKeydown() {}
 
     renderDurations() {
       const { state, use, elements, document } = this;
@@ -440,22 +400,10 @@
       this.renderVersion();
     }
 
-    renderDurationPanel(status) {
+    renderDurationPanel() {
       if (!this.durations) return;
       const minutes = this.elements.durationInputs.map((input) => this.state.durationsMs[input.name] / 60_000);
       setTextOnChange(this.durationPreview, minutes.join(" · "));
-      const running = status === "running";
-      if (this.running === running) return;
-      this.running = running;
-      this.setImmersive(running && !this.elements.durationForm.contains(this.document.activeElement));
-      // Leave an open editor alone when a different device starts a session.
-      if (running) {
-        this.restoreDurations = this.durations.open && !this.durations.contains(this.document.activeElement);
-        if (this.restoreDurations) this.durations.open = false;
-      } else if (this.restoreDurations) {
-        this.durations.open = true;
-        this.restoreDurations = false;
-      }
     }
 
     appVersion() {
@@ -713,15 +661,12 @@
       this.renderTimerDock();
     }
 
-    // Fixed tabs reduce the usable viewport. Both the observer and keyboard
-    // scrolling must exclude the bar, including its safe-area padding.
+    // Fixed bottom bars no longer exist on the Today screen; keep the CSS
+    // custom property at 0px so dock observations cover the full viewport.
     measureBottomTabs() {
-      const tabs = this.document.querySelector?.(".screen-nav");
-      const fixed = tabs && this.host.getComputedStyle?.(tabs)?.position === "fixed";
-      const height = fixed ? Math.ceil(tabs.getBoundingClientRect().height) : 0;
-      if (height === this.bottomTabsHeight) return false;
-      this.bottomTabsHeight = height;
-      this.document.documentElement.style.setProperty("--bottom-tabs", `${height}px`);
+      if (this.bottomTabsHeight === 0) return false;
+      this.bottomTabsHeight = 0;
+      this.document.documentElement.style.setProperty("--bottom-tabs", "0px");
       this.timerDockObserver?.disconnect();
       this.timerDockObserver = null;
       return true;
@@ -743,8 +688,6 @@
       if (typeof this.host.ResizeObserver === "function") {
         const observer = new this.host.ResizeObserver(resize);
         observer.observe(this.elements.timerDock);
-        const tabs = this.document.querySelector?.(".screen-nav");
-        if (tabs) observer.observe(tabs);
       }
       this.host.addEventListener?.("scroll", () => this.renderTimerDock(), { passive: true });
       this.host.addEventListener?.("resize", resize, { passive: true });
@@ -758,8 +701,10 @@
     }
 
     timerDockPanel() {
-      if (this.state.activeScreen === "history") return this.elements.historyScreen;
-      return this.state.activeScreen === "tasks" ? this.elements.tasksScreen : this.elements.timerScreen;
+      const screen = todayView.normalizeScreen(this.state.activeScreen);
+      if (screen === "mountains") return this.elements.mountainsScreen;
+      if (screen === "settings") return this.elements.settingsScreen;
+      return this.elements.todayScreen;
     }
 
     // Until the current panel reaches the dock's
@@ -820,7 +765,7 @@
       const { state, elements, document } = this;
       const dock = elements.timerDock;
       if (!dock) return;
-      const onTimer = state.activeScreen === "timer";
+      const onTimer = todayView.normalizeScreen(state.activeScreen) === "today";
       if (elements.timerDockReturn.hidden !== onTimer) {
         elements.timerDockReturn.hidden = onTimer;
         elements.timerDockDisplay.hidden = !onTimer;
@@ -849,13 +794,13 @@
       const reserved = reserves ? this.timerDockEdgeHeight + this.bottomTabsHeight : null;
       if (focused && (dock.hidden || waits)) {
         const timerControl = this.breaks?.breakEnded() ? this.elements.backToItContinue : this.elements.timerToggle;
-        const target = this.state.activeScreen !== "timer"
-          ? this.elements.screenButtons.find((button) => button.dataset.screenButton === this.state.activeScreen)
+        const target = todayView.normalizeScreen(this.state.activeScreen) !== "today"
+          ? this.elements.backToToday
           : timerControl;
         target?.focus?.({ preventScroll: true });
       }
       if (this.timerDockReserves === reserved && this.timerDockWaiting === waits) return;
-      dock.classList?.toggle("timer-dock-waiting", waits);
+      dock.classList?.toggle?.("timer-dock-waiting", waits);
       this.timerDockWaiting = waits;
       this.timerDockReserves = reserved;
       reserveScrollEdge(this.document, "scrollPaddingBottom", reserves ? dock : null, this.bottomTabsHeight);
@@ -1277,10 +1222,10 @@
       const inFlow = Boolean(view?.inFlow);
       const bank = elements.timerToggle?.closest?.(".action-bank");
       if (bank) bank.dataset.flow = String(inFlow);
-      elements.timerToggle?.classList?.toggle("action-primary", !inFlow);
-      elements.timerToggle?.classList?.toggle("action-key", inFlow);
-      elements.finishButton?.classList?.toggle("action-primary", inFlow);
-      elements.finishButton?.classList?.toggle("action-key", !inFlow);
+      elements.timerToggle?.classList?.toggle?.("action-primary", !inFlow);
+      elements.timerToggle?.classList?.toggle?.("action-key", inFlow);
+      elements.finishButton?.classList?.toggle?.("action-primary", inFlow);
+      elements.finishButton?.classList?.toggle?.("action-key", !inFlow);
       const instruction = inFlow && status === "running"
         ? use.tr("flow.reached", {}, "Planned time reached. Still counting.")
         : status === "running"
@@ -1474,6 +1419,7 @@
       this.syncWakeLock(status);
       this.roles?.render();
       this.typedStart?.refresh();
+      todayView.renderNowLine(this.document);
     }
   }
 
@@ -1544,6 +1490,7 @@
       if (elements.timerToggle.hidden !== asking) elements.timerToggle.hidden = asking;
       if (!asking) {
         this.awaitingTaskChoice = null;
+        if (elements.timerTaskPickerRow) delete elements.timerTaskPickerRow.dataset.picking;
         return;
       }
       const task = state.tasks.find((item) => item.id === state.selectedTaskId);
@@ -1572,6 +1519,7 @@
     chooseTask() {
       if (this.document?.body?.dataset?.deviceRole === "dial") return;
       const selector = this.elements.taskSelector;
+      if (this.elements.timerTaskPickerRow) this.elements.timerTaskPickerRow.dataset.picking = "true";
       this.awaitingTaskChoice = { from: this.state.selectedTaskId ?? null };
       selector.focus();
       try {
@@ -1649,9 +1597,8 @@
       if (elements.backToItSwitch) elements.backToItSwitch.hidden = this.role === "dial";
       if (this.role === "dial" && this.breaks) this.breaks.awaitingTaskChoice = null;
       this.hideClockControls();
-      if (this.role !== "full") {
-        const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
-        if (timerTab && this.state.activeScreen !== "timer") view.activateScreen(timerTab);
+      if (this.role !== "full" && todayView.normalizeScreen(this.state.activeScreen) !== "today") {
+        view.activateScreen("today");
       }
       this.render();
     }
@@ -1818,7 +1765,8 @@
     actions() {
       return super.actions([
         "arrivalHistoryItems", "historyTaskContext", "historyStatusLabel", "renderHistory",
-        "renderTasks", "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration",
+        "renderTasks", "planDroppedToToday", "unplanDroppedToLater",
+        "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration",
         "formatHistoryDate", "showBlankTaskTitleNotice", "taskTitleAttempt", "answerBlankTaskTitle"
       ]);
     }
@@ -1923,22 +1871,26 @@
     }
 
     renderHistory() {
-      const { state, use, elements } = this;
-      const rows = this.arrivalHistoryItems(state.history);
-      const taskTitles = new Map((state.tasks || []).map((task) => [task.id, task.title]));
-      const arrivals = historyView?.render(this, rows, taskTitles) ?? rows;
-      setTextOnChange(elements.historyCount, String(arrivals.length).padStart(3, "0"));
-
-      if (arrivals.length === 0) {
-        const empty = this.emptyHistoryItem();
-        if (rows.length) empty.textContent = use.tr("history.noDay", {}, "No sessions on this day");
-        replaceHistory(elements.historyList, [empty]);
+      const { state, elements } = this;
+      const today = historyView.dayKey();
+      const finished = todayView.finishedSessionsToday(state.history, today);
+      todayView.renderFinished(this, finished, this.earlierExpanded, () => {
+        this.earlierExpanded = !this.earlierExpanded;
+        this.renderHistory();
+      });
+      if (this.mountains) {
+        this.mountains.render();
         return;
       }
-      const sorted = arrivals
-        .map((item) => ({ item, timeMs: use.historyDateMs(item) }))
+      if (!elements.mountainsList) return;
+      const rows = this.arrivalHistoryItems(state.history);
+      const titles = new Map((state.tasks || []).map((task) => [task.id, task.title]));
+      const sorted = rows
+        .map((item) => ({ item, timeMs: this.use.historyDateMs(item) }))
         .sort((left, right) => right.timeMs - left.timeMs);
-      replaceHistory(elements.historyList, sorted.map(({ item }) => this.historyListItem(item, taskTitles)));
+      replaceHistory(elements.mountainsList, sorted.length
+        ? sorted.map(({ item }) => this.historyListItem(item, titles))
+        : [this.emptyHistoryItem()]);
     }
 
     arrivalHistoryItems(history) {
@@ -1976,72 +1928,69 @@
       const { use, document } = this;
       const empty = document.createElement("p");
       empty.className = "task-empty";
-      const title = document.createElement("strong");
-      title.textContent = use.tr("tasks.empty", {}, "No tasks yet");
-      empty.append(title);
+      empty.textContent = use.tr("today.emptyHint", {}, "Type above to start or add a task.");
       return empty;
     }
 
-    taskListItem(task, summary, blocked) {
-      const { document } = this;
+    taskListItem(task, summary, blocked, meta = {}) {
+      const { document, use } = this;
       const row = document.createElement("article");
       row.className = "task-row";
+      row.setAttribute("role", "listitem");
       row.dataset.taskId = task.id;
+      row.dataset.section = meta.section || "today";
+      if (meta.carried) row.dataset.carried = "true";
+      if (this.selectedTaskRow === task.id) row.classList.add("is-selected");
+      const main = document.createElement("span");
+      main.className = "task-main";
+      main.append(this.taskTitleCell(task));
+      if (meta.day) {
+        const future = document.createElement("span");
+        future.className = "task-future-day";
+        future.textContent = todayView.formatFutureDay(meta.day);
+        main.append(future);
+      }
+      const marks = todayView.createSessionMarks(document, this.use.tr, summary.count, summary.estimate);
       const controls = document.createElement("span");
       controls.className = "task-actions";
-      controls.append(...this.taskRowControls(task, blocked));
-      row.append(this.taskTitleCell(task), ...this.taskStatCells(summary), controls);
-      if (this.board && !this.taskRename && !blocked) this.installTaskDrag(row, task.id);
+      controls.append(...this.taskRowControls(task, blocked, meta));
+      row.append(main, marks, controls);
+      if (this.board && !this.taskRename && !blocked && meta.section !== "done") {
+        this.installTaskDrag(row, task.id);
+      }
+      row.addEventListener("click", (event) => {
+        if (event.target.closest?.("button, input, a, select")) return;
+        this.selectedTaskRow = this.selectedTaskRow === task.id ? null : task.id;
+        this.renderTasks();
+      });
       return row;
     }
 
-    taskStatCells(summary) {
-      const { use } = this;
-      const duration = this.formatTaskDuration(summary.durationMs);
-      if (summary.estimate) {
-        const progress = use.tr("tasks.progress", { count: summary.count, total: summary.estimate },
-          `${summary.count} of ${summary.estimate}`);
-        return [
-          this.taskStatCell(progress, use.tr("tasks.estimate", {}, "Estimate"), progress),
-          this.taskStatCell(duration, use.tr("tasks.total", {}, "Total"),
-            use.tr("tasks.totalTime", { duration }, `${duration} total focus time`))
-        ];
-      }
-      return [
-        this.taskStatCell(String(summary.count), use.tr("tasks.column.finished", {}, "Finished"), use.tr(
-          "tasks.finishedToday", { count: summary.count }, `${summary.count} finished pomodoros today`
-        )),
-        this.taskStatCell(duration, use.tr("tasks.column.time", {}, "Time"), use.tr(
-          "tasks.spentToday", { duration }, `${duration} spent today`
-        ))
-      ];
+    refreshKeptTaskMarks(row, summary) {
+      const current = row.querySelector?.(".marks");
+      if (!current) return;
+      const fresh = todayView.createSessionMarks(this.document, this.use.tr, summary.count, summary.estimate);
+      if (!current.isEqualNode(fresh)) current.replaceWith(fresh);
     }
 
-    // A generic span has no role, so screen readers skip its aria-label and
-    // read the bare number. The cell shows the number to sight and reads the
-    // whole sentence from visually hidden text instead.
-    taskStatCell(value, columnLabel, sentence) {
-      const { document } = this;
-      const cell = document.createElement("span");
-      cell.className = "task-stat";
-      cell.setAttribute("data-stat-label", columnLabel);
-      const shown = document.createElement("span");
-      shown.className = "task-stat-value";
-      shown.setAttribute("aria-hidden", "true");
-      shown.textContent = value;
-      const spoken = document.createElement("span");
-      spoken.className = "visually-hidden";
-      spoken.textContent = sentence;
-      cell.append(shown, spoken);
-      return cell;
+    focusTaskControl(taskId, selector) {
+      const row = this.taskRowElement(taskId);
+      const target = row?.querySelector(selector);
+      if (!target) return;
+      if (target.closest?.(".task-extra[hidden]")) {
+        this.expandedActions ??= new Set();
+        this.expandedActions.add(taskId);
+        row.querySelector(".task-more")?.click();
+      }
+      target.focus({ preventScroll: true });
     }
 
     installTaskGrip(row, id) {
-      // Only the grip captures touch. The title and stats still scroll the list.
       const grip = this.document.createElement("span");
       grip.className = "task-grip";
       grip.setAttribute("aria-hidden", "true");
-      row.querySelector(".task-name").prepend(grip);
+      grip.textContent = "⋮⋮";
+      row.prepend(grip);
       let over;
       const highlight = (target) => {
         over?.classList.remove("drop-target");
@@ -2055,17 +2004,45 @@
       });
       grip.addEventListener("pointermove", (event) => {
         if (!grip.hasPointerCapture(event.pointerId)) return;
-        const target = this.document.elementFromPoint(event.clientX, event.clientY)?.closest(".task-row");
+        const point = this.document.elementFromPoint(event.clientX, event.clientY);
+        const target = point?.closest(".task-row") || point?.closest("#todayPlanSection, #laterPlanSection");
         highlight(target !== row ? target : null);
       });
       grip.addEventListener("lostpointercapture", () => highlight(null));
       grip.addEventListener("pointercancel", () => highlight(null));
       grip.addEventListener("pointerup", (event) => {
         if (!grip.hasPointerCapture(event.pointerId) || !over) return;
-        const target = over.dataset.taskId;
+        const dropped = over;
         highlight(null);
-        this.moveTask(id, target);
+        if (dropped.dataset?.taskId) this.moveTask(id, dropped.dataset.taskId);
+        else if (dropped.id === "todayPlanSection") this.planDroppedToToday(id);
+        else if (dropped.id === "laterPlanSection") this.unplanDroppedToLater(id);
       });
+    }
+
+    planDroppedToToday(source) {
+      if (!source || this.taskRename || !this.board || this.use.controlsBlocked()) return;
+      if (this.board.done.includes(source)) return;
+      if (typeof this.syncStorage?.planDay === "function") {
+        this.mutateDayPlan({ type: "plan", taskId: source, position: "last", anchorTaskId: null });
+      }
+    }
+
+    unplanDroppedToLater(source) {
+      if (!source || this.taskRename || !this.board || this.use.controlsBlocked()) return;
+      if (this.board.done.includes(source)) return;
+      if (typeof this.syncStorage?.planDay === "function") {
+        this.mutateDayPlan({ type: "unplan", taskId: source });
+      }
+    }
+
+    moveTaskByStep(taskId, delta) {
+      if (!this.dayPlan || this.use.controlsBlocked()) return;
+      const ids = this.dayPlan.today.map((row) => row.taskId);
+      const index = ids.indexOf(taskId);
+      const targetIndex = index + delta;
+      if (index < 0 || targetIndex < 0 || targetIndex >= ids.length) return;
+      this.moveTask(taskId, ids[targetIndex]);
     }
 
     installTaskDrag(row, id) {
@@ -2139,8 +2116,7 @@
         await this.flushTaskDeletion();
         if (!await this.selectTaskForFocus(id, owner)) return;
         if (await use.issueCommand("start", { focusTaskId: id }) && owner === use.workspaceOwnerId()) {
-          elements.screenButtons.find((button) => button.dataset.screenButton === "timer").click();
-          elements.timerToggle.focus();
+          elements.timerToggle?.focus();
         }
       } finally {
         this.startingTask = false;
@@ -2163,46 +2139,51 @@
       return next;
     }
 
-    taskBoardControls(task, blocked) {
+    taskActionButton(task, blocked, kind, label, action) {
+      const control = this.document.createElement("button");
+      control.className = kind;
+      control.type = "button";
+      control.textContent = label;
+      control.title = label;
+      control.setAttribute("aria-label", `${label}, ${task.title}`);
+      control.disabled = blocked;
+      control.addEventListener("click", () => {
+        if (!this.use.controlsBlocked() && !this.taskRenameUnsettled(task.id)) action();
+      });
+      return control;
+    }
+
+    togglePlanToday(taskId, pinned) {
+      if (typeof this.syncStorage?.planDay === "function") {
+        this.mutateDayPlan(pinned
+          ? { type: "unplan", taskId }
+          : { type: "plan", taskId, position: "last", anchorTaskId: null });
+        return;
+      }
+      this.saveBoard((board) => {
+        if (pinned) delete board.pins[taskId];
+        else board.pins[taskId] = historyView.dayKey();
+      });
+    }
+
+    taskBoardControls(task, blocked, meta = {}) {
       if (!this.board) return [];
       const done = this.board.done.includes(task.id);
-      const button = (kind, title, symbol, action) => {
-        const control = this.document.createElement("button");
-        control.className = kind;
-        control.type = "button";
-        control.textContent = symbol;
-        control.title = title;
-        control.setAttribute("aria-label", `${title}, ${task.title}`);
-        control.disabled = blocked;
-        control.addEventListener("click", () => {
-          if (!this.use.controlsBlocked() && !this.taskRenameUnsettled(task.id)) action();
-        });
-        return control;
-      };
-      const caption = done ? this.use.tr("tasks.reopen", {}, "Reopen") : this.use.tr("tasks.markDone", {}, "Mark complete");
-      const toggle = button("task-complete", caption, done ? "✓" : "○", () => this.toggleCompletion(task.id, done));
+      const button = (kind, title, symbol, action) => this.taskActionButton(task, blocked, kind, symbol || title, action);
+      const caption = done ? this.use.tr("tasks.reopen", {}, "Reopen") : this.use.tr("tasks.markDone", {}, "Done");
+      const toggle = button("task-complete", caption, caption, () => this.toggleCompletion(task.id, done));
       toggle.setAttribute("aria-pressed", String(done));
       if (done) return [toggle];
-      const pinned = this.isPlannedToday(task.id);
-      const today = this.use.tr("tasks.today", {}, "Today");
-      const pin = button("task-pin", today, today, () => {
-        if (typeof this.syncStorage?.planDay === "function") {
-          this.mutateDayPlan(pinned
-            ? { type: "unplan", taskId: task.id }
-            : { type: "plan", taskId: task.id, position: "last", anchorTaskId: null });
-          return;
-        }
-        this.saveBoard((board) => {
-          if (pinned) delete board.pins[task.id];
-          else board.pins[task.id] = historyView.dayKey();
-        });
-      });
+      const pinned = meta.section === "today" || this.isPlannedToday(task.id);
+      const planLabel = pinned ? this.use.tr("tasks.later", {}, "Later") : this.use.tr("tasks.doToday", {}, "Do today");
+      const pin = button("task-pin", planLabel, planLabel, () => this.togglePlanToday(task.id, pinned));
       pin.setAttribute("aria-pressed", String(pinned));
-      const estimate = this.use.tr("tasks.estimate", {}, "Estimate");
-      const controls = [toggle, pin, button("task-estimate", estimate, estimate, () => this.estimateTask(task))];
+      const controls = [pin, toggle];
+      if (meta.canMoveUp) controls.push(button("task-move-up", this.use.tr("tasks.moveUp", {}, "Move up"), null, () => this.moveTaskByStep(task.id, -1)));
+      if (meta.canMoveDown) controls.push(button("task-move-down", this.use.tr("tasks.moveDown", {}, "Move down"), null, () => this.moveTaskByStep(task.id, 1)));
+      controls.push(button("task-estimate", this.use.tr("tasks.estimate", {}, "Estimate"), null, () => this.estimateTask(task)));
       if (this.state.readModel?.availableIntents?.includes("start")) {
-        const start = this.use.tr("timer.startFocus", {}, "Start focus");
-        controls.unshift(button("task-start", start, start, () => this.startTask(task.id)));
+        controls.unshift(button("task-start", this.use.tr("landing.dial.start", {}, "Start"), null, () => this.startTask(task.id)));
       } else controls.unshift(this.nextTaskButton(task, button));
       return controls;
     }
@@ -2251,7 +2232,7 @@
       editor.form.hidden = true;
       editor.input.value = "";
       this.document.getElementById("estimateLabel").textContent = "";
-      if (restore) this.taskRowElement(editor.task.id)?.querySelector(".task-estimate")?.focus();
+      if (restore) this.focusTaskControl(editor.task.id, ".task-estimate");
     }
 
     async submitEstimate(editor) {
@@ -2337,10 +2318,10 @@
     // nothing: a disabled button would drop the focus that follows the task
     // to its new row (focusedTaskControl). They open again in place when the
     // rename settles (settleTaskRenameHold).
-    taskRowControls(task, blocked) {
+    taskRowControls(task, blocked, meta = {}) {
       if (this.taskRename?.taskId !== task.id) {
         const buttons = [
-          ...this.taskBoardControls(task, blocked), this.taskFocusButton(task, blocked), this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)
+          ...this.taskBoardControls(task, blocked, meta), this.taskFocusButton(task, blocked), this.taskRenameButton(task, blocked), this.taskDeleteButton(task, blocked)
         ];
         if (this.taskRenameUnsettled(task.id)) for (const button of buttons) button.setAttribute("aria-disabled", "true");
         return this.board ? this.groupTaskActions(task, buttons) : buttons;
@@ -2354,11 +2335,11 @@
     }
 
     groupTaskActions(task, buttons) {
-      const primary = buttons.filter((item) => ["task-complete", "task-start", "task-next"].includes(item.className));
+      const primary = buttons.filter((item) => ["task-start", "task-next", "task-pin", "task-complete"].includes(item.className));
       const more = this.document.createElement("button");
       more.type = "button";
       more.className = "task-more";
-      more.textContent = "•••";
+      more.textContent = "⋯";
       more.title = this.use.tr("tasks.more", { title: task.title }, `More actions for ${task.title}`);
       more.setAttribute("aria-label", more.title);
       const extras = this.document.createElement("span");
@@ -2438,7 +2419,7 @@
       this.taskRename = null;
       this.notice.clearNotice(TASK_TITLE_NOTICE);
       this.renderTasks();
-      this.taskRowElement(task.id)?.querySelector(".task-rename")?.focus({ preventScroll: true });
+      this.focusTaskControl(task.id, ".task-rename");
     }
 
     // An unchanged title cancels without an intent. Rename follows the
@@ -2568,7 +2549,8 @@
         `Task \u201c${task.title}\u201d was deleted or renamed elsewhere, for example on another device, so the new name was not saved.`), { kind: TASK_NOTICE });
       const active = document.activeElement;
       const focusUnchosen = active === document.body || sameTaskControl(this.taskControlAt(active), endFocus);
-      if (!this.taskRename && focusUnchosen) elements.taskInput.focus({ preventScroll: true });
+      const field = elements.typedStartInput || document.getElementById?.("typedStartInput") || elements.taskInput;
+      if (!this.taskRename && focusUnchosen) field?.focus({ preventScroll: true });
       return false;
     }
 
@@ -2617,7 +2599,7 @@
       if (!this.renameScopeCurrent(scope)) return false;
       if (this.taskLeftWorkspace(task)) return this.presentRemovedTask(task, scope, endFocus);
       if (!merge) return this.reopenTaskRename(task, title, null);
-      this.taskRowElement(task.id)?.querySelector(".task-rename")?.focus({ preventScroll: true });
+      this.focusTaskControl(task.id, ".task-rename");
       return true;
     }
 
@@ -2667,9 +2649,9 @@
       rename.sent = true;
       try {
         const renamed = await this.use.renameTask(task, title);
-        if (renamed && rename.to && rename.to !== task.id && this.board?.plans?.[task.id]
+        if (renamed && rename.renamedTaskId && rename.renamedTaskId !== task.id && this.board?.plans?.[task.id]
           && typeof this.syncStorage?.planDay === "function") {
-          await this.mutateDayPlan({ type: "rename", taskId: task.id, newTaskId: rename.to });
+          await this.mutateDayPlan({ type: "rename", taskId: task.id, newTaskId: rename.renamedTaskId });
         }
         return this.answerBlankTaskTitle(rename, renamed);
       } finally { this.settleTaskRenameHold(rename); }
@@ -2726,8 +2708,15 @@
       return false;
     }
 
+    allTaskRows() {
+      const { elements } = this;
+      return [elements.taskList, elements.laterTaskList, elements.doneTaskList]
+        .filter(Boolean)
+        .flatMap((list) => Array.from(list.children));
+    }
+
     taskRowElement(taskId) {
-      return Array.from(this.elements.taskList.children).find((row) => row.dataset?.taskId === taskId) || null;
+      return this.allTaskRows().find((row) => row.dataset?.taskId === taskId) || null;
     }
 
     deferTaskDeletion(task) {
@@ -2824,7 +2813,7 @@
     dismissTaskDeletion() {
       const focusWasInToast = this.elements.undoToast?.contains(this.document.activeElement) === true;
       const flushed = this.flushTaskDeletion();
-      if (focusWasInToast) this.elements.taskInput?.focus({ preventScroll: true });
+      if (focusWasInToast) this.document?.getElementById?.("typedStartInput")?.focus({ preventScroll: true });
       return flushed;
     }
 
@@ -2835,7 +2824,7 @@
       this.use.clearPendingTaskDeletion(pending.taskId);
       this.hideUndoToast();
       this.renderTasks();
-      this.taskRowElement(pending.taskId)?.querySelector(".task-delete")?.focus({ preventScroll: true });
+      this.focusTaskControl(pending.taskId, ".task-delete");
       return true;
     }
 
@@ -2956,58 +2945,6 @@
       }
     }
 
-    renderTaskGroup(control, count, expanded, query, label) {
-      if (!control) return;
-      const hidden = !count || !!query;
-      if (control.hidden !== hidden) control.hidden = hidden;
-      if (control.getAttribute("aria-expanded") !== String(expanded)) {
-        control.setAttribute("aria-expanded", String(expanded));
-      }
-      setTextOnChange(control, `${label} (${count}) ${expanded ? "▴" : "▾"}`);
-    }
-
-    boardRows(tasks) {
-      this.dayPlan = null;
-      if (!this.board) return tasks;
-      const done = new Set(this.board.done);
-      const query = this.search?.value.trim().toLocaleLowerCase() || "";
-      const byId = new Map(tasks.map((task) => [task.id, task]));
-      const filter = (list) => query ? list.filter((task) => task.title.toLocaleLowerCase().includes(query)) : list;
-      let planned, later;
-      if (typeof this.syncStorage?.planDay === "function") {
-        this.dayPlan = this.computeDayPlan(tasks);
-        planned = filter(this.dayPlan.today.map((row) => byId.get(row.taskId)).filter(Boolean));
-        later = filter(this.dayPlan.later.map((row) => byId.get(row.taskId)).filter(Boolean));
-      } else {
-        const today = historyView.dayKey();
-        const open = filter(tasks.filter((task) => !done.has(task.id)));
-        planned = open.filter((task) => this.board.pins[task.id] === today);
-        later = open.filter((task) => this.board.pins[task.id] !== today);
-      }
-      const finished = filter(tasks.filter((task) => done.has(task.id)));
-      const showAll = !!query || !this.backlogCollapsed;
-      this.renderTaskGroup(this.boardToggle, finished.length, !!this.expanded, query,
-        this.use.tr("history.completed", {}, "Completed"));
-      this.renderTaskGroup(this.backlogToggle, later.length, showAll, query, this.use.tr("tasks.backlog", {}, "Backlog"));
-      return planned.concat(showAll ? later : [], this.expanded || query ? finished : []);
-    }
-
-    offerContinuation(blocked) {
-      if (!this.resume) return;
-      const { state, use } = this;
-      this.resume.hidden = true;
-      if (blocked || !this.board || state.selectedTaskId || !state.readModel?.availableIntents?.includes("start")) return;
-      const available = new Map((state.tasks || []).map((task) => [task.id, task]));
-      const recent = state.history.filter((item) => item.phase === "focus" && available.has(item.taskId)
-        && !this.board.done.includes(item.taskId) && item.taskId !== this.pendingTaskDeletion?.taskId)
-        .sort((a, b) => use.historyDateMs(b) - use.historyDateMs(a))[0];
-      if (!recent) return;
-      const { id, title } = available.get(recent.taskId);
-      this.resume.hidden = false;
-      setTextOnChange(this.resume, use.tr("tasks.continue", { title }, `Continue ${title}`));
-      this.resume.onclick = () => { if (!state.selectedTaskId) this.startTask(id); };
-    }
-
     visibleTasks() {
       const pendingId = this.pendingTaskDeletion?.taskId;
       const tasks = this.state.tasks.filter((task) => task.id !== pendingId);
@@ -3017,15 +2954,13 @@
     }
 
     focusedTaskControl() {
-      const { document, elements } = this;
+      const { document } = this;
       const active = document.activeElement;
       const control = TASK_CONTROLS.find((name) => active?.classList?.contains(name));
       if (!control) return null;
-      const rows = Array.from(elements.taskList.children);
+      const rows = this.allTaskRows();
       const index = rows.findIndex((row) => row.contains(active));
       if (index < 0) return null;
-      // Prefer the same task, then the identity a rename in flight gives it,
-      // then surviving successors, then predecessors.
       const candidates = [...rows.slice(index), ...rows.slice(0, index).reverse()].map((row) => row.dataset.taskId);
       const taskIds = [candidates[0], ...this.renamedTaskIds(candidates[0]), ...candidates.slice(1)];
       return { active, control, taskIds: taskIds.filter(Boolean) };
@@ -3033,16 +2968,64 @@
 
     restoreTaskControlFocus(focus, blocked) {
       const { document, elements } = this;
-      if (!focus || blocked || elements.tasksScreen.hidden) return;
-      // A synchronous focus handler may have moved focus elsewhere during rendering.
+      if (!focus || blocked || elements.todayScreen?.hidden || elements.tasksScreen?.hidden) return;
       if (document.activeElement !== document.body && document.activeElement !== focus.active) return;
-      const rows = new Map(Array.from(elements.taskList.children).map((row) => [row.dataset.taskId, row]));
+      const rows = new Map(this.allTaskRows().map((row) => [row.dataset.taskId, row]));
       const taskId = focus.taskIds.find((id) => rows.has(id));
       const row = taskId ? rows.get(taskId) : null;
-      const target = row?.querySelector(`.${focus.control}`) || row?.querySelector(".task-delete") || elements.taskInput;
-      if (target.closest(".task-extra[hidden]")) row.querySelector(".task-more").click();
-      if (target.disabled || target.closest("[hidden], [inert]")) return;
+      const fallback = elements.typedStartInput || document.getElementById?.("typedStartInput") || elements.taskInput || elements.timerToggle;
+      const target = row?.querySelector(`.${focus.control}`) || row?.querySelector(".task-delete") || fallback;
+      if (target?.closest?.(".task-extra[hidden]")) {
+        this.expandedActions ??= new Set();
+        this.expandedActions.add(taskId);
+        row.querySelector(".task-more")?.click();
+      }
+      if (!target || target.disabled || target.closest?.("[hidden], [inert]")) return;
       target.focus({ preventScroll: true });
+    }
+
+    taskGroups(tasks) {
+      this.dayPlan = null;
+      if (!this.board) return { today: tasks.map((task) => ({ task, carried: false })), later: [], done: [] };
+      const doneSet = new Set(this.board.done);
+      const byId = new Map(tasks.map((task) => [task.id, task]));
+      const done = tasks.filter((task) => doneSet.has(task.id)).map((task) => ({ task }));
+      if (typeof this.syncStorage?.planDay === "function") {
+        this.dayPlan = this.computeDayPlan(tasks);
+        const today = this.dayPlan.today
+          .map((row) => ({ task: byId.get(row.taskId), carried: row.carried, estimate: row.estimate }))
+          .filter((item) => item.task);
+        const later = this.dayPlan.later
+          .map((row) => ({ task: byId.get(row.taskId), day: row.day, estimate: row.estimate }))
+          .filter((item) => item.task);
+        return { today, later, done };
+      }
+      const todayKey = historyView.dayKey();
+      const open = tasks.filter((task) => !doneSet.has(task.id));
+      return {
+        today: open.filter((task) => this.board.pins[task.id] === todayKey).map((task) => ({ task, carried: false })),
+        later: open.filter((task) => this.board.pins[task.id] !== todayKey).map((task) => ({ task, day: null })),
+        done
+      };
+    }
+
+    buildSectionRows(entries, section, blocked, kept, summaries, totals) {
+      return entries.map((entry, index) => {
+        const task = entry.task;
+        const estimate = entry.estimate ?? this.taskEstimate(task.id);
+        const stats = (estimate ? totals : summaries).get(task.id);
+        const summary = { count: 0, durationMs: 0, ...stats, estimate };
+        if (kept?.dataset.taskId === task.id) {
+          this.refreshKeptTaskMarks(kept, summary);
+          return kept;
+        }
+        const meta = {
+          section, carried: Boolean(entry.carried), day: entry.day || null,
+          canMoveUp: section === "today" && index > 0,
+          canMoveDown: section === "today" && index < entries.length - 1
+        };
+        return this.taskListItem(task, summary, blocked, meta);
+      });
     }
 
     renderTasks() {
@@ -3052,19 +3035,75 @@
       const focus = this.focusedTaskControl();
       const blocked = use.controlsBlocked();
       this.loadBoard();
-      this.offerContinuation(blocked);
       const tasks = this.visibleTasks();
       if (this.estimate && (!accountOperation.isCurrent(this.estimate.context)
         || !tasks.some((task) => task.id === this.estimate.task.id))) this.closeEstimate(this.estimate, false);
-      setTextOnChange(elements.taskCount, String(tasks.length).padStart(2, "0"));
-      elements.taskInput.disabled = blocked;
-      elements.taskForm.querySelector("button[type='submit']").disabled = blocked;
       const kept = this.keptTaskRenameRow();
-      const rows = this.shownTaskRows(this.taskListRows(this.boardRows(tasks), blocked, kept));
-      const positions = taskPositions(elements.taskList, rows);
-      this.placeTaskRows(rows, kept);
-      animateTasks(positions, rows, kept);
+      const groups = this.taskGroups(tasks);
+      const summaries = tasks.length === 0 ? new Map() : this.taskSummariesToday();
+      const totals = this.board ? historyView.focusSummary(this.state.history).tasks : null;
+      const todayRows = this.buildSectionRows(groups.today, "today", blocked, kept, summaries, totals);
+      const laterRows = this.buildSectionRows(groups.later, "later", blocked, kept, summaries, totals);
+      const doneRows = this.expanded ? this.buildSectionRows(groups.done, "done", blocked, kept, summaries, totals) : [];
+      if (kept && ![...todayRows, ...laterRows, ...doneRows].includes(kept)) {
+        this.reinsertRemovedRenameRow(kept, todayRows, laterRows, doneRows);
+      }
+      this.placeSectionList(elements.taskList, todayRows.length ? todayRows : [this.emptyTaskListItem()], kept);
+      if (elements.laterPlanSection) elements.laterPlanSection.hidden = laterRows.length === 0;
+      if (elements.laterTaskList) this.placeSectionList(elements.laterTaskList, laterRows, kept);
+      this.renderDoneSection(groups.done.length, doneRows, kept);
       this.restoreTaskControlFocus(focus, blocked);
+    }
+
+    renderDoneSection(doneCount, doneRows, kept) {
+      const { elements, use } = this;
+      if (elements.donePlanSection) elements.donePlanSection.hidden = doneCount === 0;
+      if (this.boardToggle) {
+        this.boardToggle.hidden = doneCount === 0;
+        this.boardToggle.setAttribute("aria-expanded", String(Boolean(this.expanded)));
+        setTextOnChange(this.boardToggle, use.tr("tasks.doneCount", { count: doneCount }, `${doneCount} done`), false);
+      }
+      if (elements.doneTaskList) {
+        elements.doneTaskList.hidden = !this.expanded || doneCount === 0;
+        this.placeSectionList(elements.doneTaskList, doneRows, kept);
+      }
+    }
+
+    placeSectionList(list, rows, kept) {
+      if (!list) return;
+      const shown = this.shownSectionRows(list, rows);
+      const positions = taskPositions(list, shown);
+      this.placeTaskRowsIn(list, shown, kept);
+      animateTasks(positions, shown, kept);
+    }
+
+    shownSectionRows(list, rows) {
+      const shown = new Map(Array.from(list.children).map((row) => [row.dataset.taskId ?? "", row]));
+      return rows.map((row) => {
+        const current = shown.get(row.dataset.taskId ?? "");
+        return current?.isEqualNode(row) ? current : row;
+      });
+    }
+
+    placeTaskRowsIn(list, rows, kept) {
+      const placed = new Set(rows);
+      if (!Array.from(list.children).some((row) => placed.has(row))) {
+        list.replaceChildren(...rows);
+        return;
+      }
+      for (const node of Array.from(list.childNodes)) if (!placed.has(node)) node.remove();
+      const anchor = kept && rows.includes(kept) ? rows.indexOf(kept) : -1;
+      this.placeRowsBeforeAnchor(rows, anchor);
+      this.placeRowsAfterAnchor(list, rows, anchor);
+    }
+
+    reinsertRemovedRenameRow(kept, todayRows, laterRows, doneRows) {
+      const { elements } = this;
+      const target = kept.parentNode === elements.laterTaskList ? laterRows
+        : (kept.parentNode === elements.doneTaskList ? doneRows : todayRows);
+      const siblings = Array.from(kept.parentNode?.children || []);
+      const index = siblings.indexOf(kept);
+      target.splice(Math.max(0, Math.min(index < 0 ? 0 : index, target.length)), 0, kept);
     }
 
     // The row of the open rename editor. Every render keeps this row as it
@@ -3077,76 +3116,6 @@
       if (this.taskRenameOwnerId === this.use.workspaceOwnerId()) return row;
       this.taskRename = null;
       return null;
-    }
-
-    // The kept row stands for its task and only its counts follow the
-    // workspace. A task that left the workspace during the edit (deleted, or
-    // renamed on another device, which gives it a new identity) keeps its row
-    // in place until the edit ends; Save then sends the rename and the rename
-    // intent decides, and Cancel drops the row.
-    taskListRows(tasks, blocked, kept) {
-      const summaries = tasks.length === 0 ? new Map() : this.taskSummariesToday();
-      const totals = this.board ? historyView.focusSummary(this.state.history).tasks : null;
-      const rows = tasks.map((task) => {
-        const estimate = this.taskEstimate(task.id);
-        const stats = (estimate ? totals : summaries).get(task.id);
-        const summary = { count: 0, durationMs: 0, ...stats, estimate };
-        if (kept?.dataset.taskId !== task.id) return this.taskListItem(task, summary, blocked);
-        this.refreshKeptTaskStats(kept, summary);
-        return kept;
-      });
-      if (kept && !rows.includes(kept)) {
-        const index = Array.from(this.elements.taskList.children).indexOf(kept);
-        rows.splice(Math.min(index, rows.length), 0, kept);
-      }
-      if (rows.length) return rows;
-      if (this.board && this.search?.value.trim()) {
-        const empty = this.document.createElement("p");
-        empty.textContent = this.use.tr("tasks.noMatch", {}, "No matching tasks");
-        return [empty];
-      }
-      if (this.board && (!this.boardToggle.hidden || this.backlogCollapsed && !this.backlogToggle?.hidden)) return [];
-      return [this.emptyTaskListItem()];
-    }
-
-    // Only a stat cell whose shown value or sentence changed is replaced: the
-    // list is a polite live region (R55-W04).
-    refreshKeptTaskStats(row, summary) {
-      const cells = Array.from(row.children).filter((cell) => cell.classList.contains("task-stat"));
-      const fresh = this.taskStatCells(summary);
-      cells.forEach((cell, index) => { if (!cell.isEqualNode(fresh[index])) cell.replaceWith(fresh[index]); });
-    }
-
-    // The list is a polite live region, which announces every row it gains,
-    // so a row that would be rebuilt exactly as it is shown stays in place
-    // instead (R55-W04). Rows are compared by what they show (isEqualNode:
-    // elements, attributes and text, so title, counts, labels and disabled
-    // states), never by task object. A kept row's handlers read only the task
-    // id and title, and both are part of what is compared.
-    shownTaskRows(rows) {
-      const shown = new Map(Array.from(this.elements.taskList.children).map((row) => [row.dataset.taskId ?? "", row]));
-      return rows.map((row) => {
-        const current = shown.get(row.dataset.taskId ?? "");
-        return current?.isEqualNode(row) ? current : row;
-      });
-    }
-
-    // Rows move only where the order changed, and a row already in its place
-    // is not touched, so a render that changed nothing changes nothing in the
-    // live region. The kept row never moves: taking it out of the document,
-    // even for a moment, blurs its input and ends a composition, so the other
-    // rows are placed around it.
-    placeTaskRows(rows, kept) {
-      const list = this.elements.taskList;
-      const placed = new Set(rows);
-      if (!Array.from(list.children).some((row) => placed.has(row))) {
-        list.replaceChildren(...rows);
-        return;
-      }
-      for (const node of Array.from(list.childNodes)) if (!placed.has(node)) node.remove();
-      const anchor = kept ? rows.indexOf(kept) : -1;
-      this.placeRowsBeforeAnchor(rows, anchor);
-      this.placeRowsAfterAnchor(list, rows, anchor);
     }
 
     // Walks up from the kept row, putting each row directly above the next.
@@ -3251,7 +3220,8 @@
       return state.pending.length + state.pendingTaskOperations.length
         + state.pendingDurationOperations.length + state.pendingAutoStartOperations.length
         + state.pendingSelectedTaskOperations.length
-        + (state.tasks || []).filter((task) => state.taskPlanning?.pending[task.id]).length;
+        + (state.tasks || []).filter((task) => state.taskPlanning?.pending?.[task.id]).length
+        + Object.keys(state.taskPlanning?.pendingPlans || {}).length;
     }
 
     renderSyncStatus() {
@@ -3388,8 +3358,11 @@
     // Settings live in the Timer screen's rail until the Today screen lands.
     openSettings() {
       const { elements } = this;
-      const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
-      if (timerTab && this.state.activeScreen !== "timer") timerTab.click();
+      if (todayView.normalizeScreen(this.state.activeScreen) === "settings") {
+        this.activateScreen("today", true);
+        return;
+      }
+      this.activateScreen("settings", false);
       const attention = Boolean(elements.syncAttention?.dataset.kind);
       if (attention && elements.syncSettings) elements.syncSettings.open = true;
       const target = attention ? elements.syncSettings : elements.durationForm;
@@ -3675,7 +3648,9 @@
     // the notice in keyboard order, so the focus goes there.
     handBackNoticeFocus() {
       if (!this.elements.notice.contains?.(this.document.activeElement)) return;
-      this.document.querySelector?.("[data-screen-button][aria-selected='true']")?.focus();
+      const fallback = todayView.normalizeScreen(this.state.activeScreen) === "today"
+        ? this.elements.settingsButton : this.elements.backToToday;
+      fallback?.focus?.();
     }
 
     // Answers the shown notice of `kind` about `subject` (none by default),
@@ -3737,17 +3712,17 @@
     }
 
     setupScreenNavigation() {
-      const { elements, view, document } = this;
-      for (const button of elements.screenButtons) {
-        button.addEventListener("click", () => view.activateScreen(button, true));
-        button.addEventListener("keydown", view.handleScreenKeydown);
-      }
+      const { elements, view, document, host } = this;
+      elements.todayMountainsStrip?.addEventListener("click", () => view.activateScreen("mountains", true));
+      elements.backToToday?.addEventListener("click", () => view.activateScreen("today", true));
       document.querySelector?.("#skipTimerLink")?.addEventListener("click", () => {
-        const timerTab = elements.screenButtons.find((button) => button.dataset.screenButton === "timer");
-        view.activateScreen(timerTab);
-        // Reveal before focusing; leave the anchor's native hash navigation intact.
-        document.getElementById("timer-workbench").focus();
+        view.activateScreen("today");
+        document.getElementById("timer-workbench")?.focus();
       });
+      if (typeof host.addEventListener === "function") {
+        host.addEventListener("hashchange", () => view.applyInitialRoute());
+      }
+      view.applyInitialRoute();
     }
 
     setupPreferenceEvents() {
@@ -3825,50 +3800,27 @@
     }
 
     setupTaskEvents() {
-      const { use, elements, view } = this;
+      const { elements, view } = this;
       elements.undoToastUndo?.addEventListener("click", () => view.undoTaskDeletion());
       elements.undoToastDismiss?.addEventListener("click", () => view.dismissTaskDeletion());
-      elements.taskForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const value = elements.taskInput.value;
-        const owner = use.workspaceOwnerId();
-        const attempt = view.taskTitleAttempt();
-        try {
-          await view.flushTaskDeletion();
-          if (owner !== use.workspaceOwnerId() || !await addSelectedTask(this, value)) return;
-          elements.taskInput.value = "";
-          // Only failures about no stored task (an earlier add, a removed
-          // task): a rename or delete failure names its task and stays.
-          view.clearNotice(TASK_NOTICE);
-          view.answerBlankTaskTitle(attempt, true);
-        } catch (error) {
-          this.showTaskAddFailure(error);
-        }
-      });
-    }
-
-    // A blank name is refused with the blank-title notice that a blank rename
-    // draft shows, so a saved title answers both alike (R55-W20). Every other
-    // failure keeps the shared task kind.
-    showTaskAddFailure(error) {
-      const { view } = this;
-      if (error?.name === "TaskTitleError" && error.refusal === "empty") return view.showBlankTaskTitleNotice();
-      view.showNotice(this.taskAddFailureNotice(error), { kind: TASK_NOTICE });
-    }
-
-    // A task-title refusal carries its own localized sentence. Any other
-    // failure keeps its raw text in the console and error reporting.
-    taskAddFailureNotice(error) {
-      const { use } = this;
-      if (error?.name === "TaskTitleError") return error.message;
-      const failure = use.tr("notice.taskAddFailed", {}, "Task could not be added.");
-      return use.tr("notice.tryAgainAfter", { failure }, `${failure} Try again.`);
+      const wireZone = (zone, onDrop) => {
+        if (!zone) return;
+        zone.addEventListener("dragover", (event) => event.preventDefault());
+        zone.addEventListener("drop", (event) => {
+          if (event.defaultPrevented) return;
+          event.preventDefault();
+          const source = event.dataTransfer?.getData("application/x-pomodorough-task");
+          if (source) onDrop(source);
+        });
+      };
+      wireZone(elements.todayPlanSection, (source) => view.planDroppedToToday?.(source));
+      wireZone(elements.laterPlanSection, (source) => view.unplanDroppedToLater?.(source));
     }
 
     setupTimerEvents() {
       this.document?.addEventListener?.("keydown", (event) => {
         if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey
-          || event.metaKey || event.shiftKey || this.elements.timerScreen.hidden
+          || event.metaKey || event.shiftKey || this.elements.todayScreen?.hidden
           || event.target.closest?.("button, input, textarea, select, summary, a, dialog, [contenteditable]")) return;
         if (event.code !== "Space" || this.document.querySelector("dialog[open]")) return;
         event.preventDefault();
@@ -3878,7 +3830,8 @@
       const issuePrimaryCommand = (event) => {
         const kind = use.getWorkspaceReadModel().availableIntents.find((intent) =>
           ["start", "pause", "resume"].includes(intent));
-        const fromDock = state.activeScreen !== "timer" && event.currentTarget === elements.timerDockToggle;
+        const fromDock = todayView.normalizeScreen(state.activeScreen) !== "today"
+          && event.currentTarget === elements.timerDockToggle;
         if (!kind || (kind === "start" && fromDock)) return;
         use.primeCompletionAlerts({ requestPermission: false });
         use.issueCommand(kind);
@@ -3893,7 +3846,7 @@
       elements.timerToggle.addEventListener("click", issuePrimaryCommand);
       elements.timerDockToggle?.addEventListener("click", issuePrimaryCommand);
       elements.timerDockReturn?.addEventListener("click", () => {
-        view.activateScreen(elements.screenButtons.find((button) => button.dataset.screenButton === "timer"));
+        view.activateScreen("today");
         elements.timerToggle.focus();
       });
       view.watchTimerDock();
@@ -4060,20 +4013,30 @@
     // Leaving the Tasks screen ends the undo window; returning to the Timer
     // screen needs fresh dock geometry.
     const screenObservers = [
-      (screen) => { if (screen !== "tasks") activity.flushTaskDeletion(); },
+      (screen) => { if (screen !== "today") activity.flushTaskDeletion(); },
       () => timer.watchTimerDock()
     ];
     const preferences = new PreferenceView(state, external, use, { notice, screenObservers });
     preferences.personalization = timer.personalization;
+    const account = new AccountView(state, external, use);
+    account.activateScreen = preferences.activateScreen.bind(preferences);
     const view = {
       ...preferences.actions(),
       ...timer.actions(),
       ...activity.actions(),
-      ...new AccountView(state, external, use).actions(),
+      ...account.actions(),
       ...notice.actions()
     };
     timer.roles = new DeviceRoleView(state, external, use, view, timer.breaks);
-    timer.typedStart = typedStart?.install({ ...timer, render: () => view.renderTasks() });
+    timer.typedStart = typedStart?.install({
+      ...timer,
+      render: () => view.renderTasks(),
+      flushTaskDeletion: () => activity.flushTaskDeletion(),
+      taskTitleAttempt: () => activity.taskTitleAttempt(),
+      clearBlankTaskTitle: (attempt) => activity.answerBlankTaskTitle(attempt, true),
+      clearTaskNotice: () => notice.clearNotice(TASK_NOTICE),
+      mutateDayPlan: (action) => activity.mutateDayPlan(action)
+    });
     const installer = new ViewEventInstaller(state, external, use, view);
     return { render: new ViewRenderer(view).render, ...view, ...installer.actions() };
   }

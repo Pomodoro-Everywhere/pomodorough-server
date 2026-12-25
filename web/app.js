@@ -13,8 +13,16 @@
   }
 
   const SINGLE_ELEMENT_IDS = Object.freeze([
+    "todayBar", "todayTitle", "todayDate", "subScreenBar", "backToToday", "subScreenTitle",
+    "todayScreen", "mountainsScreen", "settingsScreen", "todayMountainsStrip", "todayMountainsSvg",
+    "finishedSection", "showEarlierSessions", "finishedList", "nowLine", "todayTasks",
+    "todayPlanSection", "laterPlanSection", "laterTaskList", "donePlanSection", "doneTaskList",
+    "mountainsSubtitle", "mountainsPrev", "mountainsNext", "mountainsRange", "mountainsRidge",
+    "mountainsPeakCard", "mountainsList", "timerTaskPickerRow",
     "installButton", "syncStatus", "syncStatusText", "syncLastSync", "syncQueue", "syncSettings",
-    "syncAttention", "syncAttentionText", "syncAttentionAction", "settingsButton", "settingsDot", "breakSuggestion", "backToIt", "backToItContinue", "backToItSwitch", "backToItStop", "showAsClock", "roleExit", "deviceRoleStatus",
+    "syncAttention", "syncAttentionText", "syncAttentionAction", "settingsButton", "settingsDot",
+    "breakSuggestion", "backToIt", "backToItContinue", "backToItSwitch", "backToItStop",
+    "showAsClock", "roleExit", "deviceRoleStatus",
     "profile", "profileAvatar",
     "logoutButton", "deleteAccountButton", "accountSection", "conflictPanel", "conflictReason",
     "conflictDismiss", "savedClaimRecovery", "savedClaimRecoveryText", "savedClaimDiscard",
@@ -24,11 +32,10 @@
     "bootstrapDialog", "bootstrapTitle", "bootstrapSummary",
     "bootstrapChoices", "bootstrapConfirmation", "bootstrapConfirmationTitle",
     "bootstrapConfirmationMessage", "bootstrapConfirm", "bootstrapCancel", "bootstrapError",
-    "bootstrapSignOutError", "bootstrapRetry", "bootstrapSignOut", "timerScreen", "tasksScreen", "historyScreen", "durationForm",
+    "bootstrapSignOutError", "bootstrapRetry", "bootstrapSignOut", "durationForm",
     "autoStartBreaks", "appVersion", "taskSelector", "dial", "dialTicks", "dialProgress", "phaseLabel",
     "timerDisplay", "timerDetail", "longBreakProgress", "timerInstruction", "completionLimit", "timerToggle",
-    "skipButton", "finishButton", "cancelButton", "clearButton", "historyList", "historyCount", "taskForm",
-    "taskInput", "taskList", "taskCount", "deviceMark", "logoutRecovery",
+    "skipButton", "finishButton", "cancelButton", "clearButton", "taskList", "deviceMark", "logoutRecovery",
     "logoutRecoveryRetry", "logoutRecoverySignIn", "logoutRecoveryStatus"
   ]);
   const MODULE_GLOBALS = Object.freeze([
@@ -48,7 +55,7 @@
     "setDatabaseForTest", "completionRetryDelay", "completedFocusCountForDay", "longBreakProgress",
     "nextBreakPhase", "nextPhaseAfterCompletion", "selectedPhaseAfterRejectedFinish",
     "selectedPhaseAfterCommandAcknowledgements", "rejectedSyncAcknowledgements", "arrivalHistoryItems",
-    "historyTaskContext", "historyStatusLabel", "renderScreens", "setupScreenNavigation",
+    "historyTaskContext", "historyStatusLabel", "renderScreens", "activateScreen", "setupScreenNavigation",
     "releaseCompletionRetry", "scheduleCompletionRetry", "setCompletionQueuedForTest",
     "completionQueuedForTest", "closeRevisionStreamForIdentityChange", "openRevisionStream",
     "closeRevisionStream", "pollRemoteState", "remoteSyncIntervalMs", "completionAlertTitle",
@@ -80,7 +87,7 @@
       fetch: (...args) => root.fetch(...args),
       setTimeout: (...args) => page.setTimeout(...args), clearTimeout: (...args) => page.clearTimeout(...args),
       setInterval: (...args) => page.setInterval(...args), clearInterval: (...args) => page.clearInterval(...args),
-      addEventListener: (...args) => page.addEventListener(...args),
+      addEventListener: (...args) => page.addEventListener?.(...args),
       replaceUrl: (url) => page.history?.replaceState?.(null, "", url)
     };
   }

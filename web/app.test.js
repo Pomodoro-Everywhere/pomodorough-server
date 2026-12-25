@@ -323,7 +323,7 @@ function loadTaskProjection() {
   context.globalThis = context;
   for (const file of [
     "app-runtime.js", "account-operation.js", "app-state.js", "app-storage.js", "app-actions.js",
-    "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "app-view.js", "app.js"
+    "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "today-view.js", "app-view.js", "app.js"
   ]) {
     const scriptPath = path.join(__dirname, file);
     vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), context, { filename: scriptPath });
@@ -505,41 +505,19 @@ function expectedMatrixTimer(status, type, target) {
   };
 }
 
-test("screen tabs move focus and activation with arrows, Home, and End", () => {
+test("Today, Mountains, and Settings screens activate cleanly and normalize legacy names", () => {
   const app = loadTaskProjection();
-  const timerTab = app.screenButton("timer");
-  const tasksTab = app.screenButton("tasks");
-  const timerPanel = app.screenPanel("timer");
-  const tasksPanel = app.screenPanel("tasks");
-
-  function assertActive(screen) {
-    const timerSelected = screen === "timer";
-    assert.equal(app.state.activeScreen, screen);
-    assert.equal(timerTab.getAttribute("aria-selected"), String(timerSelected));
-    assert.equal(tasksTab.getAttribute("aria-selected"), String(!timerSelected));
-    assert.equal(timerTab.tabIndex, timerSelected ? 0 : -1);
-    assert.equal(tasksTab.tabIndex, timerSelected ? -1 : 0);
-    assert.equal(timerPanel.hidden, !timerSelected);
-    assert.equal(tasksPanel.hidden, timerSelected);
-    assert.equal(app.activeElement(), timerSelected ? timerTab : tasksTab);
-  }
-
   app.setupScreenNavigation();
-  app.renderScreens();
-  timerTab.focus();
-  assertActive("timer");
-
-  assert.equal(timerTab.dispatch("keydown", { key: "ArrowRight" }).defaultPrevented, true);
-  assertActive("tasks");
-
-  assert.equal(tasksTab.dispatch("keydown", { key: "ArrowLeft" }).defaultPrevented, true);
-  assertActive("timer");
-
-  assert.equal(timerTab.dispatch("keydown", { key: "End" }).defaultPrevented, true);
-  assertActive("tasks");
-
-  assert.equal(tasksTab.dispatch("keydown", { key: "Home" }).defaultPrevented, true);
-  assertActive("timer");
+  app.activateScreen("today");
+  assert.equal(app.state.activeScreen, "today");
+  app.activateScreen("mountains");
+  assert.equal(app.state.activeScreen, "mountains");
+  app.activateScreen("settings");
+  assert.equal(app.state.activeScreen, "settings");
+  app.activateScreen("history");
+  assert.equal(app.state.activeScreen, "mountains");
+  app.activateScreen("tasks");
+  assert.equal(app.state.activeScreen, "today");
 });
 
 test("task projection clears unavailable selection and restores it when task reappears", () => {

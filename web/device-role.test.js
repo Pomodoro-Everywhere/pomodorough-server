@@ -82,11 +82,11 @@ test("choosing a role marks the page, saves it locally and opens the timer", asy
   const current = await viewFixture(t);
   const sent = spyCommands(current);
   assert.equal(role(current), "full");
-  assert.equal(current.state.activeScreen, "tasks");
+  assert.equal(current.state.activeScreen, "today");
   chooseRadio(current, "remote");
   assert.equal(role(current), "remote");
   assert.equal(current.host.localStorage.getItem(deviceRole.STORAGE_KEY), "remote");
-  assert.equal(current.state.activeScreen, "timer", "a remote shows the timer controls");
+  assert.equal(current.state.activeScreen, "today", "a remote shows the timer controls on Today");
   assert.equal(current.elements.roleExit.hidden, false);
   chooseRadio(current, "dial");
   assert.equal(role(current), "dial");

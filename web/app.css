@@ -3306,141 +3306,6 @@ main {
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page-bg: #0d1722;
-    --page-text: #edf3f5;
-    --focus-ring: var(--signal);
-    --surface: #172430;
-    --surface-alt: #101d29;
-    --surface-border: #91a7b5;
-    --subtle: #b7c5cd;
-  }
-
-  .screen-nav,
-  .workbench,
-  .history-strip,
-  .tasks-screen,
-  .task-board {
-    border-color: var(--surface-border);
-  }
-
-  .bootstrap-ticket > p,
-  .duration-preview,
-  .durations > small,
-  .task-selector-row small,
-  .minute-unit,
-  .auto-start-copy small,
-  .account-rail small,
-  .rail-note,
-  .history-task,
-  .history-empty,
-  .tasks-heading p,
-  .task-empty,
-  .task-stat::before {
-    color: var(--subtle);
-  }
-
-  .notice,
-  .bootstrap-dialog,
-  .recipe-rail {
-    color: var(--page-text);
-    background: var(--surface);
-    border-color: var(--surface-border);
-  }
-
-  .bootstrap-choices button,
-  .task-selector-row select,
-  .stepper button,
-  .stepper label,
-  .stepper input {
-    color: var(--page-text);
-    background: var(--surface-alt);
-    border-color: var(--surface-border);
-  }
-
-  .bootstrap-kicker {
-    color: var(--ticket);
-  }
-
-  .rail-heading,
-  .task-selector-row,
-  .duration-row,
-  .auto-start-row,
-  .account-rail,
-  .history-heading,
-  .history-item,
-  .tasks-heading,
-  .task-row {
-    border-color: var(--surface-border);
-  }
-
-  .toggle-track,
-  .toggle-knob {
-    border-color: var(--surface-border);
-  }
-
-  .toggle-knob {
-    background: var(--surface);
-  }
-
-  .history-stamp {
-    border-color: var(--page-bg);
-  }
-
-  .task-delete {
-    color: var(--porcelain);
-    background: #7c1d18;
-    border-color: var(--porcelain);
-  }
-
-  .task-focus,
-  .task-rename,
-  .task-rename-cancel {
-    color: var(--page-text);
-    background: var(--surface);
-    border-color: var(--surface-border);
-  }
-
-  .task-focus[aria-pressed="true"],
-  .task-rename-save {
-    color: var(--surface);
-    background: var(--page-text);
-    border-color: var(--page-text);
-  }
-
-  .task-rename-input {
-    border-color: var(--surface-border);
-  }
-
-  .task-delete:focus-visible,
-  .task-focus:focus-visible,
-  .task-rename:focus-visible,
-  .task-rename-save:focus-visible,
-  .task-rename-cancel:focus-visible,
-  .task-rename-input:focus-visible {
-    outline-color: var(--porcelain);
-  }
-
-  .account-rail .action-danger {
-    color: var(--signal);
-  }
-
-  .confirmation-danger {
-    background: #7c1d18;
-    border-color: var(--porcelain);
-  }
-
-  .bootstrap-ticket > .confirmation-error {
-    color: var(--signal);
-  }
-
-  .confirmation-field .bootstrap-dialog-input[aria-invalid="true"] {
-    border-color: var(--signal);
-    box-shadow: inset 0 0 0 1px var(--signal);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3466,28 +3331,8 @@ main {
   margin-block-end: 1em;
 }
 
-#runningTask:empty,
-.immersive .recipe-rail,
-.immersive .completion-limit {
+#runningTask:empty {
   display: none;
-}
-
-.immersive .timer-machine {
-  grid-column: 1 / -1;
-}
-
-.immersive .timer-machine .dial {
-  width: min(100%, 55svh);
-}
-
-.immersive .timer-display {
-  font-size: 21cqi;
-}
-
-@media (forced-colors: none) {
-  .immersive:has(#timerScreen:not([hidden])) .screen-nav:not(:hover, :focus-within) {
-    opacity: 0.8;
-  }
 }
 
 .task-more, .task-next, .task-start, .task-complete, .task-pin, .task-estimate, #toggleBacklog, #completedTasks {
@@ -4191,4 +4036,736 @@ body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #c
 body[data-device-role="dial"] .typed-start,
 body[data-device-role="remote"] .typed-start {
   display: none;
+}
+
+/* ===== Phase B: Today screen, content-before-chrome phone layout, Mountains & Settings ===== */
+
+.masthead {
+  background: var(--dial-page, var(--page-bg));
+  color: var(--dial-text, var(--page-text));
+  border-bottom: 0;
+  gap: 0.75rem;
+  padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  padding-bottom: 0.25rem;
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.today-bar,
+.sub-screen-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.today-bar h1,
+.sub-screen-bar h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.today-bar p {
+  margin: 0;
+  color: var(--dial-secondary-text, var(--subtle));
+  font-size: 0.95rem;
+}
+
+.back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-block-size: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+
+.masthead .settings-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+
+.masthead .settings-button svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.masthead .settings-dot {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.45rem;
+}
+
+main {
+  padding-block: 0 1.5rem;
+  padding-inline: 0;
+}
+
+.today-screen,
+.mountains-screen,
+.settings-screen {
+  max-inline-size: 74rem;
+  margin-inline: auto;
+}
+
+.mountains-strip {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.mountains-strip-svg {
+  display: block;
+  inline-size: 100%;
+  block-size: clamp(2.75rem, 6svh, 3.75rem);
+}
+
+.today-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.today-now.workbench {
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.today-now .timer-machine {
+  padding: 0.15rem 0 0.25rem;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.today-now .dial {
+  width: min(68vw, 29svh, 19rem);
+  margin: 0 auto 0.25rem;
+}
+
+.today-now #runningTask {
+  margin: 0.15rem 0 0.25rem;
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.today-now .timer-instruction {
+  margin: 0.1rem 0 0.25rem;
+  min-block-size: 0;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.today-now .action-bank {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0.2rem 0;
+}
+
+.today-now .action-bank button {
+  min-block-size: 44px;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  clip-path: none;
+}
+
+.today-now .timer-tools {
+  margin: 0;
+}
+
+.today-now .typed-start {
+  margin: 0.35rem 0 0.15rem;
+}
+
+.timer-task-picker {
+  display: none;
+  width: 100%;
+  margin-block-start: 0.5rem;
+}
+
+.timer-task-picker[data-picking="true"],
+body[data-device-role="remote"] .timer-task-picker {
+  display: flex;
+}
+
+.today-finished {
+  margin: 0;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0.25rem 0;
+  min-block-size: 36px;
+  color: var(--dial-secondary-text, var(--subtle));
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.today-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.past-rows li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 1.75rem;
+  font-size: 0.92rem;
+}
+
+.today-rows .when {
+  color: var(--dial-secondary-text, var(--subtle));
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.today-rows .what {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-rows .long {
+  color: var(--dial-secondary-text, var(--subtle));
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-line {
+  display: none;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.35rem 0;
+  color: var(--signal-deep);
+  font-weight: 700;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-line::after {
+  content: "";
+  flex: 1 1 auto;
+  border-top: 2px solid currentColor;
+}
+
+.today-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.plan-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.section-heading {
+  margin: 0.25rem 0 0.1rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--dial-text, var(--page-text));
+}
+
+.today-lists .task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  border: 0;
+  background: none;
+}
+
+.today-lists .task-empty {
+  margin: 0.25rem 0;
+  padding: 0.5rem 0;
+  color: var(--dial-secondary-text, var(--subtle));
+  font-size: 0.94rem;
+}
+
+.today-lists .task-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  padding: 0.25rem 0.5rem;
+  margin-inline: -0.5rem;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.today-lists .task-row:hover,
+.today-lists .task-row:focus-within,
+.today-lists .task-row.is-selected {
+  background: var(--dial-surface, var(--surface));
+}
+
+.today-lists .task-row.drop-target,
+.plan-section.drop-target {
+  outline: 2px dashed var(--signal);
+  outline-offset: 2px;
+}
+
+.today-lists .task-grip {
+  color: var(--dial-secondary-text, var(--subtle));
+  letter-spacing: -0.15em;
+  cursor: grab;
+  touch-action: none;
+  padding: 0.25rem 0.15rem;
+  user-select: none;
+}
+
+.today-lists .task-main {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.today-lists .task-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-lists .task-future-day {
+  font-size: 0.85rem;
+  color: var(--dial-secondary-text, var(--subtle));
+  flex: 0 0 auto;
+}
+
+.marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  color: var(--dial-text, var(--page-text));
+}
+
+.marks i {
+  display: inline-block;
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.marks i.done {
+  background: currentColor;
+}
+
+/* At rest: title and marks only. Reveal actions on hover, keyboard focus, or tap selection. */
+.today-lists .task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  max-inline-size: 0;
+  max-block-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  margin-inline-start: auto;
+}
+
+.today-lists .task-row:hover .task-actions,
+.today-lists .task-row:focus-within .task-actions,
+.today-lists .task-row.is-selected .task-actions {
+  max-inline-size: none;
+  max-block-size: none;
+  overflow: visible;
+  opacity: 1;
+}
+
+.today-lists .task-actions button {
+  min-block-size: 32px;
+  min-inline-size: 32px;
+  padding: 0.2rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dial-secondary-text, var(--subtle)) 14%, transparent);
+  color: var(--dial-text, var(--page-text));
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.today-lists .task-actions .task-start {
+  background: var(--ticket);
+  color: var(--platform-deep);
+}
+
+.today-lists .task-extra {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.done-toggle {
+  align-self: flex-start;
+  min-block-size: 44px;
+}
+
+/* Real breaks: dim task list cleanly while keeping >= 4.5:1 contrast. */
+html[data-dial-theme="short_break"] .today-lists,
+html[data-dial-theme="long_break"] .today-lists {
+  opacity: 0.88;
+}
+
+html[data-dial-theme="short_break"] .typed-start,
+html[data-dial-theme="long_break"] .typed-start {
+  display: none;
+}
+
+html[data-dial-theme] .masthead {
+  background: var(--dial-page);
+  color: var(--dial-text);
+}
+
+html[data-dial-theme] .today-lists .task-row:hover,
+html[data-dial-theme] .today-lists .task-row:focus-within,
+html[data-dial-theme] .today-lists .task-row.is-selected {
+  background: var(--dial-surface);
+}
+
+html[data-dial-theme] .now-line {
+  color: var(--dial-ring);
+}
+
+/* Clock and Remote roles on Today */
+body[data-device-role="dial"] :is(.mountains-strip, .today-finished, .now-line, .today-lists, .site-footer),
+body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line, .today-lists) {
+  display: none;
+}
+
+/* Wide screens (~60rem+): mountains across top; dial + field on left; day on right */
+@media (min-width: 60rem) {
+  .mountains-strip-svg {
+    block-size: clamp(4.5rem, 11svh, 7.5rem);
+  }
+
+  .today-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 2.5rem;
+    align-items: start;
+    padding-inline: 2rem;
+    padding-block-start: 0.75rem;
+  }
+
+  .today-now.workbench {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+
+  .today-now .dial {
+    width: min(82%, 24rem);
+  }
+
+  .today-finished {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .now-line {
+    display: flex;
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .today-lists {
+    grid-column: 2;
+    grid-row: 3;
+  }
+}
+
+/* Mountains screen */
+.mountains-screen {
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.mountains-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-block: 0.25rem 0.5rem;
+}
+
+.mountains-subtitle {
+  margin: 0;
+  color: var(--dial-secondary-text, var(--subtle));
+}
+
+.mountains-step {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.mountains-step button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: 50%;
+}
+
+.range-bar {
+  display: flex;
+  gap: 0.25rem;
+  margin-block-end: 0.75rem;
+}
+
+.range-bar button {
+  flex: 1 1 0;
+  min-block-size: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--dial-text, var(--page-text));
+  font-weight: 600;
+}
+
+.range-bar button[aria-pressed="true"] {
+  background: var(--platform);
+  color: var(--porcelain);
+}
+
+.mountains-ridge-wrap {
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--dial-sky-0), var(--dial-sky-1) 42%, var(--dial-sky-2) 77%);
+}
+
+.mountains-ridge {
+  display: block;
+  inline-size: 100%;
+  block-size: clamp(12rem, 34svh, 22rem);
+}
+
+.mountains-card {
+  margin: 1rem 0;
+}
+
+.mountains-card strong {
+  display: block;
+  font-size: 1.2rem;
+}
+
+.mountains-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 44px;
+}
+
+/* Settings screen */
+.settings-screen {
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+  padding-block: 0.5rem 2rem;
+}
+
+.settings-rail {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+}
+
+.settings-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-lists .task-actions {
+    transition: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page-bg: #0d1722;
+    --page-text: #edf3f5;
+    --focus-ring: var(--signal);
+    --surface: #172430;
+    --surface-alt: #101d29;
+    --surface-border: #91a7b5;
+    --subtle: #b7c5cd;
+  }
+
+  .screen-nav,
+  .workbench,
+  .history-strip,
+  .tasks-screen,
+  .task-board {
+    border-color: var(--surface-border);
+  }
+
+  .bootstrap-ticket > p,
+  .duration-preview,
+  .durations > small,
+  .task-selector-row small,
+  .minute-unit,
+  .auto-start-copy small,
+  .account-rail small,
+  .rail-note,
+  .history-task,
+  .history-empty,
+  .tasks-heading p,
+  .task-empty,
+  .task-stat::before {
+    color: var(--subtle);
+  }
+
+  .notice,
+  .bootstrap-dialog,
+  .recipe-rail {
+    color: var(--page-text);
+    background: var(--surface);
+    border-color: var(--surface-border);
+  }
+
+  .bootstrap-choices button,
+  .task-selector-row select,
+  .stepper button,
+  .stepper label,
+  .stepper input {
+    color: var(--page-text);
+    background: var(--surface-alt);
+    border-color: var(--surface-border);
+  }
+
+  .bootstrap-kicker {
+    color: var(--ticket);
+  }
+
+  .rail-heading,
+  .task-selector-row,
+  .duration-row,
+  .auto-start-row,
+  .account-rail,
+  .history-heading,
+  .history-item,
+  .tasks-heading,
+  .task-row {
+    border-color: var(--surface-border);
+  }
+
+  .toggle-track,
+  .toggle-knob {
+    border-color: var(--surface-border);
+  }
+
+  .toggle-knob {
+    background: var(--surface);
+  }
+
+  .history-stamp {
+    border-color: var(--page-bg);
+  }
+
+  .task-delete {
+    color: var(--porcelain);
+    background: #7c1d18;
+    border-color: var(--porcelain);
+  }
+
+  .task-focus,
+  .task-rename,
+  .task-rename-cancel {
+    color: var(--page-text);
+    background: var(--surface);
+    border-color: var(--surface-border);
+  }
+
+  .task-focus[aria-pressed="true"],
+  .task-rename-save {
+    color: var(--surface);
+    background: var(--page-text);
+    border-color: var(--page-text);
+  }
+
+  .task-rename-input {
+    border-color: var(--surface-border);
+  }
+
+  .task-delete:focus-visible,
+  .task-focus:focus-visible,
+  .task-rename:focus-visible,
+  .task-rename-save:focus-visible,
+  .task-rename-cancel:focus-visible,
+  .task-rename-input:focus-visible {
+    outline-color: var(--porcelain);
+  }
+
+  .account-rail .action-danger {
+    color: var(--signal);
+  }
+
+  .confirmation-danger {
+    background: #7c1d18;
+    border-color: var(--porcelain);
+  }
+
+  .bootstrap-ticket > .confirmation-error {
+    color: var(--signal);
+  }
+
+  .confirmation-field .bootstrap-dialog-input[aria-invalid="true"] {
+    border-color: var(--signal);
+    box-shadow: inset 0 0 0 1px var(--signal);
+  }
+
+  :root:not([data-dial-theme]) {
+    --dial-page: var(--platform-deep);
+    --dial-surface: var(--platform);
+    --dial-text: var(--porcelain);
+    --dial-secondary-text: var(--subtle);
+  }
+
+  :root:not([data-dial-theme]) .range-bar button[aria-pressed="true"] {
+    background: var(--ticket);
+    color: var(--platform-deep);
+  }
+
+  :root:not([data-dial-theme]) .now-line {
+    color: var(--ticket);
+  }
 }

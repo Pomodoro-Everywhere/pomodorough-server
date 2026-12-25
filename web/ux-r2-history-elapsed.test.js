@@ -42,17 +42,17 @@ async function finishedEarly(t) {
 }
 
 function historyRows(current) {
-  return [...current.elements.historyList.querySelectorAll(".history-item")];
+  return [...current.elements.finishedList.querySelectorAll(".finished-row")];
 }
 
 function historyRowText(row) {
   return {
-    status: row.querySelector(".history-status")?.textContent ?? row.textContent,
-    duration: row.querySelector(".history-duration").textContent
+    title: row.querySelector(".what").textContent,
+    duration: row.querySelector(".long").textContent
   };
 }
 
-test("an early Finish shows its real time in the history row and the task total", async (t) => {
+test("an early Finish shows its real time in the Today finished row and the task total", async (t) => {
   const { current, taskId } = await finishedEarly(t);
   const row = current.state.history.find((item) => item.status === "completed");
   assert.equal(row.elapsedMs, SEVEN_MINUTES_MS);
@@ -61,16 +61,14 @@ test("an early Finish shows its real time in the history row and the task total"
   const rendered = historyRows(current);
   assert.equal(rendered.length, 1);
   assert.equal(historyRowText(rendered[0]).duration, "7 min");
-  assert.match(rendered[0].textContent, /Finished early/);
   assert.doesNotMatch(rendered[0].textContent, /25 min/);
 
   const model = current.use.getWorkspaceReadModel();
   assert.equal(model.cadence.completedFocusToday, 1);
   assert.equal(model.cadence.completedFocusTodayElapsedMs, SEVEN_MINUTES_MS);
   assert.deepEqual(model.tasks.completedFocusTodayByTask[taskId], { count: 1, elapsedMs: SEVEN_MINUTES_MS });
-  const stats = [...rowFor(current.elements, taskId).querySelectorAll(".task-stat")];
-  assert.deepEqual(stats.map((cell) => cell.querySelector(".task-stat-value").textContent), ["1", "7 min"]);
-  assert.equal(stats[1].querySelector(".visually-hidden").textContent, "7 min spent today");
+  const marks = rowFor(current.elements, taskId).querySelector(".marks");
+  assert.equal(marks.getAttribute("aria-label"), "1 session");
 });
 
 
@@ -90,8 +88,8 @@ async function focusRunFor(t, current, startMs, minutes) {
   return at + 60_000;
 }
 
-function taskStats(current, taskId) {
-  return [...rowFor(current.elements, taskId).querySelectorAll(".task-stat-value")].map((cell) => cell.textContent);
+function taskMarks(current, taskId) {
+  return rowFor(current.elements, taskId).querySelector(".marks")?.getAttribute("aria-label") || "";
 }
 
 test("the Tasks screen shows each task's real time today from Core's elapsedMs", async (t) => {
@@ -119,9 +117,9 @@ test("the Tasks screen shows each task's real time today from Core's elapsedMs",
     [beta]: { count: 1, elapsedMs: 12 * 60_000 },
     [gamma]: { count: 0, elapsedMs: 0 }
   });
-  assert.deepEqual(taskStats(current, alpha), ["2", "11 min"]);
-  assert.deepEqual(taskStats(current, beta), ["1", "12 min"]);
-  assert.deepEqual(taskStats(current, gamma), ["0", "0 min"]);
+  assert.equal(taskMarks(current, alpha), "2 sessions");
+  assert.equal(taskMarks(current, beta), "1 session");
+  assert.equal(taskMarks(current, gamma), "");
 });
 
 
@@ -145,7 +143,6 @@ for (const [name, elapsed] of [["without the field", undefined], ["with an expli
     const rendered = historyRows(current);
     assert.equal(rendered.length, 1);
     assert.equal(historyRowText(rendered[0]).duration, "25 min");
-    assert.match(rendered[0].textContent, /Completed/);
     assert.equal(current.use.getWorkspaceReadModel().cadence.completedFocusTodayElapsedMs, PLANNED_MS);
 
     assert.equal(await current.use.issueCommand("start", { phase: "focus" }), true);

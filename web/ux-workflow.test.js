@@ -164,30 +164,27 @@ async function taskPage(t, timerStatus = null) {
   return current;
 }
 
-test("today survives backlog collapse and search still finds the other task", async (t) => {
+test("planning for today, estimating, and completing a task work on Today", async (t) => {
   const { document, elements, state } = await taskPage(t);
   const row = () => document.querySelector(".task-name").closest("[data-task-id]");
   const id = row().dataset.taskId;
   const other = state.tasks.find((task) => task.id !== id);
   assert.equal(row().querySelector(".task-extra").hidden, true);
-  row().querySelector(".task-more").click();
   row().querySelector(".task-pin").click();
-  await waitFor(() => state.taskPlanning.plans?.[id]?.day, "pinned task");
-  elements.toggleBacklog.click();
-  assert.equal(document.querySelectorAll(".task-name").length, 1);
-  assert.equal(row().dataset.taskId, id);
-  row().querySelector(".task-estimate").click();
+  await waitFor(() => state.taskPlanning.plans?.[id]?.day, "planned task");
+  assert.equal(elements.taskList.querySelector(`[data-task-id="${id}"]`) !== null, true);
+  assert.equal(elements.laterTaskList.querySelector(`[data-task-id="${other.id}"]`) !== null, true);
+  const plannedRow = () => elements.taskList.querySelector(`[data-task-id="${id}"]`);
+  plannedRow().querySelector(".task-more").click();
+  plannedRow().querySelector(".task-estimate").click();
   assert.equal(document.activeElement, elements.estimateInput);
   elements.estimateInput.value = "2.5";
   elements.estimateForm.requestSubmit();
   assert.equal(elements.estimateError.hidden, false);
   elements.estimateInput.value = "4";
   elements.estimateForm.requestSubmit();
-  await waitFor(() => row().textContent.includes("0 of 4"), "task estimate");
-  elements.taskSearch.value = other.title;
-  elements.taskSearch.dispatchEvent(new document.defaultView.Event("input"));
-  assert.equal(row().dataset.taskId, other.id);
-  row().querySelector(".task-complete").click();
+  await waitFor(() => plannedRow().querySelector(".marks")?.getAttribute("aria-label") === "0 of 4 sessions", "task estimate");
+  elements.laterTaskList.querySelector(`[data-task-id="${other.id}"] .task-complete`).click();
   await waitFor(() => state.taskPlanning.pending[other.id], "completion saved");
   assert.equal(state.taskPlanning.edits[other.id].done, true);
 });
@@ -214,20 +211,19 @@ test("paused focus reassignment asks first and ignores an answer for a replaced 
   assert.deepEqual(calls, [[id, true], [id, false]]);
 });
 
-test("history keeps deleted tasks readable but disables repeat and shows interruption detail", async (t) => {
-  const { view, state, elements, document } = await taskPage(t);
-  state.history = [{ phase: "focus", status: "cancelled", taskId: otherTask,
-    endedAt: new Date().toISOString(), elapsedMs: 120000, plannedDurationMs: 1_500_000 }];
+test("finished sessions today keep deleted tasks readable and omit cancelled runs", async (t) => {
+  const { view, state, elements } = await taskPage(t);
+  state.history = [
+    { phase: "focus", status: "cancelled", taskId: otherTask,
+      endedAt: new Date().toISOString(), elapsedMs: 120000, plannedDurationMs: 1_500_000 },
+    { phase: "focus", status: "completed", taskId: otherTask,
+      completedAt: new Date().toISOString(), elapsedMs: 120000, plannedDurationMs: 1_500_000 }
+  ];
   view.renderHistory();
-  const repeat = document.querySelector(".repeat-session");
-  assert.ok(repeat.disabled);
-  assert.equal(repeat.textContent, "Task unavailable");
-  const block = document.querySelector(".session-block");
-  block.click();
-  assert.match(elements.sessionDetail.textContent, /Cancelled/);
-  assert.doesNotMatch(elements.sessionDetail.textContent, /–/);
-  assert.match(elements.sessionDetail.textContent, /Deleted task/);
-  assert.equal(block.getAttribute("aria-pressed"), "true");
+  const rows = [...elements.finishedList.querySelectorAll(".finished-row")];
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].querySelector(".what").textContent, /Deleted task/);
+  assert.equal(rows[0].querySelector(".long").textContent, "2 min");
 });
 
 test("cycle progress has one visual cue and a spoken count", async (t) => {
@@ -330,37 +326,27 @@ function finishedSession(date, overrides = {}) {
     completedAt: date.toISOString(), plannedDurationMs: 1_500_000, elapsedMs: 35_000, ...overrides };
 }
 
-test("History fits short sessions, switches to full day and filters by a week bar", async (t) => {
+test("Today finished sessions show only today's completed focus and expand earlier sessions", async (t) => {
   const { state, elements, view } = await taskPage(t);
   const today = new Date();
-  today.setHours(12, 15, 0, 0);
+  today.setHours(9, 15, 0, 0);
+  const today2 = new Date(today.getTime() + 3_600_000);
+  const today3 = new Date(today.getTime() + 7_200_000);
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  state.history = [finishedSession(today), finishedSession(yesterday, { elapsedMs: 300_000 }),
-    finishedSession(yesterday, { status: "cancelled" })];
-  view.setupScreenNavigation();
-  elements.historyTab.click();
+  state.history = [
+    finishedSession(today, { elapsedMs: 1_500_000 }),
+    finishedSession(today2, { elapsedMs: 1_200_000 }),
+    finishedSession(today3, { elapsedMs: 600_000 }),
+    finishedSession(yesterday, { elapsedMs: 300_000 }),
+    finishedSession(today, { status: "cancelled" })
+  ];
   view.renderHistory();
-  assert.equal(elements.historyScreen.hidden, false);
-  assert.equal(elements.tasksScreen.hidden, true);
-  assert.equal(elements.timerScreen.hidden, true);
-  assert.equal(elements.historyCount.textContent, "003");
-  assert.match(elements.dailySummary.textContent, /35 s.*1/);
-  assert.equal(elements.dayChart.querySelector("button").style.inlineSize, "100%");
-  assert.notEqual(elements.dayAxis.firstChild.textContent, elements.dayAxis.lastChild.textContent);
-  elements.fullDay.click();
-  assert.equal(elements.dayAxis.lastChild.textContent, "24:00");
-  assert.ok(parseFloat(elements.dayChart.querySelector("button").style.inlineSize) < 1);
-  const days = elements.weekTrend.querySelectorAll("button");
-  assert.equal(days.length, 7);
-  assert.equal(days[5].querySelector("meter").value, 300_000);
-  days[5].click();
-  assert.equal(elements.historyDay.value, history.dayKey(yesterday));
-  assert.equal(days[5].getAttribute("aria-pressed"), "true");
-  assert.equal(elements.historyCount.textContent, "002");
-  assert.match(elements.dailySummary.textContent, /5 min.*1/);
-  elements.allSessions.click();
-  assert.equal(elements.historyCount.textContent, "003");
+  assert.equal(elements.finishedSection.hidden, false);
+  assert.equal(elements.finishedList.querySelectorAll(".finished-row").length, 2);
+  assert.equal(elements.showEarlierSessions.hidden, false);
+  elements.showEarlierSessions.click();
+  assert.equal(elements.finishedList.querySelectorAll(".finished-row").length, 3);
 });
 
 test("Use next keeps the paused session and task completion unchanged", async (t) => {

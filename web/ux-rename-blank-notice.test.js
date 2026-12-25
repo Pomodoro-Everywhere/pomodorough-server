@@ -30,7 +30,7 @@ async function renameBlank(current, title) {
   pressEnter(current, beginRename(current, title, "   "));
   await settle();
   assert.equal(shownNotice(current), BLANK);
-  assert.equal(current.elements.taskList.querySelector(".task-rename-input"), null, "the blank edit ended");
+  assert.equal(current.document.querySelector(".task-rename-input"), null, "the blank edit ended");
 }
 
 // Enter on `draft`, then waits until the rename intent was sent.
@@ -161,12 +161,12 @@ test("R55-W06 a rename that lands keeps the refused-title notice of another open
   assert.equal(rowOf(current, "Zulu").querySelector(".task-rename-input")?.value, "€".repeat(171), "the edit stays open");
 });
 
-// The composer's own answer is kept: an added task clears the notice too.
+// An added task via typed start clears the blank-rename notice too.
 test("R55-W06 an added task still clears the blank-rename notice", async (t) => {
   const current = await mergeFixture(t);
   await renameBlank(current, "Mid task");
-  current.elements.taskInput.value = "Fresh task";
-  current.elements.taskForm.requestSubmit();
+  current.elements.typedStartInput.value = "+ Fresh task";
+  current.elements.typedStartForm.requestSubmit();
   await waitFor(() => titles(current).includes("Fresh task"), "the added task");
   await settle();
   assertNoticeCleared(current);
@@ -197,11 +197,12 @@ test("R55-W06 the blank notice stays while an add waits", async (t) => {
   const current = await mergeFixture(t);
   await renameBlank(current, "Mid task");
   current.state.actionLocked = true;
-  current.elements.taskInput.value = "Fresh task";
-  current.elements.taskForm.requestSubmit();
+  current.elements.typedStartInput.value = "+ Fresh task";
+  current.elements.typedStartForm.requestSubmit();
   await settle();
   assert.equal(shownNotice(current), BLANK, "nothing was added yet");
   current.state.actionLocked = false;
+  current.elements.typedStartForm.requestSubmit();
   await waitFor(() => titles(current).includes("Fresh task"), "the added task");
   await settle();
   assertNoticeCleared(current);
@@ -211,8 +212,8 @@ test("R55-W06 a refused add keeps the blank notice", async (t) => {
   const current = await mergeFixture(t);
   await renameBlank(current, "Mid task");
   current.state.logoutRecoveryRequired = true;
-  current.elements.taskInput.value = "Fresh task";
-  current.elements.taskForm.requestSubmit();
+  current.elements.typedStartInput.value = "+ Fresh task";
+  current.elements.typedStartForm.requestSubmit();
   await settle();
   assert.equal(titles(current).includes("Fresh task"), false, "the add was refused");
   assert.equal(shownNotice(current), BLANK);

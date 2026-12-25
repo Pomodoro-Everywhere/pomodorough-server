@@ -40,14 +40,11 @@ test("PWA-17 completed instruction drops 'Stop the sound' once no sound rings", 
   assert.equal(current.elements.timerInstruction.textContent, "Run complete. Start another.");
 });
 
-test("PWA-21 history status follows the phase inline and the task context sits below", async (t) => {
+test("PWA-21 finished focus today shows time, task title, and duration on Today", async (t) => {
   const current = await completedRun(t);
-  const row = current.elements.historyList.querySelector(".history-item");
-  const label = row.querySelector(".history-phase");
-  const parts = [...label.children].map((child) => child.className);
-  assert.deepEqual(parts, ["history-status", "history-task", "text-button repeat-session"]);
-  assert.match(label.querySelector(".history-status").textContent, /^ \/ \S/);
-  assert.equal(label.querySelector(".history-task").textContent, "Alpha");
+  const row = current.elements.finishedList.querySelector(".finished-row");
+  assert.equal(row.querySelector(".what").textContent, "Alpha");
+  assert.match(row.querySelector(".long").textContent, /\d+ min/);
 });
 
 // Chromium moves focus to the page body at the moment a focused control
@@ -134,11 +131,11 @@ test("PWA-20 a bank control that stays shown keeps keyboard focus", async (t) =>
 
 test("PWA-20 focus outside the bank stays put when Cancel hides", async (t) => {
   const current = await timerBank(t, { underway: true });
-  const { cancelButton, taskInput } = current.elements;
-  taskInput.focus();
-  assert.equal(current.document.activeElement, taskInput);
+  const { cancelButton, typedStartInput } = current.elements;
+  typedStartInput.focus();
+  assert.equal(current.document.activeElement, typedStartInput);
   assert.equal(await current.use.cancelAndClearTimer(), true);
   current.view.render();
   assert.equal(cancelButton.hidden, true);
-  assert.equal(current.document.activeElement, taskInput);
+  assert.equal(current.document.activeElement, typedStartInput);
 });

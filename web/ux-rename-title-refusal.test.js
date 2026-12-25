@@ -179,10 +179,10 @@ test("R55-W10 a refusal does not take back focus that left the row", async (t) =
     .then(() => current.core.taskIdentity({ title }));
   press(current, beginRename(current, "Mid task", "​"), "Enter");
   await waitFor(() => typeof answer === "function", "the identity request");
-  current.elements.taskInput.focus();
+  current.elements.typedStartInput.focus();
   answer();
   await settle(20);
-  assert.equal(current.document.activeElement, current.elements.taskInput);
+  assert.equal(current.document.activeElement, current.elements.typedStartInput);
   assert.equal(editorOf(current, "Mid task").value, "​");
   assert.equal(shownNotice(current), EMPTY_NOTICE);
   assert.deepEqual(current.reports, []);

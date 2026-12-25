@@ -516,26 +516,26 @@ function viewFixture(overrides = {}) {
   return { current, document, elements, host, use, view };
 }
 
-test("view renders accessible navigation, history, tasks, profile, and sync state", () => {
-  const timerButton = Object.assign(element(), { dataset: { screenButton: "timer" } });
-  const taskButton = Object.assign(element(), { dataset: { screenButton: "tasks" } });
-  const fixture = viewFixture({ screenButtons: [timerButton, taskButton], state: {
-    activeScreen: "tasks", deviceId: "device-ABcd", tasks: [{ id: "task-1", title: "Deep work" }],
+test("view renders accessible Today, Mountains, Settings, tasks, profile, and sync state", () => {
+  const fixture = viewFixture({ state: {
+    activeScreen: "settings", deviceId: "device-ABcd", tasks: [{ id: "task-1", title: "Deep work" }],
     history: [{ phase: "focus", status: "completed", taskId: "task-1", completedAt: new Date().toISOString(), plannedDurationMs: 60000 }],
     pending: [{ id: "queued" }], user: { id: "user-1", avatarUrl: "https://example.test/avatar.png" }
   } });
-  fixture.elements.taskForm.submitButton = element();
+  fixture.elements.todayScreen = element();
+  fixture.elements.mountainsScreen = element();
+  fixture.elements.settingsScreen = element();
   fixture.view.renderScreens();
   fixture.view.renderDeviceMark();
   fixture.view.renderHistory();
   fixture.view.renderTasks();
   fixture.view.renderProfile();
   fixture.view.renderSyncStatus();
-  assert.equal(fixture.elements.timerScreen.hidden, true);
-  assert.equal(taskButton["aria-selected"], "true");
+  assert.equal(fixture.elements.todayScreen.hidden, true);
+  assert.equal(fixture.elements.mountainsScreen.hidden, true);
+  assert.equal(fixture.elements.settingsScreen.hidden, false);
   assert.equal(fixture.elements.deviceMark.textContent, "ABCD");
-  assert.equal(fixture.elements.historyCount.textContent, "001");
-  assert.equal(fixture.elements.taskCount.textContent, "01");
+  assert.equal(fixture.elements.taskList.children.length, 1);
   assert.equal(fixture.elements.profileAvatar.src, "https://example.test/avatar.png");
   assert.equal(fixture.elements.syncStatus.dataset.state, "loading");
 });
@@ -560,18 +560,17 @@ test("view hides an unreachable profile photo until the session carries a new li
   assert.equal(fixture.elements.profileAvatar.src, "https://example.test/avatar-2.png");
 });
 
-test("view keyboard navigation and connectivity handlers preserve ownership boundaries", async () => {
-  const timerButton = Object.assign(element(), { dataset: { screenButton: "timer" } });
-  const taskButton = Object.assign(element(), { dataset: { screenButton: "tasks" } });
+test("view screen activation and connectivity handlers preserve ownership boundaries", async () => {
   const calls = [];
-  const fixture = viewFixture({ screenButtons: [timerButton, taskButton], use: {
+  const fixture = viewFixture({ use: {
     database: () => ({}), tabId: () => "tab-1", needsBootstrapResolution: () => false,
     replayPendingTaskDeletions: () => {},
     scheduleSync: (...args) => calls.push(["sync", ...args]), handleOnline: () => calls.push("online"), handleOffline: () => calls.push("offline")
   } });
-  fixture.view.handleScreenKeydown({ currentTarget: timerButton, key: "ArrowRight", preventDefault: () => calls.push("prevented") });
-  assert.equal(fixture.current.activeScreen, "tasks");
-  assert.equal(taskButton.focused, true);
+  fixture.view.activateScreen("mountains");
+  assert.equal(fixture.current.activeScreen, "mountains");
+  fixture.view.activateScreen("tasks");
+  assert.equal(fixture.current.activeScreen, "today");
   fixture.view.setupConnectivityEvents();
   fixture.document.visibilitychange();
   assert.deepEqual(calls.at(-1), ["sync", 0, true]);

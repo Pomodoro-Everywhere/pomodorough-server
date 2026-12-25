@@ -93,8 +93,11 @@
   async function executeStartFocus(view, parsed) {
     const context = view.use.captureAccountContext();
     if (parsed.task) {
+      await view.flushTaskDeletion?.();
+      const attempt = view.taskTitleAttempt?.();
       if (parsed.task.isNew) {
         if (!await view.use.addTask(parsed.task.title)) return false;
+        view.clearBlankTaskTitle?.(attempt);
       } else {
         await reopenIfDone(view, parsed.task.taskId, context);
         if (view.state.selectedTaskId !== parsed.task.taskId) {
@@ -124,15 +127,21 @@
 
   async function executePlan(view, parsed) {
     if (!parsed.task) return false;
+    await view.flushTaskDeletion?.();
+    const attempt = view.taskTitleAttempt?.();
     const context = view.use.captureAccountContext();
     if (parsed.task.isNew) {
       if (!await view.use.issueTaskOperation("upsert", { title: parsed.task.title })) return false;
+      view.clearBlankTaskTitle?.(attempt);
+      view.clearTaskNotice?.();
     } else {
       await reopenIfDone(view, parsed.task.taskId, context);
     }
-    await taskPlanning.mutatePlan(view, context, {
+    const action = {
       type: "plan", taskId: parsed.task.taskId, position: parsed.position || "last", anchorTaskId: null
-    }, todayKey());
+    };
+    if (typeof view.mutateDayPlan === "function") await view.mutateDayPlan(action);
+    else await taskPlanning.mutatePlan(view, context, action, todayKey());
     view.render?.();
     return true;
   }

@@ -136,7 +136,7 @@ async function tab(environment) {
   const ordered = ["shared-core-metadata.js", "shared-core.js", "sync-core.js", "sync-authority.js", "sync-storage-uuid.js",
     "workspace-core.js", "workspace-transaction.js", "sync-storage.js",
     "app-runtime.js", "account-operation.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
-    "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "app-view.js"];
+    "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "today-view.js", "app-view.js"];
   for (const name of ordered) vm.runInContext(source(name), context, { filename: root + "/web/" + name });
   const bytes = fs.readFileSync(root + "/web/pomodorough_core.wasm");
   const metadata = require(root + "/web/shared-core-metadata.js");

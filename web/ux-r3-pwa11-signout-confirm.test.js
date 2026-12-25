@@ -15,8 +15,8 @@ async function workspaceWithPendingTask(t) {
   } });
   await waitFor(() => !current.state.bootstrapBlocked && !current.state.actionLocked, "the workspace to open");
   current.control.online = false;
-  current.element("taskInput").value = "Alpha";
-  current.element("taskForm").dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  current.element("typedStartInput").value = "+ Alpha";
+  current.element("typedStartForm").dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   await waitFor(() => current.state.tasks.some((task) => task.title === "Alpha"), "the task to appear");
   await waitFor(() => current.state.actionLocked === false, "the add to settle");
   return { current, nativeAsks };

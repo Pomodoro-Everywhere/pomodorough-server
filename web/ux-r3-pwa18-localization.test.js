@@ -55,20 +55,21 @@ async function openPublicPage(t, name, userAgent = "PomodoroughTest/1.0") {
   return { window, document: window.document, requests };
 }
 
-test("PWA-18 app minute units and the screen navigation label are localized", () => {
+test("PWA-18 app minute units and Today controls are localized", () => {
   const dom = new JSDOM(read("app.html"));
   const { document } = dom.window;
   createI18n({ catalogs, locale: "ar-XB" }).applyDocument(document);
   const units = [...document.querySelectorAll(".minute-unit")];
   assert.ok(units.length >= 3, "every duration stepper has a unit");
   for (const unit of units) assert.equal(unit.textContent, catalogs["ar-XB"]["pattern.minuteUnit"]);
-  assert.equal(document.querySelector(".screen-nav").getAttribute("aria-label"), catalogs["ar-XB"]["nav.screens"]);
+  assert.equal(document.getElementById("settingsButton").getAttribute("aria-label"), catalogs["ar-XB"]["settings.title"]);
+  assert.equal(document.getElementById("typedStartInput").getAttribute("placeholder"), catalogs["ar-XB"]["typedStart.placeholder"]);
   dom.window.close();
 });
 
 test("PWA-18 the landing page has no English left in the pseudolocale", async (t) => {
   const { document, requests } = await openPublicPage(t, "index.html");
-  assert.deepEqual(requests, ["/locales/en.json?v=22", "/locales/ar-XB.json?v=22"]);
+  assert.deepEqual(requests, ["/locales/en.json?v=23", "/locales/ar-XB.json?v=23"]);
   assert.equal(document.documentElement.dir, "rtl");
   assert.deepEqual(englishTextNodes(document), []);
   assert.equal(document.title, catalogs["ar-XB"]["landing.documentTitle"]);

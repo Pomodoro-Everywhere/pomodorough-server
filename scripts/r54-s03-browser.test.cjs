@@ -106,6 +106,7 @@ async function deferSignOut(session) {
   await context.route("**/api/v1/me", (route) => route.fulfill({ status: 503, body: "Unavailable" }));
   await page.reload();
   await page.waitForFunction(() => PomodoroughAppTest.state.offlineOwnerMode);
+  await page.locator("#settingsButton").click();
   await page.locator("#logoutButton").click();
   await page.waitForURL(onChooser);
   await context.unroute("**/api/v1/me");

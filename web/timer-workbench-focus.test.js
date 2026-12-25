@@ -28,5 +28,5 @@ test("S70 timer workbench is programmatically focusable for the skip link", () =
 test("S70 focusing the workbench does not add it to the tab order", () => {
   const tag = workbenchTag();
   assert.doesNotMatch(tag, /\btabindex="0"/);
-  assert.match(html, /<div id="timerScreen"[^>]*role="tabpanel"[^>]*>/);
+  assert.match(html, /<div id="todayScreen"[^>]*>/);
 });

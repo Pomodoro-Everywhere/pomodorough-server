@@ -54,7 +54,20 @@ function fixture(t, locale) {
     bootstrapDialogView: (input) => input,
     confirmationFor: () => ({ title: "Confirm", message: "Apply?", confirmLabel: "Apply" })
   };
-  const use = { tr: (...args) => i18n.t(...args), controlsBlocked: () => false, deleteTask: () => {} };
+  const use = {
+    tr: (...args) => i18n.t(...args), controlsBlocked: () => false, deleteTask: () => {},
+    historyDateMs: (item) => Date.parse(item.completedAt || item.endedAt || ""),
+    getWorkspaceReadModel: () => ({
+      tasks: {
+        completedFocusTodayByTask: Object.fromEntries(
+          (state.tasks || []).map((task) => [
+            task.id,
+            { count: (state.history || []).filter((item) => item.taskId === task.id && item.phase === "focus").length, elapsedMs: 0 }
+          ])
+        )
+      }
+    })
+  };
   const view = appView.create({ state, external: { host: dom.window, elements, syncCore }, use });
   return { document, elements, state, syncCore, view };
 }
@@ -110,15 +123,19 @@ test("R43-S08 ar-XB renders submitting confirmation label from resources", (t) =
   assert.notEqual(f.elements.bootstrapConfirm.textContent, ENGLISH.applying);
 });
 
-test("R43-S08 ar-XB exposes mobile task labels from resources, not raw English", (t) => {
+test("R43-S08 ar-XB exposes localized task session marks from resources, not raw English", (t) => {
   const f = fixture(t, "ar-XB");
+  const now = new Date().toISOString();
+  f.state.ready = true;
   f.state.tasks = [{ id: "a", title: "a" }];
+  f.state.history = [
+    { phase: "focus", status: "completed", taskId: "a", completedAt: now, plannedDurationMs: 1_500_000 },
+    { phase: "focus", status: "completed", taskId: "a", completedAt: now, plannedDurationMs: 1_500_000 }
+  ];
   f.view.renderTasks();
-  const stats = [...f.elements.taskList.querySelectorAll(".task-stat")];
-  assert.equal(stats.length, 2);
-  assert.deepEqual(stats.map((el) => el.getAttribute("data-stat-label")),
-    [pseudo(ENGLISH.finished), pseudo(ENGLISH.time)]);
-  for (const el of stats) assert.ok(!["Finished", "Time"].includes(el.getAttribute("data-stat-label")));
+  const marks = f.elements.taskList.querySelector(".marks");
+  assert.equal(marks.getAttribute("aria-label"), catalogs["ar-XB"]["tasks.sessionsDone"].replace("{count}", "2"));
+  assert.ok(!marks.getAttribute("aria-label").includes("sessions"));
 });
 
 test("R43-S08 mobile stylesheet carries no hardcoded English stat labels", () => {
@@ -136,8 +153,13 @@ test("R43-S08 English locale keeps exact recovery and mobile strings", (t) => {
   f.state.bootstrapSubmitting = true;
   renderDialog(f, failedView({ failed: false, confirming: true }));
   assert.equal(f.elements.bootstrapConfirm.textContent, ENGLISH.applying);
+  const now = new Date().toISOString();
+  f.state.ready = true;
   f.state.tasks = [{ id: "a", title: "a" }];
+  f.state.history = [
+    { phase: "focus", status: "completed", taskId: "a", completedAt: now, plannedDurationMs: 1_500_000 },
+    { phase: "focus", status: "completed", taskId: "a", completedAt: now, plannedDurationMs: 1_500_000 }
+  ];
   f.view.renderTasks();
-  assert.deepEqual([...f.elements.taskList.querySelectorAll(".task-stat")]
-    .map((el) => el.getAttribute("data-stat-label")), [ENGLISH.finished, ENGLISH.time]);
+  assert.equal(f.elements.taskList.querySelector(".marks").getAttribute("aria-label"), "2 sessions");
 });

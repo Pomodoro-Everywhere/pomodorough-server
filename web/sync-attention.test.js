@@ -134,19 +134,15 @@ test("Settings goes to the timer settings when sync is healthy", async (t) => {
   assert.equal(current.document.activeElement, page.durationForm.querySelector("summary"));
 });
 
-test("Settings brings back the hidden controls during a running focus before it moves focus", async (t) => {
+test("Settings opens from a running focus and moves focus to timer settings", async (t) => {
   const current = await viewFixture(t, "running");
   current.view.setupSettingsEvents();
-  current.state.activeScreen = "timer";
+  current.state.activeScreen = "today";
   current.view.render();
   await settle();
-  const { body } = current.document;
-  assert.equal(body.classList.contains("immersive"), true);
-  let immersiveWhenHandled = null;
   const button = current.document.getElementById("settingsButton");
-  button.addEventListener("click", () => { immersiveWhenHandled = body.classList.contains("immersive"); });
   button.click();
-  assert.equal(immersiveWhenHandled, false);
-  assert.equal(body.classList.contains("immersive"), false);
+  assert.equal(current.elements.settingsScreen.hidden, false);
+  assert.equal(current.elements.todayScreen.hidden, true);
   assert.equal(current.document.activeElement, current.document.querySelector("#durationForm summary"));
 });

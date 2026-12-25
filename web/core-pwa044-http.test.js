@@ -67,10 +67,10 @@ test("Core 0.44 real Go HTTP Start and terminal Finish survive lost response, ex
     const response = await fetch(server.url + url, { ...input,
       headers: { ...input.headers, Authorization: `Bearer ${server.accessToken}` } });
     const responseRaw = await response.clone().text();
-    if (url === "/api/v1/task-completions") {
+    if (url === "/api/v1/task-completions" || url === "/api/v1/task-plans") {
       assert.equal(response.status, 200, responseRaw);
       assert.equal(input.headers["X-Pomodorough-Account-Incarnation"], user.accountIncarnation);
-      completions.push(JSON.parse(input.body));
+      if (url === "/api/v1/task-completions") completions.push(JSON.parse(input.body));
       return response;
     }
     requests.push({ url, body: input.body, status: response.status, responseRaw });
