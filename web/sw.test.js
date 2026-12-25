@@ -12,7 +12,7 @@ const landingSource = fs.readFileSync(path.join(webDirectory, "index.html"), "ut
 const appSource = fs.readFileSync(path.join(webDirectory, "app.html"), "utf8");
 const applicationScriptFiles = [
   "app.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
-  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js",
+  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js",
   "app-view.js"
 ];
 const appCompositionSource = fs.readFileSync(path.join(webDirectory, "app.js"), "utf8");
@@ -103,16 +103,16 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 });
 
 test("shell entry assets use cache-busting version URLs", () => {
-  for (const [asset, version] of [["app.css", 54], ["dial-spec.css", 1], ["dial.css", 2]]) {
+  for (const [asset, version] of [["app.css", 55], ["dial-spec.css", 1], ["dial.css", 2]]) {
     assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=${version}"`));
     assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=${version}"`));
   }
   assert.match(appSource, /\/app\.js\?v=56/);
   assert.match(workerSource, /\/app\.js\?v=56/);
   assert.match(appSource, /\/shared-core-metadata\.js\?v=13/);
-  assert.match(appSource, /\/shared-core\.js\?v=8/);
+  assert.match(appSource, /\/shared-core\.js\?v=9/);
   assert.match(workerSource, /\/shared-core-metadata\.js\?v=13/);
-  assert.match(workerSource, /\/shared-core\.js\?v=8/);
+  assert.match(workerSource, /\/shared-core\.js\?v=9/);
   assert.doesNotMatch(workerSource, /aec9688661f39b92f21de8a26231419f0a2839ab7629bd158af5a46d49632ddf/);
   assert.match(appScriptSource, /sharedCoreHost\.SharedCore\.load/);
   assert.match(appCompositionSource,
@@ -124,22 +124,22 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(appScriptSource, /\.taskIdentity\(/);
   assert.match(appSource, /\/sync-core\.js\?v=33/);
   assert.match(workerSource, /\/sync-core\.js\?v=33/);
-  assert.match(appSource, /\/sync-storage\.js\?v=39/);
-  assert.match(workerSource, /\/sync-storage\.js\?v=39/);
-  assert.match(appSource, /\/i18n\.js\?v=22/);
-  for (const asset of ["/i18n.js?v=22", "/locales/en.json?v=21", "/locales/ar-XB.json?v=21"]) {
+  assert.match(appSource, /\/sync-storage\.js\?v=40/);
+  assert.match(workerSource, /\/sync-storage\.js\?v=40/);
+  assert.match(appSource, /\/i18n\.js\?v=23/);
+  for (const asset of ["/i18n.js?v=23", "/locales/en.json?v=22", "/locales/ar-XB.json?v=22"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
     "app-state.js": 15, "app-storage.js": 17, "app-actions.js": 17, "app-sync.js": 13,
-    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "app-view.js": 42
+    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "app-view.js": 43
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v120-/);
+  assert.match(workerSource, /pomodorough-shell-v121-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

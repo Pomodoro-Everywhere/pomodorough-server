@@ -99,6 +99,10 @@
       return this.call("timer.breakLength.v1", input);
     }
 
+    parseStart(input) {
+      return this.call("start.parse.v1", input);
+    }
+
     tickHlc(input) {
       const value = this.call("hlc.tick.v1", input);
       this.#validateHlcTick(value);

@@ -388,6 +388,10 @@
     return callWorkspaceCore("timer.breakLength.v1", input);
   }
 
+  function parseStart(input) {
+    return callWorkspaceCore("start.parse.v1", input);
+  }
+
   function sharedCoreAdapter(input, method, message) {
     const adapter = input?.sharedCore || sharedCore;
     if (!adapter || typeof adapter[method] !== "function") throw new Error(message);
@@ -2046,6 +2050,7 @@
     captureResolution,
     clearBootstrapGate,
     breakLength,
+    parseStart,
     finishAppliedPlan,
     guardedMutation,
     invalidateForeignResolution,

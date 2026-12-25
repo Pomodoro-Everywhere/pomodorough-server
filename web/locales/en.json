@@ -414,5 +414,16 @@
   "flow.local": "Only on this device. Focus keeps counting past zero until you finish it.",
   "flow.label": "Flow",
   "flow.reached": "Planned time reached. Still counting.",
-  "flow.elapsedLabel": "{minutes} minutes {seconds} seconds past plan, Flow, {status}"
+  "flow.elapsedLabel": "{minutes} minutes {seconds} seconds past plan, Flow, {status}",
+  "typedStart.label": "Type to start",
+  "typedStart.placeholder": "Type to start, for example 50 taxes",
+  "typedStart.previewFocus": "{kind} {minutes} min",
+  "typedStart.previewFocusTask": "{kind} {minutes} min, {task}",
+  "typedStart.previewBreak": "{phase}, {minutes} min",
+  "typedStart.previewNext": "Next: {task}",
+  "typedStart.previewPlan": "Add to today: {task}",
+  "typedStart.previewSkip": "Skip",
+  "typedStart.missingTitle": "Type a task name",
+  "typedStart.timerActive": "A timer is already running.",
+  "typedStart.noActiveTimer": "No timer is running."
 }

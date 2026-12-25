@@ -323,7 +323,7 @@ function loadTaskProjection() {
   context.globalThis = context;
   for (const file of [
     "app-runtime.js", "account-operation.js", "app-state.js", "app-storage.js", "app-actions.js",
-    "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "app-view.js", "app.js"
+    "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "app-view.js", "app.js"
   ]) {
     const scriptPath = path.join(__dirname, file);
     vm.runInNewContext(fs.readFileSync(scriptPath, "utf8"), context, { filename: scriptPath });

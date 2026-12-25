@@ -21,6 +21,8 @@
     ? require("./sync-attention.js") : globalThis.PomodoroughSyncAttention;
   const deviceRole = typeof module === "object" && module.exports
     ? require("./device-role.js") : globalThis.PomodoroughDeviceRole;
+  const typedStart = typeof module === "object" && module.exports
+    ? require("./typed-start.js") : globalThis.PomodoroughTypedStart;
 
   const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
   const SKY_TRANSITION = dialFace.skyTransition();
@@ -210,9 +212,9 @@
     requires: [
       "controlsBlocked", "tr", "phaseLabel", "phaseShortLabel", "timerStatusLabel",
       "phaseConfig", "emptyTimer", "selectedDurationMs", "elapsedFor", "positiveNumber",
-      "clampNumber", "completedFocusCountForDay", "longBreakProgress", "historyDateMs",
+      "clampNumber", "completedFocusCountForDay", "longBreakProgress", "nextBreakPhase", "breakLengthMs", "historyDateMs",
       "activeCompletionAlertTimerId", "updateTimerCompletion", "startCompletionAlert",
-      "issueDurationOperation", "issueAutoStartOperation", "issueSelectedTaskOperation",
+      "issueDurationOperation", "issueAutoStartOperation", "issueSelectedTaskOperation", "issueTaskOperation",
       "persistSettings", "addTask", "deleteTask", "renameTask", "primeCompletionAlerts", "issueCommand",
       "finishTimer", "cancelAndClearTimer", "stopCompletionAlert", "logout", "deleteAccount",
       "closeRevisionStreamForIdentityChange", "clearLocalData", "redirectToLogin",
@@ -1470,6 +1472,7 @@
       this.renderCompletionLimit();
       this.syncWakeLock(status);
       this.roles?.render();
+      this.typedStart?.refresh();
     }
   }
 
@@ -3975,6 +3978,7 @@
       ...notice.actions()
     };
     timer.roles = new DeviceRoleView(state, external, use, view, timer.breaks);
+    timer.typedStart = typedStart?.install({ ...timer, render: () => view.renderTasks() });
     const installer = new ViewEventInstaller(state, external, use, view);
     return { render: new ViewRenderer(view).render, ...view, ...installer.actions() };
   }

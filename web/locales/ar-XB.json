@@ -436,5 +436,16 @@
   "flow.local": "‏⟦Önly ön thïs dëvïcë. Föcûs këëps cöûntïng pàst zërö ûntïl yöû fïnïsh ït.⟧‏",
   "flow.label": "‏⟦Flöw⟧‏",
   "flow.reached": "‏⟦Plànnëd tïmë rëàchëd. Stïll cöûntïng.⟧‏",
-  "flow.elapsedLabel": "‏⟦{minutes} mïnûtës {seconds} sëcönds pàst plàn, Flöw, {status}⟧‏"
+  "flow.elapsedLabel": "‏⟦{minutes} mïnûtës {seconds} sëcönds pàst plàn, Flöw, {status}⟧‏",
+  "typedStart.label": "‏⟦Typë tö stàrt⟧‏",
+  "typedStart.placeholder": "‏⟦Typë tö stàrt, för ëxàmplë 50 tàxës⟧‏",
+  "typedStart.previewFocus": "‏⟦{kind} {minutes} mïn⟧‏",
+  "typedStart.previewFocusTask": "‏⟦{kind} {minutes} mïn, {task}⟧‏",
+  "typedStart.previewBreak": "‏⟦{phase}, {minutes} mïn⟧‏",
+  "typedStart.previewNext": "‏⟦Nëxt: {task}⟧‏",
+  "typedStart.previewPlan": "‏⟦Ådd tö tödày: {task}⟧‏",
+  "typedStart.previewSkip": "‏⟦Skïp⟧‏",
+  "typedStart.missingTitle": "‏⟦Typë à tàsk nàmë⟧‏",
+  "typedStart.timerActive": "‏⟦Å tïmër ïs àlrëàdy rûnnïng.⟧‏",
+  "typedStart.noActiveTimer": "‏⟦Nö tïmër ïs rûnnïng.⟧‏"
 }

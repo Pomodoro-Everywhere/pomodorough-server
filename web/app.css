@@ -4122,3 +4122,73 @@ body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #c
 .action-bank[data-flow="true"] #finishButton {
   order: -1;
 }
+
+.typed-start {
+  width: 100%;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.typed-start-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  padding: 0.35rem 1rem;
+  border-radius: 24px;
+  background: var(--dial-surface);
+  color: var(--dial-text);
+  border: 1.5px solid color-mix(in srgb, var(--steel) 45%, transparent);
+}
+
+.typed-start-field:focus-within {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.typed-start-field input {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  outline: 0;
+}
+
+.typed-start-field input::placeholder {
+  color: var(--dial-secondary-text);
+  opacity: 1;
+}
+
+.typed-start-preview {
+  font-style: normal;
+  font-size: 0.9rem;
+  color: var(--dial-secondary-text);
+}
+
+.typed-start-matches {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.typed-start-match {
+  min-block-size: 36px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--steel) 55%, transparent);
+  background: var(--dial-surface);
+  color: var(--dial-text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+body[data-device-role="dial"] .typed-start,
+body[data-device-role="remote"] .typed-start {
+  display: none;
+}
