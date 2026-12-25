@@ -20,7 +20,10 @@ import (
 	"pomodorough/internal/store"
 )
 
-const googleIssuer = "https://accounts.google.com"
+const (
+	googleIssuer              = "https://accounts.google.com"
+	defaultAccountStreamLimit = 16
+)
 
 type Server struct {
 	cfg                     config.Config
@@ -83,7 +86,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),
 		clientIPs:               clientIPs,
 		accountLimiter:          newWindowRateLimiter(240, time.Minute),
-		streamLimiter:           newConcurrentLimiter(4),
+		streamLimiter:           newConcurrentLimiter(defaultAccountStreamLimit),
 		metrics:                 newRequestMetrics(),
 		oauthConfig: &oauth2.Config{
 			ClientID:     cfg.GoogleWebClientID,
