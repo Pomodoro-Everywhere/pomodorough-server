@@ -131,7 +131,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
-    "app-state.js": 16, "app-storage.js": 17, "app-actions.js": 17, "task-planning.js": 2, "app-sync.js": 14,
+    "app-state.js": 16, "app-storage.js": 17, "app-actions.js": 17, "task-planning.js": 3, "app-sync.js": 14,
     "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 3, "today-view.js": 1, "mountains-view.js": 2, "app-view.js": 47
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
@@ -139,7 +139,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v125-/);
+  assert.match(workerSource, /pomodorough-shell-v126-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

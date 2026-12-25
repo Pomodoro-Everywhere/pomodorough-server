@@ -206,8 +206,15 @@ async function openSession(browser) {
 async function keptWorkspace(page) {
   await page.locator("#typedStartInput").fill(`+ ${keptTask}`);
   await page.locator("#typedStartInput").press("Enter");
-  await page.waitForFunction((title) => PomodoroughAppTest.state.tasks.some((task) => task.title === title)
-    && PomodoroughAppTest.state.pendingTaskOperations.length === 0 && !PomodoroughAppTest.state.syncing, keptTask);
+  await page.waitForFunction((title) => {
+    const task = PomodoroughAppTest.state.tasks.find((item) => item.title === title);
+    const planning = PomodoroughAppTest.state.taskPlanning;
+    return Boolean(task) && PomodoroughAppTest.state.pendingTaskOperations.length === 0
+      && !PomodoroughAppTest.state.syncing
+      && PomodoroughAppTest.state.revision >= 2
+      && Boolean(planning?.plans?.[task.id])
+      && Object.keys(planning.pendingPlans || {}).length === 0;
+  }, keptTask);
   const before = await workspaceDump(page);
   assert.ok(before.includes(keptTask));
   return before;

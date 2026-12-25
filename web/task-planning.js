@@ -240,8 +240,9 @@
           const stored = request.result?.value;
           const value = ensurePlanFields(stored || migrate(host, ownerId));
           if (value.ownerId !== ownerId) throw new syncStorage.AccountOwnershipError();
+          const before = stored ? JSON.stringify(value) : null;
           if (mutate) mutate(value);
-          if (!stored || mutate) {
+          if (!stored || (mutate && JSON.stringify(value) !== before)) {
             value.version++;
             store.put({ key: KEY, value });
           }
