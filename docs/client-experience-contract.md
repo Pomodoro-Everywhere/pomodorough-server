@@ -34,6 +34,75 @@ Window chrome and inspector/sidebar presentation remain native to macOS, Windows
 
 The canonical/source timer is synchronization and history truth. A full-duration next phase shown after completion is presentation state and never changes the completed timer identity or status.
 
+## The dial and the brand
+
+Every client draws the timer dial from one source: `dial/dial-v1.json` in pomodorough-core. The Core generator turns it into each client's dial and brand constants (for the Web, `web/dial-spec.js` and `web/dial-spec.css`); clients never edit those files and never restate a dial colour, size, tick rule, sun or moon path, or motion timing by hand. A change to the dial is a change to the spec, regenerated for every client in the same release.
+
+The brand colours (platform, signal, ticket, mint, sky, porcelain, track, steel, muted, danger) come from the same spec. The public pages use the app's sky, dial and type, so the landing page and the app read as one product.
+
+### Landing timer
+
+The Web landing page runs one real 25-minute focus on the shared dial, with no account and no stored record. **Keep this timer** opens the app in local mode (`/app?local=1#keep=focus`); the app clears the handoff from the address, selects Focus if needed, and starts the timer through the same Start intent as its own button, so Core decides. The kept focus starts at the app's full Focus duration: Core does not back-date a start, so time already spent on the landing is not carried over. A signed-in app ignores the handoff.
+
+## Quiet sync
+
+A healthy app says nothing about sync: no badge, banner or status line on the Timer, Tasks, Pattern or Arrivals screens. Sync details live in **Settings → Sync**: the current state, the last successful sync time, and the number of changes waiting.
+
+Only these cases reach the page, highest first, and only one shows at a time:
+
+1. **Sign-in expired** — "Your sign-in expired. Sign in to keep syncing." Action: **Sign in**.
+2. **First-sync choice** — "Choose which data to keep before this device syncs." Action: **Choose** (opens the existing choice).
+3. **Change refused** — "A change was refused and will not sync." Action: **Review** (goes to the refused change).
+4. **Storage failed** — the localized storage sentence. Action: **Reload**.
+5. **Changes waiting** — a queued change is more than 24 hours old (strictly; exactly 24 hours stays quiet): "Some changes have waited more than a day to sync." Action: **Sync now**. Being offline alone never shows a message.
+
+The message sits in the page flow above the screen, never floating over the dial, and has exactly one action. While a message shows, the Settings button carries a dot, and Settings opens on its Sync section. A case clears itself when its cause is gone; there is no dismiss. On the Web, an expired session redirects to sign-in at once, so case 1 does not arise there.
+
+## Real breaks
+
+- While a short or long break runs or is paused, the page goes to night: the
+  root carries `data-dial-theme` with the break's dial theme, and the page,
+  bars and cards take the dial spec's page, surface and text colours. Focus,
+  an idle timer and a completed timer stay in day. Colours change over the
+  dial's own transition time; reduced motion changes them at once. Forced
+  colours and high contrast keep their own colours.
+- During a break one suggestion shows under the dial, large:
+  `break.suggestion.stand` "Stand up. Stretch.", `break.suggestion.drink`
+  "Drink some water.", `break.suggestion.lookFar` "Look at something far
+  away.". The pick is the sum of the timer ID's UTF-8 bytes modulo 3, in that
+  order, so every device shows the same one. Lists stay reachable at secondary
+  emphasis with text contrast of at least 4.5:1.
+- When the canonical timer is a completed break, the timer asks
+  `break.backToIt` "Back to it?" in place of the start button. The answers, in
+  order: `break.continueTask` "Continue {task}" (or `break.continue`
+  "Continue" without a selected task) starts focus; `break.switchTask` "Switch
+  task" opens the task choice and starts focus only once another task is
+  selected, so a dismissed choice starts nothing; `break.stop` "Stop for now"
+  clears the timer, with no warning text.
+- The question never starts anything by itself and blocks nothing else. After
+  a focus, the completed state and automatic breaks are unchanged.
+
+## Device roles
+
+Each device chooses what it is: "This device is" Everything (`full`, the
+default), A clock (`dial`) or A remote (`remote`).
+
+- The role is stored on the device only. The web keeps it in localStorage
+  under `pomodorough.deviceRole.v1`. It is never synced and never part of a
+  workspace, a command or a wire payload.
+- Choosing a role never creates a timer command. Alarms, sounds and
+  notifications do not change with the role.
+- A clock shows the full-screen dial and the task name, nothing else. A tap
+  or a key shows the controls and the way back for 5 seconds. The screen
+  stays awake while a timer runs.
+- A remote shows large controls and the task picker without the dial.
+- A clock and a remote always have a one-tap way back to Everything. On
+  Desktop and web, Escape also leaves the clock.
+- When a timer started by another device runs, a device showing Everything
+  offers "Show as clock" as a button in the top bar, never as a dialog.
+- An unknown or unreadable stored role counts as Everything. A role that
+  cannot be saved still applies until reload, and the device says so.
+
 ## Pattern edits during an active timer
 
 Duration, automatic-break, and selected-phase edits remain available and are labelled **Applies to next timer** while a timer is running or paused. They never change the active timer's phase, planned duration, elapsed value, task, or completion deadline.

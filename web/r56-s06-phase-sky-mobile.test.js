@@ -113,9 +113,10 @@ test("R56-S06 still hides .phase-sky when text enlargement cramps the dial", () 
 });
 
 test("R56-S06 16rem mobile dial clears the zenith sun/moon disc and preserves HTML markup", () => {
-  // SVG horizon transform="translate(8 8) scale(2.64)" inside 280x280 viewBox;
-  // The sun is 34 dial units above the center at its zenith, with radius 4.6.
-  const sunZenithBottomRatio = (8 + (50 - 34 + 4.6) * 2.64) / 280;
+  // The dial spec's disc fills the 100-unit face. At its zenith the sun is
+  // topRise units above the center, with radius sunRadius.
+  const { orbit, light } = require("./dial-spec.js");
+  const sunZenithBottomRatio = (orbit.centerY - orbit.topRise + light.sunRadius) / 100;
   const dialRem = 16;
   const digitsRem = Math.min(3.5, 0.21 * dialRem) * 1.08;
   const runningContentRem = 0.875 * 1.35 + digitsRem + (0.4 + 0.8125 * 1.35) + (0.45 + 0.8 * 1.35);

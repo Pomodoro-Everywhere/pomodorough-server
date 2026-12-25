@@ -10,6 +10,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const appCss = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+// The brand tokens (--porcelain, --muted, --sky) live in the generated dial-spec.css.
+const dialSpecCss = fs.readFileSync(path.join(__dirname, "dial-spec.css"), "utf8");
 const appHtml = fs.readFileSync(path.join(__dirname, "app.html"), "utf8");
 
 function relativeLuminance(hex) {
@@ -71,7 +73,7 @@ test("R56-S04 dark mode overrides .duration-preview and .durations > small to va
 });
 
 test("R56-S04 dark-mode .duration-preview and .durations > small meet WCAG 2.1 AA contrast", () => {
-  const lightRoot = extractBlock(appCss, ":root");
+  const lightRoot = (extractBlock(dialSpecCss, ":root") + extractBlock(appCss, ":root"));
   const darkBlock = extractBlock(appCss, "@media (prefers-color-scheme: dark)");
   const darkRoot = extractBlock(darkBlock, ":root");
 
@@ -91,7 +93,7 @@ test("R56-S04 dark-mode .duration-preview and .durations > small meet WCAG 2.1 A
 });
 
 test("R56-S04 light mode and forced-colors mode remain intact", () => {
-  const lightRoot = extractBlock(appCss, ":root");
+  const lightRoot = (extractBlock(dialSpecCss, ":root") + extractBlock(appCss, ":root"));
   const lightSurface = resolveColorToken(lightRoot, lightRoot, "var(--surface)");
   const lightMuted = resolveColorToken(lightRoot, lightRoot, "var(--muted)");
   assert.match(

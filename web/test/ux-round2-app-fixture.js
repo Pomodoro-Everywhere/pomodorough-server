@@ -14,7 +14,7 @@ const { nowMs, snapshot } = require("./account-ownership-fixture.js");
 const webRoot = path.join(__dirname, "..");
 const scripts = ["shared-core-metadata.js", "shared-core.js", "sync-core.js", "sync-authority.js", "sync-storage-uuid.js",
   "workspace-core.js", "workspace-transaction.js", "sync-storage.js", "app-runtime.js", "account-operation.js", "app-state.js",
-  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "app-view.js", "app.js"];
+  "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js", "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "app-view.js", "app.js"];
 const sources = new Map(scripts.concat("app.html").map((name) => [name, fs.readFileSync(path.join(webRoot, name), "utf8")]));
 let core = null;
 
@@ -89,7 +89,7 @@ async function waitFor(check, label, rounds = 5000) {
 // reload with unsynchronized operations is not supported here (the stub
 // server's history does not match them); the Chromium legs cover that.
 async function openApp(t, { online = true, meStatus = 200, storage = {}, account = "account-A", prepare = () => {},
-  indexedDB = new IDBFactory(), tabId = null, historyResolveStatus = 503 } = {}) {
+  indexedDB = new IDBFactory(), tabId = null, historyResolveStatus = 503, search = "", hash = "" } = {}) {
   const dom = new JSDOM(sources.get("app.html"), { url: "https://local.test/app", runScripts: "outside-only" });
   const { window } = dom;
   t.after(() => window.close());
@@ -102,7 +102,7 @@ async function openApp(t, { online = true, meStatus = 200, storage = {}, account
   window.PomodoroughSharedCore.SharedCore.load = async () => loaded;
   const runtime = window.PomodoroughAppRuntime.createRuntime;
   window.PomodoroughAppRuntime = { ...window.PomodoroughAppRuntime, createRuntime: (input) => {
-    input.externals.host.location = { href: window.location.href, pathname: "/app", search: "",
+    input.externals.host.location = { href: window.location.href, pathname: "/app", search, hash,
       assign(address) { control.navigations.push(address); }, replace() {} };
     return runtime(input);
   } };

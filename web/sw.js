@@ -7,18 +7,21 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v113-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v119-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
   "/index.html",
   "/privacy",
-  "/landing.css?v=6",
+  "/landing.css?v=7",
   "/platform-selector.js?v=1",
-  "/landing.js?v=2",
+  "/landing-dial.js?v=1",
+  "/landing.js?v=3",
   "/sentry-client.js?v=5",
   "/app?local=1",
-  "/app.css?v=46",
+  "/dial-spec.css?v=1",
+  "/dial.css?v=1",
+  "/app.css?v=53",
   "/shared-core-metadata.js?v=13",
   "/shared-core.js?v=7",
   CORE_METADATA.wasmURL,
@@ -28,12 +31,12 @@ const SHELL = [
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
   "/sync-storage.js?v=38",
-  "/i18n.js?v=17",
-  "/locales/en.json?v=16",
-  "/locales/ar-XB.json?v=16",
+  "/i18n.js?v=21",
+  "/locales/en.json?v=20",
+  "/locales/ar-XB.json?v=20",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
-  "/app-state.js?v=14",
+  "/app-state.js?v=15",
   "/app-storage.js?v=17",
   "/app-actions.js?v=16",
   "/task-planning.js?v=1",
@@ -42,8 +45,12 @@ const SHELL = [
   "/app-session.js?v=14",
   "/history-view.js?v=4",
   "/timer-preferences.js?v=2",
-  "/app-view.js?v=35",
-  "/app.js?v=52",
+  "/dial-spec.js?v=1",
+  "/dial-face.js?v=1",
+  "/sync-attention.js?v=1",
+  "/device-role.js?v=1",
+  "/app-view.js?v=41",
+  "/app.js?v=56",
   "/manifest.webmanifest",
   "/icon.svg"
 ];
@@ -93,13 +100,14 @@ self.addEventListener("fetch", (event) => {
   }
 
   // During a rolling deploy, v107 through v109 HTML or its locale loader can land in
-  // this shell. Only these copy-only changes are interchangeable offline.
+  // this shell. Only these copy-only changes are interchangeable offline. The
+  // v112 view draws the dial from dial-face.js, which older pages do not load,
+  // so older view scripts are no longer interchangeable.
   const firstVersion = {
-    "/app-view.js": 31, "/history-view.js": 2, "/i18n.js": 15,
+    "/history-view.js": 2, "/i18n.js": 15,
     "/locales/en.json": 14, "/locales/ar-XB.json": 14
   }[url.pathname];
-  if ((firstVersion && [firstVersion, firstVersion + 1].some(version => url.search === `?v=${version}`)) ||
-      (url.pathname === "/app-view.js" && ["?v=33", "?v=34"].includes(url.search))) {
+  if (firstVersion && [firstVersion, firstVersion + 1].some(version => url.search === `?v=${version}`)) {
     const current = SHELL.find(asset => asset.startsWith(`${url.pathname}?v=`));
     event.respondWith(caches.match(current).then(cached => cached || fetch(request)));
     return;

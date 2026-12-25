@@ -15,10 +15,15 @@
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
   const sessionModule = typeof module === "object" && module.exports
     ? require("./app-session.js") : globalThis.PomodoroughAppSession;
+  const dialFace = typeof module === "object" && module.exports
+    ? require("./dial-face.js") : globalThis.PomodoroughDialFace;
+  const syncAttention = typeof module === "object" && module.exports
+    ? require("./sync-attention.js") : globalThis.PomodoroughSyncAttention;
+  const deviceRole = typeof module === "object" && module.exports
+    ? require("./device-role.js") : globalThis.PomodoroughDeviceRole;
 
-  const DIAL_RADIUS = 108;
-  const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
-  const SKY_TRANSITION = { duration: 1200, easing: "ease-in-out" };
+  const DIAL_CIRCUMFERENCE = dialFace.ringCircumference();
+  const SKY_TRANSITION = dialFace.skyTransition();
   const PENDING_LOGOUT_KEY = "pomodoroughPendingLogout";
 
   function timingMs(name, fallback) {
@@ -182,17 +187,11 @@
     elements.dialTicks.replaceChildren();
     const namespace = "http://www.w3.org/2000/svg";
     const fragment = document.createDocumentFragment();
-    for (let index = 0; index < total; index += 1) {
-      const angle = (index * 360 / total - 90) * (Math.PI / 180);
-      const major = index % 5 === 0;
-      const innerRadius = major ? 110 : 115;
-      const outerRadius = 120;
+    for (const { major, land, ...ends } of dialFace.tickLines(total)) {
       const line = document.createElementNS(namespace, "line");
-      line.setAttribute("x1", String(140 + Math.cos(angle) * innerRadius));
-      line.setAttribute("y1", String(140 + Math.sin(angle) * innerRadius));
-      line.setAttribute("x2", String(140 + Math.cos(angle) * outerRadius));
-      line.setAttribute("y2", String(140 + Math.sin(angle) * outerRadius));
+      for (const [name, value] of Object.entries(ends)) line.setAttribute(name, String(value));
       if (major) line.classList.add("major");
+      if (land) line.classList.add("land");
       fragment.append(line);
     }
     elements.dialTicks.append(fragment);
@@ -232,11 +231,11 @@
       "arrivalHistoryItems", "historyTaskContext", "historyStatusLabel", "renderHistory",
       "renderTasks", "flushTaskDeletion", "afterTaskDeletion", "undoTaskDeletion", "dismissTaskDeletion", "formatTaskDuration", "formatHistoryDate", "renderProfile", "hideUnreachableAvatar",
       "showBlankTaskTitleNotice", "taskTitleAttempt", "answerBlankTaskTitle",
-      "renderSyncStatus", "renderConflict", "renderBootstrapDialog", "renderDeviceMark", "showNotice", "dismissNotice",
+      "renderSyncStatus", "runSyncAttention", "openSettings", "renderConflict", "renderBootstrapDialog", "renderDeviceMark", "showNotice", "dismissNotice",
       "clearNotice", "retryNotice", "renderNotice",
       "createDialTicks", "dialTickCountFor", "commitDurationInput", "stepDuration", "setupPreferenceEvents", "setupTaskEvents",
       "setupTimerEvents", "setupAccountEvents", "resetBootstrapChoice", "focusBootstrapDialog", "refocusBootstrapAfterCancel",
-      "setupBootstrapEvents", "setupConnectivityEvents", "setupInstallEvents", "setupEvents"
+      "setupBootstrapEvents", "setupConnectivityEvents", "setupInstallEvents", "setupSettingsEvents", "setupEvents"
     ],
     emits: [],
     listens: []
@@ -327,6 +326,11 @@
       this.document?.addEventListener?.("keydown", (event) => {
         if (event.key === "Escape" || event.key === "Tab") reveal();
       });
+      // Capture runs before the button's own handler, so Settings is
+      // already visible when that handler moves focus into it.
+      this.document?.addEventListener?.("click", (event) => {
+        if (event.target.closest?.("#settingsButton")) reveal();
+      }, true);
     }
 
     setImmersive(active) {
@@ -586,17 +590,11 @@
   }
 
   // The SVG origin is the dial center. Counter-rotation keeps the crescent
-  // upright while its center and glow follow the same circular arc.
-  function orbitLight({ symbol, x, y }, edgeDegrees) {
-    const radius = Math.hypot(x, y);
-    const at = (angle) => `rotate(${angle}rad) translateY(-${radius}px) rotate(${-angle}rad)`;
-    const edge = at(edgeDegrees * Math.PI / 180);
-    symbol.animate?.([
-      { offset: 0, transform: at(Math.atan2(x, -y)), opacity: 1 },
-      { offset: 0.31, opacity: 1, easing: "ease-in-out" },
-      { offset: 0.62, transform: edge, opacity: 0 },
-      { offset: 1, transform: edge, opacity: 0 }
-    ], { ...SKY_TRANSITION, direction: edgeDegrees < 0 ? "reverse" : "normal" });
+  // upright while its center and glow follow the same circular arc. A
+  // direction of 1 sets the light; -1 raises it.
+  function orbitLight({ symbol, x, y }, direction) {
+    const { keyframes, options } = dialFace.orbitKeyframes({ x, y }, direction);
+    symbol.animate?.(keyframes, options);
   }
 
   // The fourth dot adds a wide, delayed fan below the countdown. All rays
@@ -636,6 +634,10 @@
     constructor(state, external, use) {
       super(state, external, use);
       const dial = this.elements.dial;
+      dialFace.drawFace(dial?.querySelector?.(".dial-face"));
+      dialFace.applyMotion(dial);
+      // The page shares the dial's transition time when a break turns it to night.
+      dialFace.applyMotion(this.document?.documentElement);
       this.watchDialLabels(dial);
       this.sun = dial?.querySelector?.(".sun");
       this.moon = dial?.querySelector?.(".moon");
@@ -822,14 +824,15 @@
         elements.timerDockDisplay.hidden = !onTimer;
         this.timerDockMeasureDue = true;
       }
-      const inline = (onTimer || this.timerDockActive) && this.timerDockOversized(dock);
+      const asking = Boolean(this.breaks?.breakEnded());
+      const inline = !asking && (onTimer || this.timerDockActive) && this.timerDockOversized(dock);
       if (this.timerDockInline !== inline || (inline && dock.parentElement !== this.timerDockPanel())) {
         this.placeTimerDock(dock, inline);
       }
       const originalOffScreen = [...this.timerDockOnScreen.values()].includes(false);
       // An inline dock is part of the page flow. Showing it only while an
       // original is off screen would move the page and flip that report.
-      const hidden = onTimer ? !inline && !originalOffScreen : !this.timerDockActive;
+      const hidden = asking || (onTimer ? !inline && !originalOffScreen : !this.timerDockActive);
       const focused = dock.contains?.(document.activeElement);
       if (dock.hidden !== hidden) dock.hidden = hidden;
       this.renderTimerDockEdge(dock, { atEdge: !hidden && !inline, focused });
@@ -843,10 +846,11 @@
       const reserves = atEdge && !waits;
       const reserved = reserves ? this.timerDockEdgeHeight + this.bottomTabsHeight : null;
       if (focused && (dock.hidden || waits)) {
+        const timerControl = this.breaks?.breakEnded() ? this.elements.backToItContinue : this.elements.timerToggle;
         const target = this.state.activeScreen !== "timer"
           ? this.elements.screenButtons.find((button) => button.dataset.screenButton === this.state.activeScreen)
-          : this.elements.timerToggle;
-        target.focus?.({ preventScroll: true });
+          : timerControl;
+        target?.focus?.({ preventScroll: true });
       }
       if (this.timerDockReserves === reserved && this.timerDockWaiting === waits) return;
       dock.classList?.toggle("timer-dock-waiting", waits);
@@ -1039,6 +1043,8 @@
       setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
       if (elements.dial.dataset.status !== view.status) elements.dial.dataset.status = view.status;
       if (elements.dial.dataset.phase !== timer.phase) elements.dial.dataset.phase = timer.phase;
+      const theme = dialFace.themeFor(timer.phase);
+      if (elements.dial.dataset.dialTheme !== theme) elements.dial.dataset.dialTheme = theme;
       const offset = String(DIAL_CIRCUMFERENCE * (1 - view.progress));
       if (elements.dialProgress.style.strokeDashoffset !== offset) {
         elements.dialProgress.style.strokeDashoffset = offset;
@@ -1054,7 +1060,8 @@
       if (!board || typeof this.host.ResizeObserver !== "function") return;
       const labels = Array.from(board.children);
       const observer = new this.host.ResizeObserver(() => {
-        const diameter = dial.clientWidth * 264 / 280;
+        // The disc fills the dial face's square.
+        const diameter = dial.clientWidth;
         if (!diameter) return;
         const top = (dial.clientHeight - diameter) / 2;
         for (const label of labels) {
@@ -1084,8 +1091,8 @@
         return;
       }
       for (const orbit of orbits) orbit.cancel();
-      orbitLight(previous, 70);
-      orbitLight(this.sky, -70);
+      orbitLight(previous, 1);
+      orbitLight(this.sky, -1);
     }
 
     renderSky({ progress, status }, phase) {
@@ -1094,9 +1101,7 @@
       if (!symbol) return;
       const active = status === "running" || status === "paused";
       const journey = active && !this.reducedMotion?.matches ? Math.min(1, Math.max(0, progress)) : 0.5;
-      const position = 2 * journey - 1;
-      const x = 16 * position;
-      const y = 4 * position * position - 34;
+      const { x, y } = dialFace.lightPosition(journey);
       const transform = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
       const previous = this.sky;
       this.sky = { phase, symbol, x, y, transform, progress, status, ready: this.state.ready };
@@ -1105,16 +1110,15 @@
         this.elements.dial.dataset.skyMotion = phase;
         if (previous.symbol !== symbol) this.changeSky(previous);
       }
-      const night = focus ? 0 : 1 - 0.45 * position ** 2;
+      const night = focus ? 0 : dialFace.nightLevel(journey);
       this.daylight.setAttribute("opacity", focus ? 1 : 0);
-      symbol.querySelector(".radiance").setAttribute("opacity", focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night);
+      symbol.querySelector(".radiance").setAttribute("opacity", dialFace.radianceOpacity(focus, journey));
       symbol.setAttribute("transform", transform);
       this.stars.setAttribute("opacity", night > 0 ? 1 : 0);
       if (!night) return;
       for (const star of this.stars.children) {
-        const distance = Math.hypot(50 + x - star.getAttribute("cx"), 50 + y - star.getAttribute("cy"));
-        const clearance = Math.min(1, Math.max(0, (distance - 7) / 6));
-        star.setAttribute("opacity", clearance * night ** (0.5 / star.getAttribute("r")) * 0.9);
+        const at = ["cx", "cy"].map((name) => Number(star.getAttribute(name)));
+        star.setAttribute("opacity", dialFace.starOpacity(at, { x, y }, night));
       }
     }
 
@@ -1413,10 +1417,212 @@
       this.renderTimerClock(timer, view);
       this.renderTimerInstruction(timer, status);
       this.renderTimerControls(timer, view);
+      this.breaks?.render(timer, status);
       this.mirrorTimerDock(view, timer);
       this.mirrorFloatingTimer(timer, view);
       this.renderCompletionLimit();
       this.syncWakeLock(status);
+      this.roles?.render();
+    }
+  }
+
+  // DESIGN 5: one suggestion per break, in table order. Every device picks
+  // the same one from the timer ID: the sum of its UTF-8 bytes, modulo 3.
+  const BREAK_SUGGESTIONS = Object.freeze([
+    ["stand", "Stand up. Stretch."],
+    ["drink", "Drink some water."],
+    ["lookFar", "Look at something far away."]
+  ]);
+
+  function breakSuggestionFor(timerId) {
+    const sum = new TextEncoder().encode(String(timerId)).reduce((total, byte) => total + byte, 0);
+    return BREAK_SUGGESTIONS[sum % BREAK_SUGGESTIONS.length];
+  }
+
+  function isBreakPhase(phase) {
+    return phase === "short_break" || phase === "long_break";
+  }
+
+  // Real breaks: the page takes the break sky while a break runs, shows one
+  // suggestion, and asks "Back to it?" once the break has ended. The question
+  // sits in place of Start; it never starts anything by itself and never
+  // blocks the rest of the app.
+  class BreakView extends ViewPart {
+    constructor(state, external, use) {
+      super(state, external, use);
+      this.awaitingTaskChoice = null;
+      const { elements } = this;
+      elements.backToItContinue?.addEventListener("click", () => this.startFocus());
+      elements.backToItSwitch?.addEventListener("click", () => this.chooseTask());
+      elements.backToItStop?.addEventListener("click", () => use.cancelAndClearTimer());
+    }
+
+    render(timer, status) {
+      const resting = isBreakPhase(timer.phase) && (status === "running" || status === "paused");
+      this.renderMood(resting ? dialFace.themeFor(timer.phase) : null);
+      this.renderSuggestion(resting ? timer.id : null);
+      this.renderQuestion(this.breakEnded());
+    }
+
+    // The canonical timer, not the displayed next phase, says a break ended.
+    breakEnded() {
+      const { timer } = this.state;
+      return timer?.status === "completed" && isBreakPhase(timer.phase);
+    }
+
+    renderMood(theme) {
+      const root = this.document?.documentElement;
+      if (!root || (root.dataset.dialTheme ?? null) === theme) return;
+      if (theme) root.dataset.dialTheme = theme;
+      else delete root.dataset.dialTheme;
+    }
+
+    renderSuggestion(timerId) {
+      const note = this.elements.breakSuggestion;
+      if (!note) return;
+      if (note.hidden !== !timerId) note.hidden = !timerId;
+      if (!timerId) return;
+      const [key, english] = breakSuggestionFor(timerId);
+      setTextOnChange(note, this.use.tr(`break.suggestion.${key}`, {}, english), false);
+    }
+
+    renderQuestion(asking) {
+      const { elements, state, use } = this;
+      if (!elements.backToIt) return;
+      if (elements.backToIt.hidden !== !asking) elements.backToIt.hidden = !asking;
+      if (elements.timerToggle.hidden !== asking) elements.timerToggle.hidden = asking;
+      if (!asking) {
+        this.awaitingTaskChoice = null;
+        return;
+      }
+      const task = state.tasks.find((item) => item.id === state.selectedTaskId);
+      setTextOnChange(elements.backToItContinue, task
+        ? use.tr("break.continueTask", { task: task.title }, `Continue ${task.title}`)
+        : use.tr("break.continue", {}, "Continue"), false);
+      const inClock = this.document?.body?.dataset?.deviceRole === "dial";
+      if (elements.backToItSwitch) elements.backToItSwitch.hidden = inClock;
+      if (inClock) this.awaitingTaskChoice = null;
+      const blocked = use.controlsBlocked();
+      for (const button of [elements.backToItContinue, elements.backToItSwitch, elements.backToItStop]) {
+        button.disabled = blocked;
+      }
+      this.startAfterTaskChoice();
+    }
+
+    startFocus() {
+      if (!this.breakEnded()) return;
+      this.awaitingTaskChoice = null;
+      this.use.primeCompletionAlerts({ requestPermission: false });
+      this.use.issueCommand("start");
+    }
+
+    // Switch task opens the task choice; the focus starts once the selection
+    // has really changed, so a dismissed picker starts nothing.
+    chooseTask() {
+      if (this.document?.body?.dataset?.deviceRole === "dial") return;
+      const selector = this.elements.taskSelector;
+      this.awaitingTaskChoice = { from: this.state.selectedTaskId ?? null };
+      selector.focus();
+      try {
+        selector.showPicker?.();
+      } catch (error) {
+        // Browsers refuse the picker without fresh activation; the focused
+        // selector is still the task choice.
+        if (error?.name !== "NotAllowedError") throw error;
+      }
+    }
+
+    startAfterTaskChoice() {
+      const waiting = this.awaitingTaskChoice;
+      if (!waiting || (this.state.selectedTaskId ?? null) === waiting.from) return;
+      this.startFocus();
+    }
+  }
+
+  // DESIGN 6: "This device is" shows the whole app, a clock or a remote. The
+  // role only changes what this page shows; it sends nothing to the
+  // workspace, so a change never creates a timer command.
+  class DeviceRoleView extends ViewPart {
+    constructor(state, external, use, view, breaks) {
+      super(state, external, use);
+      this.view = view;
+      this.breaks = breaks;
+      this.role = deviceRole.readRole(this.host);
+      this.controlsTimer = null;
+      this.installEvents();
+      this.apply();
+    }
+
+    installEvents() {
+      const { elements, document } = this;
+      for (const input of this.roleInputs()) {
+        input.addEventListener("change", () => { if (input.checked) this.choose(input.value); });
+      }
+      elements.showAsClock?.addEventListener("click", () => this.choose("dial"));
+      elements.roleExit?.addEventListener("click", () => this.choose("full"));
+      document?.addEventListener?.("keydown", (event) => this.handleKey(event));
+      // Capture sees the tap before any control handles it, so the first tap
+      // on a hidden clock only reveals its controls.
+      document?.addEventListener?.("click", () => this.revealClockControls(), true);
+    }
+
+    roleInputs() {
+      return [...(this.document?.querySelectorAll?.('input[name="deviceRole"]') ?? [])];
+    }
+
+    handleKey(event) {
+      if (this.role !== "dial") return;
+      if (event.key === "Escape") this.choose("full");
+      else this.revealClockControls();
+    }
+
+    choose(role) {
+      if (!deviceRole.isRole(role) || role === this.role) return;
+      const saved = deviceRole.writeRole(this.host, role);
+      const status = this.elements.deviceRoleStatus;
+      if (status) {
+        status.textContent = saved ? ""
+          : this.use.tr("role.failure", {}, "Could not save. This device keeps the role until you reload.");
+      }
+      this.role = role;
+      this.apply();
+      if (role === "full") this.elements.timerToggle?.focus?.();
+    }
+
+    apply() {
+      const { document, elements, view } = this;
+      if (!document?.body) return;
+      document.body.dataset.deviceRole = this.role;
+      for (const input of this.roleInputs()) input.checked = input.value === this.role;
+      if (elements.roleExit) elements.roleExit.hidden = this.role === "full";
+      if (elements.backToItSwitch) elements.backToItSwitch.hidden = this.role === "dial";
+      if (this.role === "dial" && this.breaks) this.breaks.awaitingTaskChoice = null;
+      this.hideClockControls();
+      if (this.role !== "full") {
+        const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
+        if (timerTab && this.state.activeScreen !== "timer") view.activateScreen(timerTab);
+      }
+      this.render();
+    }
+
+    render() {
+      const button = this.elements.showAsClock;
+      if (!button) return;
+      const offered = deviceRole.offersClock({ role: this.role, timer: this.state.timer, deviceId: this.state.deviceId });
+      if (button.hidden !== !offered) button.hidden = !offered;
+    }
+
+    revealClockControls() {
+      if (this.role !== "dial") return;
+      this.document.body.classList.add("clock-controls");
+      this.host.clearTimeout?.(this.controlsTimer);
+      this.controlsTimer = this.host.setTimeout(() => this.hideClockControls(), deviceRole.CLOCK_CONTROLS_MS);
+    }
+
+    hideClockControls() {
+      this.host.clearTimeout?.(this.controlsTimer);
+      this.controlsTimer = null;
+      this.document?.body?.classList.remove("clock-controls");
     }
   }
 
@@ -2855,7 +3061,8 @@
   class AccountView extends ViewPart {
     actions() {
       return super.actions([
-        "renderProfile", "hideUnreachableAvatar", "renderSyncStatus", "renderConflict", "renderBootstrapDialog",
+        "renderProfile", "hideUnreachableAvatar", "renderSyncStatus", "runSyncAttention", "openSettings",
+        "renderConflict", "renderBootstrapDialog",
         "resetBootstrapChoice", "focusBootstrapDialog", "refocusBootstrapAfterCancel"
       ]);
     }
@@ -2949,14 +3156,99 @@
       this.showSyncStatus(syncState, label);
     }
 
-    // The status is a polite live region: an unchanged state writes nothing.
+    // The status is a status region in Settings: an unchanged state writes
+    // nothing. It no longer sits in the notice stack, so it reserves no
+    // scroll edge.
     showSyncStatus(syncState, label) {
-      const { syncStatus, syncStatusText, noticeStack } = this.elements;
-      const stateChanged = syncStatus.dataset.state !== syncState;
-      const textChanged = Boolean(syncStatusText && syncStatusText.textContent !== label);
-      if (stateChanged) syncStatus.dataset.state = syncState;
+      const { syncStatus, syncStatusText } = this.elements;
+      if (syncStatus.dataset.state !== syncState) syncStatus.dataset.state = syncState;
       setTextOnChange(syncStatusText, label);
-      if (stateChanged || textChanged) reserveScrollEdge(this.document, "scrollPaddingTop", noticeStack);
+      this.renderSyncDetails();
+      this.renderSyncAttention();
+    }
+
+    // Settings, section Sync: the healthy states live here, never on the page.
+    renderSyncDetails() {
+      const { state, use, elements } = this;
+      const count = this.pendingCount();
+      const last = Number.isFinite(state.lastSyncAt) && state.lastSyncAt > 0
+        ? use.tr("sync.lastSync", { time: this.formatSyncTime(state.lastSyncAt) },
+          `Last sync: ${this.formatSyncTime(state.lastSyncAt)}`)
+        : use.tr("sync.neverSynced", {}, "Not synced yet");
+      setTextOnChange(elements.syncLastSync, last, false);
+      setTextOnChange(elements.syncQueue, use.tr("sync.queueSize", { count },
+        `Changes waiting: ${count}`), false);
+    }
+
+    formatSyncTime(value) {
+      return new Intl.DateTimeFormat(undefined, {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+      }).format(new Date(value));
+    }
+
+    syncAttentionKind() {
+      const { state } = this;
+      const bootstrapChoice = Boolean(state.bootstrapError || state.bootstrapLimitError
+        || (state.bootstrapBlocked && state.bootstrapPlan?.mode === "choose"));
+      return syncAttention.attentionFor({
+        bootstrapChoice,
+        changeRefused: Boolean(state.conflict),
+        storageFailed: Boolean(state.storageFailure),
+        oldestQueuedAtMs: syncAttention.oldestQueuedAtMs(state),
+        nowMs: Date.now()
+      });
+    }
+
+    syncAttentionCopy(kind) {
+      const { state, use } = this;
+      const copy = {
+        bootstrapChoice: [use.tr("sync.attention.choice", {}, "Choose which data to keep before this device syncs."),
+          use.tr("sync.attention.choose", {}, "Choose")],
+        changeRefused: [use.tr("sync.attention.refused", {}, "A change was refused and will not sync."),
+          use.tr("sync.attention.review", {}, "Review")],
+        storageFailed: [state.storageFailure, use.tr("sync.attention.reload", {}, "Reload")],
+        changesWaiting: [use.tr("sync.attention.waiting", {}, "Some changes have waited more than a day to sync."),
+          use.tr("sync.attention.syncNow", {}, "Sync now")]
+      };
+      return copy[kind];
+    }
+
+    // One message at a time, in the page flow below the top bar, with one
+    // action. The Settings button carries a dot for the same cases only.
+    renderSyncAttention() {
+      const { elements } = this;
+      if (!elements.syncAttention) return;
+      const kind = this.syncAttentionKind();
+      // Writing an unchanged hidden still records a mutation on the alert.
+      if (elements.syncAttention.hidden !== !kind) elements.syncAttention.hidden = !kind;
+      if (elements.settingsDot && elements.settingsDot.hidden !== !kind) elements.settingsDot.hidden = !kind;
+      if (elements.syncAttention.dataset.kind === (kind ?? "")) return;
+      elements.syncAttention.dataset.kind = kind ?? "";
+      const [text, action] = kind ? this.syncAttentionCopy(kind) : ["", ""];
+      setTextOnChange(elements.syncAttentionText, text, false);
+      setTextOnChange(elements.syncAttentionAction, action, false);
+    }
+
+    runSyncAttention() {
+      const { elements, use, host } = this;
+      const kind = elements.syncAttention?.dataset.kind;
+      if (kind === "bootstrapChoice") this.focusBootstrapDialog();
+      if (kind === "storageFailed") host.location.reload();
+      if (kind === "changesWaiting") use.scheduleSync(0, true);
+      if (kind !== "changeRefused") return;
+      elements.conflictPanel.scrollIntoView?.({ block: "nearest" });
+      elements.conflictDismiss.focus();
+    }
+
+    // Settings live in the Timer screen's rail until the Today screen lands.
+    openSettings() {
+      const { elements } = this;
+      const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
+      if (timerTab && this.state.activeScreen !== "timer") timerTab.click();
+      const attention = Boolean(elements.syncAttention?.dataset.kind);
+      if (attention && elements.syncSettings) elements.syncSettings.open = true;
+      const target = attention ? elements.syncSettings : elements.durationForm;
+      target?.querySelector?.("summary")?.focus();
     }
 
     renderConflict() {
@@ -3295,7 +3587,7 @@
       return super.actions([
         "setupScreenNavigation", "setupPreferenceEvents", "setupTaskEvents", "setupTimerEvents",
         "setupAccountEvents", "setupBootstrapEvents", "setupConnectivityEvents",
-        "setupInstallEvents", "setupEvents"
+        "setupInstallEvents", "setupSettingsEvents", "setupEvents"
       ]);
     }
 
@@ -3602,12 +3894,20 @@
       this.setupBootstrapEvents();
       this.setupConnectivityEvents();
       this.setupInstallEvents();
+      this.setupSettingsEvents();
+    }
+
+    setupSettingsEvents() {
+      const { elements, view } = this;
+      elements.syncAttentionAction?.addEventListener("click", view.runSyncAttention);
+      elements.settingsButton?.addEventListener("click", view.openSettings);
     }
   }
 
   function create({ state, external, use }) {
     const notice = new NoticePresenter(state, external, use);
     const timer = new TimerView(state, external, use);
+    timer.breaks = new BreakView(state, external, use);
     const mergeQuestion = new TaskMergeQuestion(state, external, use);
     const activity = new ActivityView(state, external, use, { notice, mergeQuestion });
     timer.formatDuration = activity.formatTaskDuration.bind(activity);
@@ -3627,6 +3927,7 @@
       ...new AccountView(state, external, use).actions(),
       ...notice.actions()
     };
+    timer.roles = new DeviceRoleView(state, external, use, view, timer.breaks);
     const installer = new ViewEventInstaller(state, external, use, view);
     return { render: new ViewRenderer(view).render, ...view, ...installer.actions() };
   }

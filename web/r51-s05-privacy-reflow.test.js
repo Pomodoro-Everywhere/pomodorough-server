@@ -177,5 +177,6 @@ test("R51-S05 landing page controls stay intact", () => {
   assert.match(landingHtml, /<a class="route-card route-android"/);
   assert.match(css, /\.wordmark\s*\{[^}]*min-width:\s*0/);
   assert.match(css, /\.route-grid\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(css, /\.hero::before\s*\{[^}]*right:\s*0/);
+  // DESIGN §3: the hero stripe that once needed right: 0 to stay in bounds is gone.
+  assert.doesNotMatch(css, /\.hero::before/);
 });

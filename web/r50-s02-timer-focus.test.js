@@ -14,6 +14,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const appCss = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+const dialSpecCss = fs.readFileSync(path.join(__dirname, "dial-spec.css"), "utf8");
 const appHtml = fs.readFileSync(path.join(__dirname, "app.html"), "utf8");
 const appView = fs.readFileSync(path.join(__dirname, "app-view.js"), "utf8");
 const appMain = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
@@ -31,10 +32,11 @@ function contrast(fg, bg) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// Palette under test: signal #ff604f, ticket #f5d05b, sky #dceaf1,
+// Palette under test: signal #ff604f, ticket #f5d05b, sky #d7efff,
 // porcelain #f7f8f2, platform #142c5c, track #111923.
 function rootVar(name) {
-  const m = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(appCss);
+  // The brand palette lives in dial-spec.css; app.css keeps only its own.
+  const m = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(appCss + dialSpecCss);
   assert.ok(m, `${name} defines a hex color`);
   return m[1].toLowerCase();
 }
@@ -88,7 +90,7 @@ test("R50-S02 inset rings sit strictly inside the corner cut", () => {
 
 for (const [ring, fill, label] of [
   ["#111923", "#f5d05b", "track ring on ticket primary"],
-  ["#111923", "#dceaf1", "track ring on sky key"],
+  ["#111923", "#d7efff", "track ring on sky key"],
   ["#f7f8f2", "#142c5c", "porcelain ring on navy danger"],
 ]) {
   test(`R50-S02 ${label} passes 4.5 contrast`, () => {

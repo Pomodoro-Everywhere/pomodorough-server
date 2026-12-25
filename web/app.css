@@ -1,19 +1,10 @@
+/* The brand colours (--platform, --signal, --ticket, --sky and the rest) come
+   from dial-spec.css, which app.html loads first. */
 :root {
   color-scheme: light dark;
-  --platform: #142c5c;
-  --platform-deep: #0c1b39;
-  --signal: #ff604f;
   /* Coral is 2.4:1 on sky and 2.8:1 on porcelain. A focus ring needs 3:1 on
      every light surface it can sit on, so light mode draws it darker. */
   --focus-ring: #e04436;
-  --ticket: #f5d05b;
-  --sky: #dceaf1;
-  --porcelain: #f7f8f2;
-  --track: #111923;
-  --steel: #8fa8b8;
-  --muted: #5d6a75;
-  --mint: #a8d9cb;
-  --danger: #c33d38;
   --page-bg: var(--sky);
   --page-text: var(--track);
   --surface: var(--porcelain);
@@ -268,37 +259,70 @@ summary:focus-visible {
   clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0 100%);
 }
 
-/* R56-S08: keep the sync status live region mounted in the accessibility tree
-   in every state (never display: none) so screen readers do not drop updates
-   when a sync problem appears, and keep visible sync problems in normal flow
-   inside .notice-stack instead of floating over .timer-machine or .task-form. */
+/* Quiet sync: the sync status lives in Settings, section Sync, and never
+   on the page. Only a problem the user must act on reaches the page, as
+   .sync-attention in normal flow below the top bar. The status stays in
+   the document (never display: none) so it reads the same when opened. */
 .sync-status {
   display: flex;
   position: static;
   align-items: center;
   gap: 0.65em;
   max-width: 100%;
-  margin: 0 0 0.75rem;
-  padding: 0.65em min(1em, 6.25cqi);
-  color: var(--porcelain);
-  background: var(--platform-deep);
-  border: 1px solid var(--ticket);
-  border-radius: 1rem;
-  box-shadow: 0 0.3em 1em rgb(12 27 57 / 20%);
+  margin-block-start: 0.5em;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.sync-status:not([data-state="error"], [data-state="offline"], [data-state="conflict"]) {
-  background: transparent;
-  color: var(--page-text);
-  padding-block: 0.2em;
-  border-color: transparent;
-  box-shadow: none;
-  font-size: 0.875rem;
+.sync-status:is([data-state="synced"], [data-state="local"]) .sync-lamp {
+  background: currentColor;
 }
 
-.sync-status:is([data-state="synced"], [data-state="local"]) .sync-lamp {
+.sync-attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--porcelain);
+  background: var(--platform-deep);
+  border: 1px solid var(--ticket);
+  border-radius: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sync-attention[hidden] {
+  display: none;
+}
+
+/* The one action reads as the primary button on the dark message. */
+.sync-attention .sync-attention-action {
+  color: var(--platform-deep);
+  background: var(--ticket);
+  border-color: var(--ticket);
+}
+
+.settings-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.settings-dot {
+  inline-size: 0.6em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.settings-dot[hidden] {
+  display: none;
+}
+
+.sync-lamp {
   background: currentColor;
 }
 
@@ -1457,13 +1481,9 @@ main {
 .dial {
   /* R55-W17: the dial pointer's size and offset, shared with the board's
      clearance below it. */
-  --dial-pointer-height: min(1rem, 3cqi);
-  --dial-pointer-offset: 2.4%;
-  --phase-accent: var(--signal);
-  --phase-light: #ffab83;
-  --phase-halo: #4daff987;
-  --phase-track: #294568;
-  --phase-rim: #527696;
+  /* dial-face.js sets the tip size and offset from the dial spec's ring. */
+  --dial-pointer-height: var(--dial-tip-size);
+  --dial-pointer-offset: var(--dial-tip-offset);
   position: relative;
   z-index: 1;
   width: min(100%, 32rem, max(22rem, 50svh));
@@ -1490,80 +1510,40 @@ main {
   display: none;
 }
 
-.dial:not([data-phase$="_break"]) {
-  --phase-light: #fff6b0;
-}
-
-.dial[data-phase$="_break"] {
+.dial:not([data-dial-theme="focus"], :not([data-dial-theme])) {
   --night: 100%;
   --night-progress: 1;
 }
 
-.dial:not([data-phase$="_break"]) :is(.dial-phase, .timer-display, .timer-detail, .long-break-progress) {
-  color: #0c2446;
-}
-
 .dial-center {
-  --dial-shadow: #0c1b39;
   --label-gap: min(0.5rem, 2cqi);
-}
-
-.dial:not([data-phase$="_break"]) .dial-center {
-  --dial-shadow: #eef9ff;
 }
 
 .dial-center > * {
   position: relative;
 }
 
-/* User shadow preset: day alpha 0, night alpha 0, twilight per-element soft
-   blur (#3a5a73 @ 0.59, power 4.5, inkSwitch 0.5, blur 5.5%, spread 1.03 x 1.09).
-   Only the shadow blurs. The glyphs keep their sharp edges. */
+/* Twilight shadow from the dial spec: none by day or night, a soft blur behind
+   each label while the sky changes. Only the shadow blurs. The glyphs keep
+   their sharp edges. */
 .dial-center > ::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
   border-radius: 50%;
-  transform: scale(1.03, 1.09);
-  background: var(--dial-shadow);
-  filter: blur(5.5cqi);
+  transform: scale(var(--dial-shadow-spread-x), var(--dial-shadow-spread-y));
+  background: var(--dial-shadow-color);
+  filter: blur(var(--dial-shadow-blur));
   opacity: 0;
   pointer-events: none;
 }
 
-.dial:not([data-phase$="_break"]) .peaks { fill: #6798b7; }
-.dial:not([data-phase$="_break"]) .snow { fill: white; opacity: .94; }
-.dial:not([data-phase$="_break"]) .valley { fill: #317786; }
-.dial:not([data-phase$="_break"]) .foothills { fill: #174562; }
-.dial[data-phase$="_break"] #tickInk stop:first-child { stop-color: var(--phase-light); }
-
-.dial[data-phase="short_break"] #twilight stop:first-child {
-  stop-color: #0c233c;
-}
-
-.dial[data-phase="short_break"] #twilight stop:nth-child(2) {
-  stop-color: #16394f;
-}
-
-.dial[data-phase="short_break"] #twilight stop:last-child {
-  stop-color: #198b94;
-}
-
-.dial[data-phase="long_break"] #twilight stop:last-child {
-  stop-color: #674da6;
-}
-
-.dial[data-phase$="_break"] .sun,
-.dial:not([data-phase$="_break"]) .moon {
-  opacity: 0;
-}
-
-/* At twilight the dark ink deepens to black, then hands off to white
-   before the night colors settle. Keep the sky blue under both inks. */
+/* The sky crosses through the spec's twilight in its transition time. Label
+   ink holds its colour until the spec's ink switch, then changes at once. */
 @media (prefers-reduced-motion: no-preference) {
   .dial[data-sky-motion] {
-    --twilight: 1.2s ease-in-out;
+    --twilight: var(--dial-seconds) var(--dial-easing);
     --blue-hour: calc(100% - abs(2 * var(--night) - 100%));
     transition: width 360ms ease, --night var(--twilight), --night-progress var(--twilight);
   }
@@ -1572,7 +1552,7 @@ main {
     opacity: var(--blue-hour);
   }
 
-  .dial[data-sky-motion] :is(.daylight, .stars, .peaks, .snow, .valley, .foothills) {
+  .dial[data-sky-motion] :is(.daylight, .dial-sky, .stars, .peaks, .snow, .valley, .foothills) {
     transition: opacity var(--twilight), fill var(--twilight);
   }
 
@@ -1580,22 +1560,16 @@ main {
     transition: color var(--twilight), filter var(--twilight);
   }
 
-  .dial[data-sky-motion] :is(#twilight, #tickInk) stop {
-    transition: stop-color var(--twilight);
-  }
-
   .dial[data-sky-motion] .dial-center > * {
-    --day-ink: color-mix(in srgb, #0c2446, black var(--blue-hour));
-    --night-ink: color-mix(in srgb, var(--label-color), white var(--blue-hour));
-    color: color-mix(in srgb, var(--day-ink), var(--night-ink) round(nearest, var(--night), 100%));
+    transition: color 0s linear calc(var(--dial-seconds) * var(--dial-ink-switch));
   }
 
   .dial[data-sky-motion] .dial-center > ::before {
-    background: color-mix(in srgb, var(--dial-shadow), #3a5a73 var(--blue-hour));
-    opacity: calc(0.59 * pow(sin(var(--night-progress) * 180deg), 4.5));
+    opacity: calc(var(--dial-shadow-opacity)
+      * pow(sin(var(--night-progress) * 180deg), var(--dial-shadow-power)));
   }
 
-  .dial[data-sky-motion] :is(.dial-track, .dial-rim) {
+  .dial[data-sky-motion] :is(.dial-track, .dial-rim, .dial-ticks line) {
     transition: stroke var(--twilight);
   }
 
@@ -1615,67 +1589,6 @@ main {
   .phase-sky {
     display: none;
   }
-}
-
-.dial-face {
-  color: var(--phase-light);
-  filter: drop-shadow(0 0 4cqi var(--phase-halo));
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.dial-rim,
-.dial-track,
-.dial-progress {
-  fill: none;
-}
-
-.dial-rim {
-  stroke: var(--phase-rim);
-  stroke-width: 0.7;
-}
-
-.dial-ticks line {
-  stroke: url(#tickInk);
-  stroke-width: 0.9;
-  stroke-linecap: round;
-}
-
-.dial-ticks line.major {
-  stroke-width: 1.6;
-}
-
-.dial-track {
-  stroke: var(--phase-track);
-  stroke-width: 5;
-}
-
-.dial[data-phase="short_break"] {
-  --phase-accent: var(--mint);
-  --phase-light: #a8e7d7;
-  --phase-halo: #29adbe8f;
-  --phase-track: #0b283e;
-  --phase-rim: #6ca8ac;
-}
-
-.dial[data-phase="long_break"] {
-  --phase-accent: var(--ticket);
-  --phase-light: var(--ticket);
-  --phase-halo: #9271ea8f;
-  --phase-track: #231d49;
-  --phase-rim: #928bc3;
-}
-
-.dial-progress {
-  stroke: var(--phase-accent);
-  stroke-width: 5;
-  stroke-linecap: round;
-  transform: rotate(-90deg);
-  transform-origin: 140px 140px;
-  transition: stroke-dashoffset 0.25s linear;
 }
 
 .dial-center {
@@ -1734,15 +1647,13 @@ main {
 }
 
 .dial-phase {
-  --label-color: var(--porcelain);
-  color: var(--label-color);
+  color: var(--dial-label);
   font-size: clamp(0.875rem, 1.35vw, 1.125rem);
 }
 
 .timer-display {
   margin: var(--label-gap) 0 0;
-  --label-color: var(--ticket);
-  color: var(--label-color);
+  color: var(--dial-digits);
   font-family: var(--display);
   /* Leave room for a six-character countdown and the minute ticks. */
   font-size: min(clamp(4.25rem, 10vw, 7.8rem), 21cqi);
@@ -1756,8 +1667,7 @@ main {
   max-width: 90%;
   margin-top: var(--label-gap);
   overflow: hidden;
-  --label-color: var(--sky);
-  color: var(--label-color);
+  color: var(--dial-label);
   font-size: clamp(0.8125rem, 1vw, 0.95rem);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1765,8 +1675,7 @@ main {
 
 .long-break-progress {
   margin-top: var(--label-gap);
-  --label-color: var(--ticket);
-  color: var(--label-color);
+  color: var(--dial-digits);
   font-size: clamp(0.8rem, 1.4vw, 1rem);
   display: flex;
   gap: min(.48em, 2cqi);
@@ -1806,15 +1715,7 @@ main {
 }
 
 .dial[data-status="running"] .dial-pointer {
-  background: var(--phase-accent);
-}
-
-.dial[data-status="paused"] .dial-progress {
-  stroke: var(--ticket);
-}
-
-.dial[data-status="completed"] .dial-progress {
-  stroke: var(--mint);
+  background: var(--dial-ring);
 }
 
 /* R50-S06: let dial-center typography reflow inside the clipping machine at
@@ -3936,4 +3837,284 @@ html:has(.floating-timer) { min-width: 0; }
   .timer-machine .action-danger, #estimateError { color: #962524; }
   .site-footer a:visited { color: #564578; }
   .site-footer a:focus-visible { outline-color: var(--focus-ring); }
+}
+
+/* Real breaks (DESIGN 5): while a break runs, the view puts the dial's break
+   theme on <html>, so the page, bars and cards take that theme's page,
+   surface and text colours from dial-spec.css and fade with the dial's own
+   transition time. High-contrast and forced-colour modes keep their colours. */
+.break-suggestion {
+  margin: 0 0 1rem;
+  font-size: clamp(1.35rem, 4.5cqi, 2rem);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.break-suggestion[hidden],
+.back-to-it[hidden],
+#timerToggle[hidden] {
+  display: none;
+}
+
+/* The suggestion is the only thing under the dial that speaks during a break. */
+.break-suggestion:not([hidden]) + .timer-instruction {
+  display: none;
+}
+
+.back-to-it {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  inline-size: min(100%, 40rem);
+  margin-block-end: 1rem;
+}
+
+.back-to-it-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 4.5cqi, 2rem);
+}
+
+.back-to-it-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  inline-size: 100%;
+}
+
+.back-to-it-choices button {
+  min-block-size: max(44px, 3.25rem);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  flex: 1 1 9rem;
+  padding: 0.7rem 1rem;
+  border: 2px solid var(--porcelain);
+  border-radius: 0.7rem;
+  font-family: var(--display);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.back-to-it-choices .action-primary {
+  flex: 1 1 100%;
+  color: var(--platform-deep);
+  background: var(--ticket);
+  font-size: 1.08rem;
+}
+
+.back-to-it-choices .action-key {
+  color: var(--platform-deep);
+  background: var(--sky);
+}
+
+@media (hover: hover) {
+  .back-to-it-choices button:not(:disabled):hover {
+    filter: brightness(1.06);
+  }
+}
+
+.back-to-it-choices button:not(:disabled):active {
+  transform: translate(2px, 2px);
+}
+
+.back-to-it-choices button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html, body, .masthead, .screen-nav, .timer-machine, .recipe-rail, .site-footer, .panel {
+    transition: background-color var(--dial-seconds, 0s) var(--dial-easing, ease),
+      color var(--dial-seconds, 0s) var(--dial-easing, ease);
+  }
+}
+
+@media (forced-colors: none) and (not (prefers-contrast: more)) {
+  html[data-dial-theme] {
+    --page-bg: var(--dial-page);
+    color: var(--dial-text);
+    background: var(--dial-page);
+  }
+
+  html[data-dial-theme] :is(.masthead, .screen-nav, .timer-dock, .floating-timer, .site-footer) {
+    color: var(--dial-text);
+    background: var(--dial-page);
+  }
+
+  html[data-dial-theme] :is(.timer-machine, .recipe-rail, .task-form) {
+    color: var(--dial-text);
+    background: var(--dial-surface);
+  }
+
+  html[data-dial-theme] .break-suggestion {
+    color: var(--dial-digits);
+  }
+
+  /* The light scheme gives these navy or dark red ink; at night they sit on
+     the night surface, so they take the night text colours instead. */
+  html[data-dial-theme] :is(.timer-instruction, .completion-limit, .app-version, .site-footer a:any-link) {
+    color: var(--dial-secondary-text);
+  }
+
+  html[data-dial-theme] .timer-machine .action-danger {
+    color: var(--dial-text);
+  }
+
+  html[data-dial-theme] .task-selector-row select {
+    color: var(--dial-text);
+    background: var(--dial-surface);
+  }
+
+  /* Lists stay reachable at secondary emphasis; that text keeps 4.5:1. */
+  html[data-dial-theme] :is(.recipe-rail, #tasksScreen, #historyScreen) {
+    --track: var(--dial-secondary-text);
+    --platform: var(--dial-secondary-text);
+    --muted: var(--dial-secondary-text);
+  }
+}
+
+/* DESIGN 6: device roles. The role is this browser's own choice; it only
+   changes what the page shows. */
+.device-role {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.device-role-title {
+  padding-block: 0.8em;
+  font-weight: 700;
+}
+
+.device-role label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+}
+
+.role-exit[hidden],
+#showAsClock[hidden] {
+  display: none;
+}
+
+/* A clock: the dial and the task name, nothing else. A tap or a key shows
+   the controls and the way back for a few seconds. */
+body[data-device-role="dial"] {
+  padding-bottom: 0;
+}
+
+body[data-device-role="dial"] :is(.masthead, .screen-nav, .site-footer, .timer-dock, .recipe-rail,
+  .completion-limit, .timer-instruction, .timer-hint, .break-suggestion, #popOut, #showControls, #backToItSwitch) {
+  display: none;
+}
+
+body[data-device-role="dial"]:not(.clock-controls) :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton, .timer-tools, .back-to-it) {
+  display: none;
+}
+
+body[data-device-role="dial"] main {
+  display: grid;
+  min-block-size: 100svh;
+  align-content: center;
+  padding-block: clamp(0.75rem, 3svh, 1.5rem);
+}
+
+body[data-device-role="dial"] .workbench > .timer-machine {
+  grid-column: 1 / -1;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+
+body[data-device-role="dial"] .timer-machine .dial {
+  width: min(100%, 85svh);
+}
+
+body[data-device-role="dial"]:not(.clock-controls) .timer-machine .dial {
+  margin-block-end: 0;
+}
+
+body[data-device-role="dial"]:not(.clock-controls) #runningTask:not(:empty) {
+  margin-block: clamp(0.75rem, 2.5svh, 1.25rem) 0;
+}
+
+/* A remote: large controls and the task picker, without the dial. */
+body[data-device-role="remote"] {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100svh;
+  padding-bottom: 0;
+}
+
+body[data-device-role="remote"] :is(.screen-nav, .site-footer, .timer-dock, .dial, .completion-limit,
+  .timer-hint, #popOut, #showControls) {
+  display: none;
+}
+
+body[data-device-role="remote"] main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 48rem);
+  padding-bottom: calc(clamp(1.25rem, 4svh, 2.5rem) + env(safe-area-inset-bottom, 0px));
+}
+
+body[data-device-role="remote"] #timerScreen {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+body[data-device-role="remote"] .workbench {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.75rem, 2.5svh, 1.25rem);
+}
+
+body[data-device-role="remote"] .workbench > * {
+  inline-size: 100%;
+}
+
+@media (max-width: 640px) {
+  body[data-device-role="remote"] .workbench {
+    justify-content: flex-start;
+  }
+
+  body[data-device-role="remote"] .workbench > :first-child {
+    margin-block-start: auto;
+  }
+}
+
+body[data-device-role="remote"] .recipe-rail {
+  display: block;
+}
+
+body[data-device-role="remote"] .recipe-rail > :not(.task-selector-row) {
+  display: none;
+}
+
+body[data-device-role="remote"] .task-selector-row {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]),
+body[data-device-role="dial"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]) {
+  clip-path: none;
+}
+
+body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]) {
+  min-block-size: max(44px, 4.5rem);
+  font-size: 1.35rem;
 }

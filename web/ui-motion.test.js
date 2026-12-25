@@ -83,10 +83,19 @@ test("dial background shadow preset stays zero at steady day and night and peaks
   const baseRule = css.match(/\.dial-center\s*>\s*::before\s*\{[^}]*\}/);
   assert.ok(baseRule, "expected .dial-center > ::before rule");
   assert.match(baseRule[0], /opacity:\s*0;/);
-  assert.match(baseRule[0], /filter:\s*blur\(5\.5cqi\);/);
-  assert.match(baseRule[0], /transform:\s*scale\(1\.03,\s*1\.09\);/);
+  assert.match(baseRule[0], /filter:\s*blur\(var\(--dial-shadow-blur\)\);/);
+  assert.match(baseRule[0], /transform:\s*scale\(var\(--dial-shadow-spread-x\),\s*var\(--dial-shadow-spread-y\)\);/);
+  assert.match(baseRule[0], /background:\s*var\(--dial-shadow-color\);/);
   const twilightRule = css.match(/\.dial\[data-sky-motion\]\s+\.dial-center\s*>\s*::before\s*\{[^}]*\}/);
   assert.ok(twilightRule, "expected twilight .dial-center > ::before rule");
-  assert.match(twilightRule[0], /#3a5a73/);
-  assert.match(twilightRule[0], /0\.59\s*\*\s*pow\(sin\(var\(--night-progress\)\s*\*\s*180deg\),\s*4\.5\)/);
+  assert.match(twilightRule[0],
+    /var\(--dial-shadow-opacity\)\s*\*\s*pow\(sin\(var\(--night-progress\)\s*\*\s*180deg\),\s*var\(--dial-shadow-power\)\)/);
+  // The preset itself now lives in the shared dial spec; dial-face.js hands it to CSS.
+  const motion = require("./dial-face.js").motionProperties();
+  assert.equal(motion["--dial-shadow-color"], "#3a5a73");
+  assert.equal(motion["--dial-shadow-opacity"], "0.59");
+  assert.equal(motion["--dial-shadow-power"], "4.5");
+  assert.equal(motion["--dial-shadow-blur"], "5.5cqi");
+  assert.equal(motion["--dial-shadow-spread-x"], "1.03");
+  assert.equal(motion["--dial-shadow-spread-y"], "1.09");
 });
