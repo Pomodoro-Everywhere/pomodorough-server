@@ -824,14 +824,15 @@
         elements.timerDockDisplay.hidden = !onTimer;
         this.timerDockMeasureDue = true;
       }
-      const inline = (onTimer || this.timerDockActive) && this.timerDockOversized(dock);
+      const asking = Boolean(this.breaks?.breakEnded());
+      const inline = !asking && (onTimer || this.timerDockActive) && this.timerDockOversized(dock);
       if (this.timerDockInline !== inline || (inline && dock.parentElement !== this.timerDockPanel())) {
         this.placeTimerDock(dock, inline);
       }
       const originalOffScreen = [...this.timerDockOnScreen.values()].includes(false);
       // An inline dock is part of the page flow. Showing it only while an
       // original is off screen would move the page and flip that report.
-      const hidden = onTimer ? !inline && !originalOffScreen : !this.timerDockActive;
+      const hidden = asking || (onTimer ? !inline && !originalOffScreen : !this.timerDockActive);
       const focused = dock.contains?.(document.activeElement);
       if (dock.hidden !== hidden) dock.hidden = hidden;
       this.renderTimerDockEdge(dock, { atEdge: !hidden && !inline, focused });
@@ -845,10 +846,11 @@
       const reserves = atEdge && !waits;
       const reserved = reserves ? this.timerDockEdgeHeight + this.bottomTabsHeight : null;
       if (focused && (dock.hidden || waits)) {
+        const timerControl = this.breaks?.breakEnded() ? this.elements.backToItContinue : this.elements.timerToggle;
         const target = this.state.activeScreen !== "timer"
           ? this.elements.screenButtons.find((button) => button.dataset.screenButton === this.state.activeScreen)
-          : this.elements.timerToggle;
-        target.focus?.({ preventScroll: true });
+          : timerControl;
+        target?.focus?.({ preventScroll: true });
       }
       if (this.timerDockReserves === reserved && this.timerDockWaiting === waits) return;
       dock.classList?.toggle("timer-dock-waiting", waits);
@@ -1415,11 +1417,11 @@
       this.renderTimerClock(timer, view);
       this.renderTimerInstruction(timer, status);
       this.renderTimerControls(timer, view);
+      this.breaks?.render(timer, status);
       this.mirrorTimerDock(view, timer);
       this.mirrorFloatingTimer(timer, view);
       this.renderCompletionLimit();
       this.syncWakeLock(status);
-      this.breaks?.render(timer, status);
       this.roles?.render();
     }
   }
@@ -1465,7 +1467,7 @@
     // The canonical timer, not the displayed next phase, says a break ended.
     breakEnded() {
       const { timer } = this.state;
-      return timer.status === "completed" && isBreakPhase(timer.phase);
+      return timer?.status === "completed" && isBreakPhase(timer.phase);
     }
 
     renderMood(theme) {

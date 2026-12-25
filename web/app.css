@@ -3867,7 +3867,7 @@ html:has(.floating-timer) { min-width: 0; }
   display: grid;
   justify-items: center;
   gap: 0.75rem;
-  inline-size: 100%;
+  inline-size: min(100%, 40rem);
   margin-block-end: 1rem;
 }
 
@@ -3885,8 +3885,45 @@ html:has(.floating-timer) { min-width: 0; }
 }
 
 .back-to-it-choices button {
-  min-block-size: 44px;
-  flex: 1 1 12rem;
+  min-block-size: max(44px, 3.25rem);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  flex: 1 1 9rem;
+  padding: 0.7rem 1rem;
+  border: 2px solid var(--porcelain);
+  border-radius: 0.7rem;
+  font-family: var(--display);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.back-to-it-choices .action-primary {
+  flex: 1 1 100%;
+  color: var(--platform-deep);
+  background: var(--ticket);
+  font-size: 1.08rem;
+}
+
+.back-to-it-choices .action-key {
+  color: var(--platform-deep);
+  background: var(--sky);
+}
+
+@media (hover: hover) {
+  .back-to-it-choices button:not(:disabled):hover {
+    filter: brightness(1.06);
+  }
+}
+
+.back-to-it-choices button:not(:disabled):active {
+  transform: translate(2px, 2px);
+}
+
+.back-to-it-choices button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -3969,6 +4006,10 @@ html:has(.floating-timer) { min-width: 0; }
 
 /* A clock: the dial and the task name, nothing else. A tap or a key shows
    the controls and the way back for a few seconds. */
+body[data-device-role="dial"] {
+  padding-bottom: 0;
+}
+
 body[data-device-role="dial"] :is(.masthead, .screen-nav, .site-footer, .timer-dock, .recipe-rail,
   .completion-limit, .timer-instruction, .timer-hint, .break-suggestion, #popOut, #showControls) {
   display: none;
@@ -3982,20 +4023,77 @@ body[data-device-role="dial"] main {
   display: grid;
   min-block-size: 100svh;
   align-content: center;
+  padding-block: clamp(0.75rem, 3svh, 1.5rem);
 }
 
-body[data-device-role="dial"] .timer-machine {
+body[data-device-role="dial"] .workbench > .timer-machine {
   grid-column: 1 / -1;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
 }
 
 body[data-device-role="dial"] .timer-machine .dial {
   width: min(100%, 85svh);
 }
 
+body[data-device-role="dial"]:not(.clock-controls) .timer-machine .dial {
+  margin-block-end: 0;
+}
+
+body[data-device-role="dial"]:not(.clock-controls) #runningTask:not(:empty) {
+  margin-block: clamp(0.75rem, 2.5svh, 1.25rem) 0;
+}
+
 /* A remote: large controls and the task picker, without the dial. */
+body[data-device-role="remote"] {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100svh;
+  padding-bottom: 0;
+}
+
 body[data-device-role="remote"] :is(.screen-nav, .site-footer, .timer-dock, .dial, .completion-limit,
   .timer-hint, #popOut, #showControls) {
   display: none;
+}
+
+body[data-device-role="remote"] main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 48rem);
+  padding-bottom: calc(clamp(1.25rem, 4svh, 2.5rem) + env(safe-area-inset-bottom, 0px));
+}
+
+body[data-device-role="remote"] #timerScreen {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+body[data-device-role="remote"] .workbench {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.75rem, 2.5svh, 1.25rem);
+}
+
+body[data-device-role="remote"] .workbench > * {
+  inline-size: 100%;
+}
+
+@media (max-width: 640px) {
+  body[data-device-role="remote"] .workbench {
+    justify-content: flex-start;
+  }
+
+  body[data-device-role="remote"] .workbench > :first-child {
+    margin-block-start: auto;
+  }
 }
 
 body[data-device-role="remote"] .recipe-rail {
@@ -4004,6 +4102,16 @@ body[data-device-role="remote"] .recipe-rail {
 
 body[data-device-role="remote"] .recipe-rail > :not(.task-selector-row) {
   display: none;
+}
+
+body[data-device-role="remote"] .task-selector-row {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]),
+body[data-device-role="dial"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]) {
+  clip-path: none;
 }
 
 body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #cancelButton, #clearButton):not([hidden]) {

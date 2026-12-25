@@ -6,6 +6,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { viewFixture, settle, waitFor } = require("./test/ux-view-fixture.js");
 
 // The suggestion is a pure function of the timer ID, so every device shows
@@ -138,4 +140,26 @@ test("Switch task starts the focus only after another task is chosen", async (t)
   await waitFor(() => { runDeferred(current); return state.timer.status === "running"; }, "focus start after the switch");
   assert.equal(state.timer.phase, "focus");
   assert.equal(state.selectedTaskId, other.id);
+});
+
+test("Back to it hides the docked start button and redirects dock focus", async (t) => {
+  const current = await timerView(t);
+  const { elements, document } = current;
+  await runBreak(current);
+  current.view.watchTimerDock();
+  assert.equal(elements.timerDock.hidden, false, "dock shows before break ends when originals report off-screen");
+  elements.timerDockToggle.focus();
+  assert.equal(document.activeElement, elements.timerDockToggle);
+  await command(current, "finish");
+  assert.equal(elements.backToIt.hidden, false);
+  assert.equal(elements.timerDock.hidden, true, "dock stays hidden while Back to it is active");
+  assert.equal(document.activeElement, elements.backToItContinue, "focus moves to Continue when the dock hides");
+});
+
+test("Back to it buttons use the rounded brand button styling", () => {
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  assert.match(css, /\.back-to-it-choices button\s*\{[^}]*border-radius:\s*0\.7rem/);
+  assert.match(css, /\.back-to-it-choices button\s*\{[^}]*padding:/);
+  assert.match(css, /\.back-to-it-choices \.action-primary\s*\{[^}]*color:\s*var\(--platform-deep\)[^}]*background:\s*var\(--ticket\)/s);
+  assert.match(css, /\.back-to-it-choices \.action-key\s*\{[^}]*color:\s*var\(--platform-deep\)[^}]*background:\s*var\(--sky\)/s);
 });

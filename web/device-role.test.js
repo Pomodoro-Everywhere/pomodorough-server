@@ -6,6 +6,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const deviceRole = require("./device-role.js");
 const { viewFixture, settle } = require("./test/ux-view-fixture.js");
 
@@ -154,4 +156,17 @@ test("a refused save is shown and the page still follows the choice", async (t) 
   chooseRadio(current, "remote");
   assert.equal(role(current), "remote", "the page still follows the choice");
   assert.match(current.elements.deviceRoleStatus.textContent, /Could not save/);
+});
+
+test("clock mode removes the card chrome and remote mode aligns controls cleanly", () => {
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  const clockMachine = /body\[data-device-role="dial"\] \.workbench > \.timer-machine\s*\{[^}]*\}/.exec(css);
+  assert.ok(clockMachine, "clock mode styles the timer machine directly");
+  assert.match(clockMachine[0], /background:\s*transparent/);
+  assert.match(clockMachine[0], /border:\s*0/);
+  assert.match(clockMachine[0], /border-radius:\s*0/);
+  assert.match(clockMachine[0], /box-shadow:\s*none/);
+  assert.match(css, /body\[data-device-role="remote"\] \.workbench > \*\s*\{[^}]*inline-size:\s*100%/);
+  assert.match(css, /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?body\[data-device-role="remote"\] \.workbench > :first-child\s*\{[^}]*margin-block-start:\s*auto/);
+  assert.match(css, /body\[data-device-role="remote"\][^\{]*\{[^}]*clip-path:\s*none/);
 });
