@@ -53,7 +53,12 @@ test("typing a focus while a timer runs previews Next and queues first without i
   assert.equal(preview.textContent, "Next: Taxes");
   form.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   const taxes = current.state.tasks.find((item) => item.title === "Taxes");
-  await waitFor(() => current.state.taskPlanning?.order?.[0] === taxes.id, "planned first");
+  await waitFor(() => Boolean(current.state.taskPlanning?.plans?.[taxes.id]?.day), "planned first");
+  const plan = taskPlanning.dayPlanList(
+    current.stale.external.syncStorage, current.state.taskPlanning, current.state.tasks,
+    require("./history-view.js").dayKey()
+  );
+  assert.equal(plan.today[0].taskId, taxes.id, "Core places queued task first");
   assert.equal(current.state.timer.id, runningId, "running timer is not interrupted");
   assert.equal(current.state.timer.status, "running");
 });

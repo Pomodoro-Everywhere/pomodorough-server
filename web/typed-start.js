@@ -117,15 +117,9 @@
     return view.use.issueCommand("start", options);
   }
 
-  async function planTaskFallback(view, taskId, position, context) {
-    await taskPlanning.update(view, context, (board) => {
-      const today = new Date();
-      const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-      board.pins ||= {};
-      board.pins[taskId] = day;
-      const rest = (board.order || []).filter((id) => id !== taskId);
-      board.order = position === "first" ? [taskId, ...rest] : [...rest, taskId];
-    });
+  function todayKey() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   }
 
   async function executePlan(view, parsed) {
@@ -136,11 +130,9 @@
     } else {
       await reopenIfDone(view, parsed.task.taskId, context);
     }
-    if (typeof view.planTaskForToday === "function") {
-      await view.planTaskForToday(parsed.task.taskId, parsed.position || "last", context);
-    } else {
-      await planTaskFallback(view, parsed.task.taskId, parsed.position || "last", context);
-    }
+    await taskPlanning.mutatePlan(view, context, {
+      type: "plan", taskId: parsed.task.taskId, position: parsed.position || "last", anchorTaskId: null
+    }, todayKey());
     view.render?.();
     return true;
   }

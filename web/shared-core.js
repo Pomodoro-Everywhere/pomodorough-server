@@ -103,6 +103,14 @@
       return this.call("start.parse.v1", input);
     }
 
+    planDay(input) {
+      return this.call("task.planDay.v1", input);
+    }
+
+    mergeTaskPlans(input) {
+      return this.call("task.plans.v1", input);
+    }
+
     tickHlc(input) {
       const value = this.call("hlc.tick.v1", input);
       this.#validateHlcTick(value);

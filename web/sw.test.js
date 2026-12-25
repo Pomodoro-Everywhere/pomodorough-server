@@ -110,9 +110,9 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(appSource, /\/app\.js\?v=56/);
   assert.match(workerSource, /\/app\.js\?v=56/);
   assert.match(appSource, /\/shared-core-metadata\.js\?v=13/);
-  assert.match(appSource, /\/shared-core\.js\?v=9/);
+  assert.match(appSource, /\/shared-core\.js\?v=10/);
   assert.match(workerSource, /\/shared-core-metadata\.js\?v=13/);
-  assert.match(workerSource, /\/shared-core\.js\?v=9/);
+  assert.match(workerSource, /\/shared-core\.js\?v=10/);
   assert.doesNotMatch(workerSource, /aec9688661f39b92f21de8a26231419f0a2839ab7629bd158af5a46d49632ddf/);
   assert.match(appScriptSource, /sharedCoreHost\.SharedCore\.load/);
   assert.match(appCompositionSource,
@@ -124,22 +124,22 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(appScriptSource, /\.taskIdentity\(/);
   assert.match(appSource, /\/sync-core\.js\?v=33/);
   assert.match(workerSource, /\/sync-core\.js\?v=33/);
-  assert.match(appSource, /\/sync-storage\.js\?v=40/);
-  assert.match(workerSource, /\/sync-storage\.js\?v=40/);
+  assert.match(appSource, /\/sync-storage\.js\?v=41/);
+  assert.match(workerSource, /\/sync-storage\.js\?v=41/);
   assert.match(appSource, /\/i18n\.js\?v=23/);
   for (const asset of ["/i18n.js?v=23", "/locales/en.json?v=22", "/locales/ar-XB.json?v=22"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
-    "app-state.js": 15, "app-storage.js": 17, "app-actions.js": 17, "app-sync.js": 13,
-    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "app-view.js": 43
+    "app-state.js": 15, "app-storage.js": 17, "app-actions.js": 17, "task-planning.js": 2, "app-sync.js": 14,
+    "app-bootstrap.js": 9, "app-session.js": 14, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 2, "app-view.js": 44
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v121-/);
+  assert.match(workerSource, /pomodorough-shell-v122-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

@@ -392,6 +392,14 @@
     return callWorkspaceCore("start.parse.v1", input);
   }
 
+  function planDay(input) {
+    return callWorkspaceCore("task.planDay.v1", input);
+  }
+
+  function mergeTaskPlans(input) {
+    return callWorkspaceCore("task.plans.v1", input);
+  }
+
   function sharedCoreAdapter(input, method, message) {
     const adapter = input?.sharedCore || sharedCore;
     if (!adapter || typeof adapter[method] !== "function") throw new Error(message);
@@ -2051,6 +2059,8 @@
     clearBootstrapGate,
     breakLength,
     parseStart,
+    planDay,
+    mergeTaskPlans,
     finishAppliedPlan,
     guardedMutation,
     invalidateForeignResolution,

@@ -172,7 +172,7 @@ test("today survives backlog collapse and search still finds the other task", as
   assert.equal(row().querySelector(".task-extra").hidden, true);
   row().querySelector(".task-more").click();
   row().querySelector(".task-pin").click();
-  await waitFor(() => state.taskPlanning.pins[id], "pinned task");
+  await waitFor(() => state.taskPlanning.plans?.[id]?.day, "pinned task");
   elements.toggleBacklog.click();
   assert.equal(document.querySelectorAll(".task-name").length, 1);
   assert.equal(row().dataset.taskId, id);

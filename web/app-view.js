@@ -1017,7 +1017,8 @@
         this.receiptTotals = historyView.focusSummary(state.history).tasks;
       }
       const count = this.receiptTotals.get(task.id)?.count || 0;
-      const total = state.taskPlanning?.estimates?.[task.id];
+      const tp = state.taskPlanning;
+      const total = tp?.plans?.[task.id]?.estimate ?? (!tp?.planAdopted ? tp?.estimates?.[task.id] : null);
       return total ? use.tr("tasks.progress", { count, total }, `${count} of ${total}`)
         : use.tr("tasks.sessions", { count }, `Sessions: ${count}`);
     }
@@ -2089,13 +2090,27 @@
     }
 
     moveTask(source, target) {
-      if (source === target || this.taskRename || this.board.done.includes(source) !== this.board.done.includes(target)) return;
-      const ids = this.visibleTasks().map((item) => item.id);
-      if (!ids.includes(source) || !ids.includes(target) || this.use.controlsBlocked()) return;
-      const index = ids.indexOf(target);
-      ids.splice(ids.indexOf(source), 1);
-      ids.splice(index, 0, source);
-      this.saveBoard((board) => { board.order = ids; });
+      if (source === target || this.taskRename || !this.board || this.board.done.includes(source) !== this.board.done.includes(target)) return;
+      if (this.use.controlsBlocked()) return;
+      if (typeof this.syncStorage?.planDay !== "function") {
+        const ids = this.visibleTasks().map((item) => item.id);
+        if (!ids.includes(source) || !ids.includes(target)) return;
+        const index = ids.indexOf(target);
+        ids.splice(ids.indexOf(source), 1);
+        ids.splice(index, 0, source);
+        this.saveBoard((board) => { board.order = ids; });
+        return;
+      }
+      const plan = this.dayPlan || this.computeDayPlan(this.visibleTasks());
+      const todayIds = plan.today.map((row) => row.taskId);
+      if (!todayIds.includes(target)) {
+        if (todayIds.includes(source)) this.mutateDayPlan({ type: "unplan", taskId: source });
+        return;
+      }
+      const sourceIndex = todayIds.indexOf(source);
+      const targetIndex = todayIds.indexOf(target);
+      const position = sourceIndex >= 0 && sourceIndex < targetIndex ? "after" : "before";
+      this.mutateDayPlan({ type: "plan", taskId: source, position, anchorTaskId: target });
     }
 
     canStartTask(id, owner) {
@@ -2168,12 +2183,20 @@
       const toggle = button("task-complete", caption, done ? "✓" : "○", () => this.toggleCompletion(task.id, done));
       toggle.setAttribute("aria-pressed", String(done));
       if (done) return [toggle];
-      const pinned = this.board.pins[task.id] === historyView.dayKey();
+      const pinned = this.isPlannedToday(task.id);
       const today = this.use.tr("tasks.today", {}, "Today");
-      const pin = button("task-pin", today, today, () => this.saveBoard((board) => {
-        if (pinned) delete board.pins[task.id];
-        else board.pins[task.id] = historyView.dayKey();
-      }));
+      const pin = button("task-pin", today, today, () => {
+        if (typeof this.syncStorage?.planDay === "function") {
+          this.mutateDayPlan(pinned
+            ? { type: "unplan", taskId: task.id }
+            : { type: "plan", taskId: task.id, position: "last", anchorTaskId: null });
+          return;
+        }
+        this.saveBoard((board) => {
+          if (pinned) delete board.pins[task.id];
+          else board.pins[task.id] = historyView.dayKey();
+        });
+      });
       pin.setAttribute("aria-pressed", String(pinned));
       const estimate = this.use.tr("tasks.estimate", {}, "Estimate");
       const controls = [toggle, pin, button("task-estimate", estimate, estimate, () => this.estimateTask(task))];
@@ -2206,7 +2229,7 @@
       this.estimate = editor;
       document.getElementById("estimateLabel").textContent = use.tr("tasks.howMany", { title: task.title },
         `Focus sessions for ${task.title}. Enter a whole number or leave blank to remove the estimate.`);
-      input.value = this.board.estimates[task.id] || "";
+      input.value = this.taskEstimate(task.id) || "";
       input.removeAttribute("aria-invalid");
       error.hidden = true;
       form.hidden = false;
@@ -2238,7 +2261,7 @@
         return this.closeEstimate(editor, false);
       }
       const value = input.value.trim();
-      if (value && (!/^\d+$/.test(value) || !Number.isSafeInteger(+value) || +value < 1)) {
+      if (value && (!/^\d+$/.test(value) || !Number.isSafeInteger(+value) || +value < 1 || +value > 12)) {
         error.textContent = this.use.tr("tasks.invalidEstimate", {}, "Enter a positive whole number.");
         error.hidden = false;
         input.setAttribute("aria-invalid", "true");
@@ -2246,10 +2269,12 @@
         return;
       }
       editor.saving = true;
-      const saved = await this.saveBoard((board) => {
-        if (value) board.estimates[task.id] = +value;
-        else delete board.estimates[task.id];
-      });
+      const saved = typeof this.syncStorage?.planDay === "function"
+        ? await this.mutateDayPlan({ type: "estimate", taskId: task.id, estimate: value ? +value : null })
+        : await this.saveBoard((board) => {
+          if (value) board.estimates[task.id] = +value;
+          else delete board.estimates[task.id];
+        });
       editor.saving = false;
       if (saved) this.closeEstimate(editor);
     }
@@ -2369,7 +2394,7 @@
       const name = this.document.createElement("strong");
       name.className = "task-name";
       name.textContent = task.title;
-      if (this.board?.pins[task.id] === historyView?.dayKey()) name.dataset.pinned = this.use.tr("tasks.today", {}, "Today");
+      if (this.isPlannedToday(task.id)) name.dataset.pinned = this.use.tr("tasks.today", {}, "Today");
       if (this.state.selectedTaskId === task.id && this.state.readModel?.availableIntents?.includes("start")) {
         name.dataset.next = this.use.tr("tasks.upNext", {}, "Next focus");
       }
@@ -2640,8 +2665,14 @@
     // sent nor after it settled.
     async sendTaskRename(task, title, rename) {
       rename.sent = true;
-      try { return this.answerBlankTaskTitle(rename, await this.use.renameTask(task, title)); }
-      finally { this.settleTaskRenameHold(rename); }
+      try {
+        const renamed = await this.use.renameTask(task, title);
+        if (renamed && rename.to && rename.to !== task.id && this.board?.plans?.[task.id]
+          && typeof this.syncStorage?.planDay === "function") {
+          await this.mutateDayPlan({ type: "rename", taskId: task.id, newTaskId: rename.to });
+        }
+        return this.answerBlankTaskTitle(rename, renamed);
+      } finally { this.settleTaskRenameHold(rename); }
     }
 
     // A rename that landed saved a printable title, so it answers the
@@ -2846,11 +2877,66 @@
       const stored = this.state.taskPlanning;
       if (stored?.ownerId === ownerId) {
         this.board = { ...stored, done: Object.values(stored.edits).filter((row) => row.done).map((row) => row.taskId) };
+        if (!stored.planAdopted && this.state.tasks.length && !this.loadingBoard
+          && !this.use.controlsBlocked() && typeof this.syncStorage?.planDay === "function") {
+          this.loadingBoard = true;
+          this.adoptDayPlan().finally(() => { this.loadingBoard = false; });
+        }
       } else {
         this.board = null;
         if (this.loadingBoard || this.use.controlsBlocked()) return;
         this.loadingBoard = true;
         this.saveBoard().finally(() => { this.loadingBoard = false; });
+      }
+    }
+
+    isPlannedToday(taskId) {
+      if (!this.board) return false;
+      if (this.dayPlan) return this.dayPlan.today.some((row) => row.taskId === taskId);
+      if (this.board.planAdopted) return false;
+      return this.board.pins?.[taskId] === historyView?.dayKey();
+    }
+
+    taskEstimate(taskId) {
+      if (!this.board) return null;
+      const planEstimate = this.board.plans?.[taskId]?.estimate;
+      if (planEstimate != null) return planEstimate;
+      return this.board.planAdopted ? null : (this.board.estimates?.[taskId] ?? null);
+    }
+
+    computeDayPlan(tasks) {
+      if (!this.board || typeof this.syncStorage?.planDay !== "function") return null;
+      return taskPlanning.dayPlanList(this.syncStorage, this.board, tasks, historyView.dayKey());
+    }
+
+    async adoptDayPlan() {
+      if (this.use.controlsBlocked()) return false;
+      const context = this.use.captureAccountContext();
+      try {
+        await taskPlanning.adopt(this, context, historyView.dayKey());
+        context.assertCurrent();
+        this.renderTasks();
+        return true;
+      } catch (error) {
+        if (error.name === "AccountOwnershipError") return false;
+        this.host.console.warn("Task plan adoption unavailable", error.name);
+        return false;
+      }
+    }
+
+    async mutateDayPlan(action) {
+      if (this.use.controlsBlocked()) return false;
+      const context = this.use.captureAccountContext();
+      try {
+        await taskPlanning.mutatePlan(this, context, action, historyView.dayKey());
+        context.assertCurrent();
+        this.renderTasks();
+        return true;
+      } catch (error) {
+        if (error.name === "AccountOwnershipError") return false;
+        this.host.console.warn("Task plan storage unavailable", error.name);
+        this.notice.showNotice(this.use.tr("tasks.boardFailure", {}, "Task planning could not be saved. Check browser storage and retry."));
+        return false;
       }
     }
 
@@ -2881,20 +2967,29 @@
     }
 
     boardRows(tasks) {
+      this.dayPlan = null;
       if (!this.board) return tasks;
       const done = new Set(this.board.done);
-      const today = historyView.dayKey();
       const query = this.search?.value.trim().toLocaleLowerCase() || "";
-      const matches = tasks.filter((task) => task.title.toLocaleLowerCase().includes(query));
-      const finished = matches.filter((task) => done.has(task.id));
-      const open = matches.filter((task) => !done.has(task.id));
-      const pinned = open.filter((task) => this.board.pins[task.id] === today);
-      const backlog = open.filter((task) => this.board.pins[task.id] !== today);
+      const byId = new Map(tasks.map((task) => [task.id, task]));
+      const filter = (list) => query ? list.filter((task) => task.title.toLocaleLowerCase().includes(query)) : list;
+      let planned, later;
+      if (typeof this.syncStorage?.planDay === "function") {
+        this.dayPlan = this.computeDayPlan(tasks);
+        planned = filter(this.dayPlan.today.map((row) => byId.get(row.taskId)).filter(Boolean));
+        later = filter(this.dayPlan.later.map((row) => byId.get(row.taskId)).filter(Boolean));
+      } else {
+        const today = historyView.dayKey();
+        const open = filter(tasks.filter((task) => !done.has(task.id)));
+        planned = open.filter((task) => this.board.pins[task.id] === today);
+        later = open.filter((task) => this.board.pins[task.id] !== today);
+      }
+      const finished = filter(tasks.filter((task) => done.has(task.id)));
       const showAll = !!query || !this.backlogCollapsed;
       this.renderTaskGroup(this.boardToggle, finished.length, !!this.expanded, query,
         this.use.tr("history.completed", {}, "Completed"));
-      this.renderTaskGroup(this.backlogToggle, backlog.length, showAll, query, this.use.tr("tasks.backlog", {}, "Backlog"));
-      return pinned.concat(showAll ? backlog : [], this.expanded || query ? finished : []);
+      this.renderTaskGroup(this.backlogToggle, later.length, showAll, query, this.use.tr("tasks.backlog", {}, "Backlog"));
+      return planned.concat(showAll ? later : [], this.expanded || query ? finished : []);
     }
 
     offerContinuation(blocked) {
@@ -2916,7 +3011,7 @@
     visibleTasks() {
       const pendingId = this.pendingTaskDeletion?.taskId;
       const tasks = this.state.tasks.filter((task) => task.id !== pendingId);
-      if (!this.board) return tasks;
+      if (!this.board || typeof this.syncStorage?.planDay === "function" || this.board.planAdopted) return tasks;
       const ranks = new Map(this.board.order.map((id, rank) => [id, rank]));
       return tasks.sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity));
     }
@@ -2993,7 +3088,7 @@
       const summaries = tasks.length === 0 ? new Map() : this.taskSummariesToday();
       const totals = this.board ? historyView.focusSummary(this.state.history).tasks : null;
       const rows = tasks.map((task) => {
-        const estimate = this.board?.estimates[task.id];
+        const estimate = this.taskEstimate(task.id);
         const stats = (estimate ? totals : summaries).get(task.id);
         const summary = { count: 0, durationMs: 0, ...stats, estimate };
         if (kept?.dataset.taskId !== task.id) return this.taskListItem(task, summary, blocked);
