@@ -95,6 +95,10 @@
       return value;
     }
 
+    breakLength(input) {
+      return this.call("timer.breakLength.v1", input);
+    }
+
     tickHlc(input) {
       const value = this.call("hlc.tick.v1", input);
       this.#validateHlcTick(value);

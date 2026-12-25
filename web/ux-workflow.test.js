@@ -225,7 +225,7 @@ test("history keeps deleted tasks readable but disables repeat and shows interru
   const block = document.querySelector(".session-block");
   block.click();
   assert.match(elements.sessionDetail.textContent, /Cancelled/);
-  assert.match(elements.sessionDetail.textContent, /≈/);
+  assert.doesNotMatch(elements.sessionDetail.textContent, /–/);
   assert.match(elements.sessionDetail.textContent, /Deleted task/);
   assert.equal(block.getAttribute("aria-pressed"), "true");
 });

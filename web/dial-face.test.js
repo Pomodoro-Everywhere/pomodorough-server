@@ -49,6 +49,7 @@ test("the face skeleton is filled from the spec in drawing order and only once",
   assert.equal(dialFace.drawFace(svg), true);
   assert.equal(svg.querySelectorAll(".stars circle").length, spec.stars.length);
   assert.equal(svg.querySelectorAll("#skyFocus stop").length, spec.themes.focus.sky.length);
+  assert.equal(svg.querySelectorAll("#skyDusk stop").length, spec.themes.dusk.sky.length);
   assert.equal(svg.querySelectorAll("#skyTwilight stop").length, spec.transition.twilightSky.length);
   const progress = svg.querySelector(".dial-progress");
   assert.equal(Number(progress.getAttribute("r")), spec.ring.radius);
@@ -91,15 +92,18 @@ test("the light follows the spec arc and leaves towards its own side", () => {
   }
 });
 
-test("phases map to the generated dial themes and dusk waits for overtime", () => {
+test("phases map to the generated dial themes including dusk for flow overtime", () => {
   assert.equal(dialFace.themeFor("focus"), "focus");
+  assert.equal(dialFace.themeFor("focus", true), "dusk");
   assert.equal(dialFace.themeFor("short_break"), "short_break");
+  assert.equal(dialFace.themeFor("short_break", true), "short_break");
   assert.equal(dialFace.themeFor("long_break"), "long_break");
-  assert.equal(dialFace.themeFor("dusk"), "focus");
+  assert.equal(dialFace.themeFor("dusk"), "dusk");
   assert.equal(dialFace.themeFor("toString"), "focus");
   assert.equal(dialFace.themeColors("long_break"), spec.themes.longBreak);
+  assert.equal(dialFace.themeColors("focus", true), spec.themes.dusk);
   const css = fs.readFileSync(path.join(__dirname, "dial-spec.css"), "utf8");
-  for (const theme of ["short_break", "long_break"]) assert.ok(css.includes(`[data-dial-theme="${theme}"]`));
+  for (const theme of ["short_break", "long_break", "dusk"]) assert.ok(css.includes(`[data-dial-theme="${theme}"]`));
 });
 
 test("the dial styles draw only from spec variables", () => {

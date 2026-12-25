@@ -431,5 +431,10 @@
   "personal.removed": "‏⟦Prësët rëmövëd.⟧‏",
   "personal.applied": "‏⟦Prësët àpplïëd.⟧‏",
   "personal.interrupted": "‏⟦Cöûld nöt àpply ëvëry dûràtïön. Chëck thë cûrrënt vàlûës.⟧‏",
-  "personal.failure": "‏⟦Cöûld nöt sàvë. Chëck bröwsër störàgë.⟧‏"
+  "personal.failure": "‏⟦Cöûld nöt sàvë. Chëck bröwsër störàgë.⟧‏",
+  "flow.keepCounting": "‏⟦Këëp cöûntïng àftër zërö⟧‏",
+  "flow.local": "‏⟦Önly ön thïs dëvïcë. Föcûs këëps cöûntïng pàst zërö ûntïl yöû fïnïsh ït.⟧‏",
+  "flow.label": "‏⟦Flöw⟧‏",
+  "flow.reached": "‏⟦Plànnëd tïmë rëàchëd. Stïll cöûntïng.⟧‏",
+  "flow.elapsedLabel": "‏⟦{minutes} mïnûtës {seconds} sëcönds pàst plàn, Flöw, {status}⟧‏"
 }

@@ -913,13 +913,26 @@
 
     timerDisplayView(timer, status) {
       const model = this.state.ready ? this.state.readModel || this.use.getWorkspaceReadModel() : null;
-      const remaining = model?.display.remainingMs ?? timer.plannedDurationMs;
-      const progress = model?.display.progress ?? 0;
+      const elapsedMs = model?.display.elapsedMs ?? timer.elapsedMs ?? 0;
+      const plannedMs = timer.plannedDurationMs || 1_500_000;
+      const inFlow = timer?.openEnded === true && timer?.phase === "focus"
+        && ["running", "paused"].includes(status) && elapsedMs >= plannedMs;
+      if (inFlow) {
+        const overtimeMs = Math.max(0, elapsedMs - plannedMs);
+        const totalSeconds = Math.floor(overtimeMs / 1000);
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        const timeText = `+${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+        const progress = (overtimeMs % plannedMs) / plannedMs;
+        return { remaining: 0, elapsedMs, overtimeMs, inFlow: true, progress, totalSeconds, minutes, seconds, timeText, status };
+      }
+      const remaining = model?.display.remainingMs ?? plannedMs;
+      const progress = Math.min(1, Math.max(0, model?.display.progress ?? 0));
       const totalSeconds = model?.display.remainingSecondsCeil ?? 1500;
       const minutes = Math.floor(totalSeconds / 60);
       const seconds = totalSeconds % 60;
       const timeText = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-      return { remaining, progress, totalSeconds, minutes, seconds, timeText, status };
+      return { remaining, elapsedMs, overtimeMs: 0, inFlow: false, progress, totalSeconds, minutes, seconds, timeText, status };
     }
 
     renderDigits(view) {
@@ -947,7 +960,7 @@
           ? this.state.tasks.find((item) => item.id === id)?.title : "";
         setTextOnChange(task, title || "");
       }
-      this.personalization?.playFor(timer.phase, view.status, view.remaining);
+      this.personalization?.playFor(timer.phase, view.status, view.remaining, timer.openEnded === true);
       const entry = this.receiptEntry();
       this.renderReceipt(timer, entry);
       this.renderCycle(entry);
@@ -1035,7 +1048,8 @@
       if (elements.timerDisplay.dateTime !== dateTime) elements.timerDisplay.dateTime = dateTime;
       elements.timerDisplay.setAttribute("aria-label", this.timerClockLabel(timer, view));
       const symbol = view.status === "running" ? " ▶︎" : view.status === "paused" ? " ⏸︎" : "";
-      const phaseText = use.phaseLabel(timer.phase).toUpperCase() + symbol;
+      const labelBase = view.inFlow ? use.tr("flow.label", {}, "Flow") : use.phaseLabel(timer.phase);
+      const phaseText = labelBase.toUpperCase() + symbol;
       if (elements.phaseLabel.textContent !== phaseText) {
         elements.phaseLabel.textContent = phaseText;
         animateUpdate(elements.phaseLabel);
@@ -1043,13 +1057,17 @@
       setTextOnChange(elements.timerDetail, this.timerDetailText(timer, view.status));
       if (elements.dial.dataset.status !== view.status) elements.dial.dataset.status = view.status;
       if (elements.dial.dataset.phase !== timer.phase) elements.dial.dataset.phase = timer.phase;
-      const theme = dialFace.themeFor(timer.phase);
+      if (elements.dial.dataset.flow !== String(Boolean(view.inFlow))) {
+        elements.dial.dataset.flow = String(Boolean(view.inFlow));
+      }
+      const theme = dialFace.themeFor(timer.phase, view.inFlow);
       if (elements.dial.dataset.dialTheme !== theme) elements.dial.dataset.dialTheme = theme;
-      const offset = String(DIAL_CIRCUMFERENCE * (1 - view.progress));
+      const clampedProgress = Math.min(1, Math.max(0, view.progress));
+      const offset = String(DIAL_CIRCUMFERENCE * (1 - clampedProgress));
       if (elements.dialProgress.style.strokeDashoffset !== offset) {
         elements.dialProgress.style.strokeDashoffset = offset;
       }
-      this.renderSky(view, timer.phase);
+      this.renderSky(view, view.inFlow ? "dusk" : timer.phase);
       this.renderDocumentTitle(timer, view);
     }
 
@@ -1096,6 +1114,7 @@
     }
 
     renderSky({ progress, status }, phase) {
+      if (phase === "dusk") return this.renderDuskSky(progress, status);
       const focus = phase === "focus";
       const symbol = focus ? this.sun : this.moon;
       if (!symbol) return;
@@ -1108,7 +1127,7 @@
       if (previous?.phase === phase && previous.transform === transform) return;
       if (previous?.ready && previous.phase !== phase && !this.reducedMotion?.matches) {
         this.elements.dial.dataset.skyMotion = phase;
-        if (previous.symbol !== symbol) this.changeSky(previous);
+        if (previous.symbol && previous.symbol !== symbol) this.changeSky(previous);
       }
       const night = focus ? 0 : dialFace.nightLevel(journey);
       this.daylight.setAttribute("opacity", focus ? 1 : 0);
@@ -1122,6 +1141,19 @@
       }
     }
 
+    renderDuskSky(progress, status) {
+      const previous = this.sky;
+      this.sky = { phase: "dusk", symbol: null, x: 0, y: 0, transform: "", progress, status, ready: this.state.ready };
+      if (previous?.phase === "dusk") return;
+      if (previous?.ready && previous.symbol && !this.reducedMotion?.matches) {
+        this.elements.dial.dataset.skyMotion = "dusk";
+        for (const orbit of this.skyOrbits()) orbit.cancel();
+        orbitLight(previous, 1);
+      }
+      this.daylight?.setAttribute("opacity", 0);
+      this.stars?.setAttribute("opacity", 0);
+    }
+
     // An ended timer has no time left, even one finished early whose Core view
     // still reports remaining time, so its label states the clock without
     // calling it remaining.
@@ -1131,6 +1163,10 @@
         minutes: view.minutes, seconds: view.seconds,
         phase: use.phaseLabel(timer.phase), status: use.timerStatusLabel(view.status)
       };
+      if (view.inFlow) return use.tr(
+        "flow.elapsedLabel", values,
+        `${values.minutes} minutes ${values.seconds} seconds past plan, Flow, ${values.status}`
+      );
       if (ENDED_TIMER_STATUSES.has(view.status)) return use.tr(
         "timer.endedLabel", values,
         `${values.minutes} minutes ${values.seconds} seconds, ${values.phase}, ${values.status}`
@@ -1152,7 +1188,8 @@
       if (use.activeCompletionAlertTimerId()) {
         title = `Done · ${use.phaseLabel(state.timer.phase)} — ${this.originalDocumentTitle}`;
       } else if (view.status === "running" || view.status === "paused") {
-        title = `${view.timeText} · ${use.phaseLabel(timer.phase)} — ${this.originalDocumentTitle}`;
+        const phase = view.inFlow ? use.tr("flow.label", {}, "Flow") : use.phaseLabel(timer.phase);
+        title = `${view.timeText} · ${phase} — ${this.originalDocumentTitle}`;
       }
       if (document.title !== title) document.title = title;
     }
@@ -1224,7 +1261,7 @@
       return use.tr("timer.detail", { status: statusLabel, minutes }, `${statusLabel} / ${minutes} min`);
     }
 
-    renderTimerInstruction(timer, status) {
+    renderTimerInstruction(timer, status, view = null) {
       const { use, elements } = this;
       if (status === "running") {
         setTextOnChange(elements.timerToggle, use.tr("timer.pause", {}, "Pause"));
@@ -1234,8 +1271,17 @@
         const label = use.phaseLabel(timer.phase).toLowerCase();
         setTextOnChange(elements.timerToggle, use.tr("timer.start", { phase: label }, `Start ${label}`));
       }
-      const instruction = status === "running"
-        ? this.runningTimerInstruction(timer) : this.terminalTimerInstruction(status);
+      const inFlow = Boolean(view?.inFlow);
+      const bank = elements.timerToggle?.closest?.(".action-bank");
+      if (bank) bank.dataset.flow = String(inFlow);
+      elements.timerToggle?.classList?.toggle("action-primary", !inFlow);
+      elements.timerToggle?.classList?.toggle("action-key", inFlow);
+      elements.finishButton?.classList?.toggle("action-primary", inFlow);
+      elements.finishButton?.classList?.toggle("action-key", !inFlow);
+      const instruction = inFlow && status === "running"
+        ? use.tr("flow.reached", {}, "Planned time reached. Still counting.")
+        : status === "running"
+          ? this.runningTimerInstruction(timer) : this.terminalTimerInstruction(status);
       setTextOnChange(elements.timerInstruction, instruction);
     }
 
@@ -1309,7 +1355,8 @@
       elements.clearButton.hidden = !ringing;
       elements.clearButton.disabled = blocked || !ringing;
       use.updateTimerCompletion(this.state.timer, this.state.timer.status,
-        this.state.readModel?.canonical.remainingMs ?? view.remaining, blocked);
+        this.state.readModel?.canonical.remainingMs ?? view.remaining, blocked,
+        this.state.readModel?.canonical.elapsedMs ?? view.elapsedMs);
       this.handOffHiddenTimerFocus(focusedBankControl);
     }
 
@@ -1415,7 +1462,7 @@
       const view = this.timerDisplayView(timer, status);
       this.renderDialTicks(timer);
       this.renderTimerClock(timer, view);
-      this.renderTimerInstruction(timer, status);
+      this.renderTimerInstruction(timer, status, view);
       this.renderTimerControls(timer, view);
       this.breaks?.render(timer, status);
       this.mirrorTimerDock(view, timer);

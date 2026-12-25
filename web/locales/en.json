@@ -409,5 +409,10 @@
   "personal.removed": "Preset removed.",
   "personal.applied": "Preset applied.",
   "personal.interrupted": "Could not apply every duration. Check the current values.",
-  "personal.failure": "Could not save. Check browser storage."
+  "personal.failure": "Could not save. Check browser storage.",
+  "flow.keepCounting": "Keep counting after zero",
+  "flow.local": "Only on this device. Focus keeps counting past zero until you finish it.",
+  "flow.label": "Flow",
+  "flow.reached": "Planned time reached. Still counting.",
+  "flow.elapsedLabel": "{minutes} minutes {seconds} seconds past plan, Flow, {status}"
 }

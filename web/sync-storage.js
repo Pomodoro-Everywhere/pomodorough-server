@@ -384,6 +384,10 @@
     return storageAuthority(input).finishAppliedPlan(input);
   }
 
+  function breakLength(input) {
+    return callWorkspaceCore("timer.breakLength.v1", input);
+  }
+
   function sharedCoreAdapter(input, method, message) {
     const adapter = input?.sharedCore || sharedCore;
     if (!adapter || typeof adapter[method] !== "function") throw new Error(message);
@@ -2041,6 +2045,7 @@
     planSyncResponse,
     captureResolution,
     clearBootstrapGate,
+    breakLength,
     finishAppliedPlan,
     guardedMutation,
     invalidateForeignResolution,

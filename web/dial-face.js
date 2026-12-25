@@ -19,17 +19,19 @@
     skyFocus: () => spec.themes.focus.sky,
     skyShortBreak: () => spec.themes.shortBreak.sky,
     skyLongBreak: () => spec.themes.longBreak.sky,
+    skyDusk: () => spec.themes.dusk.sky,
     skyTwilight: () => spec.transition.twilightSky,
     sunlight: () => [[0, spec.light.sunTop], [1, spec.light.sunBottom]]
   });
 
   // The theme a phase draws with: a data-dial-theme value of dial-spec.css.
-  function themeFor(phase) {
-    return Object.hasOwn(THEME_KEYS, phase) && phase !== "dusk" ? phase : "focus";
+  function themeFor(phase, overPlan = false) {
+    if (phase === "focus" && overPlan) return "dusk";
+    return Object.hasOwn(THEME_KEYS, phase) ? phase : "focus";
   }
 
-  function themeColors(phase) {
-    return spec.themes[THEME_KEYS[themeFor(phase)]];
+  function themeColors(phase, overPlan = false) {
+    return spec.themes[THEME_KEYS[themeFor(phase, overPlan)]];
   }
 
   function discRadius() {

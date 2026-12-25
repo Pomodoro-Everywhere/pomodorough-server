@@ -4118,3 +4118,7 @@ body[data-device-role="remote"] :is(#timerToggle, #skipButton, #finishButton, #c
   min-block-size: max(44px, 4.5rem);
   font-size: 1.35rem;
 }
+
+.action-bank[data-flow="true"] #finishButton {
+  order: -1;
+}

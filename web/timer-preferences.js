@@ -7,6 +7,7 @@
 
   const phases = ["focus", "short_break", "long_break"];
   const storageKey = "pomodorough.timerPreferences.v1";
+  const flowStorageKey = "pomodorough.flowMode.v1";
 
   function validPreset(values) {
     return Array.isArray(values) && values.length === phases.length
@@ -21,6 +22,25 @@
     } catch (error) {
       host.console.warn("Timer preferences unavailable", error.name);
       return { rain: false, presets: [] };
+    }
+  }
+
+  function readFlow(host) {
+    try {
+      return host.localStorage?.getItem(flowStorageKey) === "true";
+    } catch (error) {
+      host.console.warn("Flow preference unavailable", error.name);
+      return false;
+    }
+  }
+
+  function writeFlow(host, enabled) {
+    try {
+      host.localStorage?.setItem(flowStorageKey, enabled ? "true" : "false");
+      return true;
+    } catch (error) {
+      host.console.warn("Could not save flow preference", error.name);
+      return false;
     }
   }
 
@@ -77,8 +97,8 @@
     host.addEventListener?.("pagehide", stop);
     return {
       changed() { settings.rain ? unlock() : stop(); },
-      playFor(phase, status, remaining) {
-        focusing = phase === "focus" && status === "running" && remaining > 0;
+      playFor(phase, status, remaining, openEnded = false) {
+        focusing = phase === "focus" && status === "running" && (remaining > 0 || openEnded);
         update();
       }
     };
@@ -199,8 +219,23 @@
       rain.checked = settings.rain;
       sound.changed();
     };
+    const flow = document?.getElementById?.("flowMode");
+    if (flow) {
+      let enabled = readFlow(host);
+      flow.checked = enabled;
+      flow.onchange = () => {
+        if (writeFlow(host, flow.checked)) {
+          enabled = flow.checked;
+          status.textContent = "";
+        } else {
+          if (!flow.checked) enabled = false;
+          flow.checked = enabled;
+          status.textContent = use.tr("personal.failure", {}, "Could not save. Check browser storage.");
+        }
+      };
+    }
     return { refresh: presetPicker(view, settings, save), playFor: sound.playFor };
   }
 
-  return Object.freeze({ install, read, applyPreset });
+  return Object.freeze({ install, read, readFlow, writeFlow, applyPreset });
 });

@@ -5,6 +5,7 @@
 
 .dial:not([data-dial-theme="short_break"]) .sky-short-break,
 .dial:not([data-dial-theme="long_break"]) .sky-long-break,
+.dial:not([data-dial-theme="dusk"]) .sky-dusk,
 .blue-hour {
   opacity: 0;
 }
@@ -18,7 +19,7 @@
 .foothills { fill: var(--dial-foothills); }
 
 .dial:not([data-dial-theme="focus"], :not([data-dial-theme])) .sun,
-.dial:is([data-dial-theme="focus"], :not([data-dial-theme])) .moon {
+.dial:is([data-dial-theme="focus"], [data-dial-theme="dusk"], :not([data-dial-theme])) .moon {
   opacity: 0;
 }
 

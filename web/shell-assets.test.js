@@ -117,7 +117,7 @@ test("compatible assets survive HTTP errors and cache misses preserve the respon
   const cached = { status: 200 };
   const request = { method: "GET", url: origin + "/history-view.js?v=2" };
   for (const entry of [cached, undefined]) {
-    const worker = loadWorker({ "/history-view.js?v=4": entry }, async () => unavailable);
+    const worker = loadWorker({ "/history-view.js?v=5": entry }, async () => unavailable);
     let response;
     worker.listeners.fetch({ request, respondWith(result) { response = result; } });
     assert.equal(await response, entry ?? unavailable);
