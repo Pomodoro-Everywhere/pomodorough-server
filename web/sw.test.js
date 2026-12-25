@@ -121,8 +121,8 @@ test("shell entry assets use cache-busting version URLs", () => {
       < appCompositionSource.indexOf('await call(application, "loadLocalState", context)')
   );
   assert.match(appScriptSource, /\.taskIdentity\(/);
-  assert.match(appSource, /\/sync-core\.js\?v=31/);
-  assert.match(workerSource, /\/sync-core\.js\?v=31/);
+  assert.match(appSource, /\/sync-core\.js\?v=32/);
+  assert.match(workerSource, /\/sync-core\.js\?v=32/);
   assert.match(appSource, /\/sync-storage\.js\?v=38/);
   assert.match(workerSource, /\/sync-storage\.js\?v=38/);
   assert.match(appSource, /\/i18n\.js\?v=17/);
@@ -138,7 +138,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v112-/);
+  assert.match(workerSource, /pomodorough-shell-v113-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

@@ -480,6 +480,45 @@ test("canonical bootstrap response requires every projection and server clock fi
   }
 });
 
+function responseWithElapsed(sent, { elapsedMs, phase = "focus", openEnded }) {
+  const session = { phase, plannedDurationMs: 1_500_000, ...(openEnded === undefined ? {} : { openEnded }) };
+  return responseFor(sent, {
+    canonicalTimer: {
+      ...session,
+      id: "timer-1",
+      status: "paused",
+      elapsedAtAnchorMs: elapsedMs,
+      anchorAt: "2026-07-22T12:01:00Z",
+      startedByDeviceId: "device-1"
+    },
+    history: [{ ...history("history-1"), ...session, elapsedMs }]
+  });
+}
+
+test("open-ended focus may last longer than its plan, up to four hours", () => {
+  const sent = { commands: [], taskOperations: [], durationOperations: [] };
+  const overtime = 40 * 60_000;
+  const limit = 4 * 60 * 60_000;
+  for (const elapsedMs of [0, overtime, limit]) {
+    const response = responseWithElapsed(sent, { elapsedMs, openEnded: true });
+    assert.doesNotThrow(() => sync.validateCanonicalResponse(response, sent));
+  }
+
+  const rejected = [
+    { elapsedMs: overtime },
+    { elapsedMs: overtime, openEnded: false },
+    { elapsedMs: overtime, openEnded: "true" },
+    { elapsedMs: overtime, openEnded: true, phase: "shortBreak" },
+    { elapsedMs: limit + 1, openEnded: true },
+    { elapsedMs: -1, openEnded: true }
+  ];
+  for (const session of rejected) {
+    const response = responseWithElapsed(sent, session);
+    assert.throws(() => sync.validateCanonicalResponse({ ...response, history: [] }, sent), /canonicalTimer/);
+    assert.throws(() => sync.validateCanonicalResponse({ ...response, canonicalTimer: null }, sent), /invalid history/);
+  }
+});
+
 test("canonical response requires RFC3339 and status-specific history timestamps", () => {
   const sent = { commands: [], taskOperations: [], durationOperations: [] };
   const valid = responseFor(sent, { history: [history("completed")] });

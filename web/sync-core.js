@@ -479,6 +479,13 @@
     return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
   }
 
+  // An open-ended focus may run past its plan, up to four hours. Every other
+  // session stops at its planned time.
+  function validSessionElapsed(elapsedMs, session) {
+    const openEnded = session.openEnded === true && session.phase === "focus";
+    return validInteger(elapsedMs, 0, openEnded ? 14_400_000 : session.plannedDurationMs);
+  }
+
   function validateCanonicalTimer(timer) {
     if (timer === null) return;
     if (!isObject(timer)
@@ -486,7 +493,7 @@
       || !PHASES.has(timer.phase)
       || !TIMER_STATUSES.has(timer.status)
       || !validInteger(timer.plannedDurationMs, 60_000, 14_400_000)
-      || !validInteger(timer.elapsedAtAnchorMs, 0, timer.plannedDurationMs)
+      || !validSessionElapsed(timer.elapsedAtAnchorMs, timer)
       || !validDateTime(timer.anchorAt)
       || timer.startedByDeviceId !== undefined && (typeof timer.startedByDeviceId !== "string"
         || !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(timer.startedByDeviceId))
@@ -506,7 +513,7 @@
   // keeps it absent instead of writing a default.
   function validHistoryElapsed(item) {
     if (item.elapsedMs === undefined || item.elapsedMs === null) return true;
-    return validInteger(item.elapsedMs, 0, item.plannedDurationMs);
+    return validSessionElapsed(item.elapsedMs, item);
   }
 
   function validateHistory(history) {

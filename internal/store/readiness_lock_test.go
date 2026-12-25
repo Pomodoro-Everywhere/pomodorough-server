@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -199,7 +198,7 @@ func runConcurrentReadinessWithAuthFallback(t *testing.T, ctx context.Context, u
 			defer wg.Done()
 			<-start
 			for range 4 {
-				if err := userStore.Ready(ctx); err != nil && !isExpectedPreMigrationReadinessError(err) {
+				if err := userStore.Ready(ctx); err != nil {
 					errCh <- fmt.Errorf("unexpected ready error (code=%s): %w", ReadinessErrorCode(err), err)
 					return
 				}
@@ -212,11 +211,6 @@ func runConcurrentReadinessWithAuthFallback(t *testing.T, ctx context.Context, u
 	for err := range errCh {
 		t.Fatalf("iteration %d concurrent readiness/auth fallback: %v", iteration, err)
 	}
-}
-
-func isExpectedPreMigrationReadinessError(err error) bool {
-	return ReadinessErrorCode(err) == "database_unavailable" &&
-		strings.Contains(err.Error(), "account schema version 8 is unsupported")
 }
 
 func runConcurrentReadinessWithDelete(t *testing.T, ctx context.Context, userStore *Store, userID string, deleteFn func(context.Context, string) error, iteration int) {

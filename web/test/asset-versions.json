@@ -167,6 +167,7 @@
     "/sync-core.js?v=29": "7a40c1c0e0a47cb944d2f22c586f6982dfba0d8745001f877cc246ecba0eda3f",
     "/sync-core.js?v=30": "b4d49da7537e0858d5e93964f7121324cf0608332bcf5f4505fb382dcf24f3d4",
     "/sync-core.js?v=31": "cccad7bd197472019d9c62d8d6c3bb7b25f30ad2aa9f8205c7324cd029baaa89",
+    "/sync-core.js?v=32": "e9c9c668654440bb4ff80ac69e43a7e5741d06a9421df8647168f8f5002b3a29",
     "/sync-storage-uuid.js?v=1": "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51",
     "/sync-storage.js?v=34": "d6f492f4a9f69ce625061f546cc81cdc02c0b9842440aa1dadb1d7c43f974e35",
     "/sync-storage.js?v=35": "938ce6df5826b51046712c09a12ba054945f59ebd761e639ad61447504b5717a",
@@ -551,7 +552,7 @@
       "/workspace-core.js?v=2",
       "/workspace-transaction.js?v=4"
     ],
-    "pomodorough-shell-v112-": [
+    "pomodorough-shell-v113-": [
       "/account-operation.js?v=1",
       "/app-actions.js?v=16",
       "/app-bootstrap.js?v=9",
@@ -574,7 +575,7 @@
       "/shared-core-metadata.js?v=13",
       "/shared-core.js?v=7",
       "/sync-authority.js?v=1",
-      "/sync-core.js?v=31",
+      "/sync-core.js?v=32",
       "/sync-storage-uuid.js?v=1",
       "/sync-storage.js?v=38",
       "/task-planning.js?v=1",

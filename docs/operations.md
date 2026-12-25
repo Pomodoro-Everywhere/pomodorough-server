@@ -41,10 +41,12 @@ account storage, the independent deletion ledger, server web assets, and the
 bundled Core runtime. Each account SQLite database and any existing WAL/SHM pair
 must be private regular files. The probe opens databases read-only with
 `query_only`, verifies schema version, runs `quick_check`, and confirms database
-generation against active lifecycle and deletion records. It also validates
-deletion receipts, hashes the fixed PWA/OpenAPI asset inventory, checks exact
-Core WASM and metadata provenance, and calls `core.version` through the runtime
-used by traffic.
+generation against active lifecycle and deletion records. Accounts from schema 7
+up to the current version pass, because an account upgrades when it is first
+opened and older ones are normal after a release. Any other version fails. The
+probe also validates deletion receipts, hashes the fixed PWA/OpenAPI asset
+inventory, checks exact Core WASM and metadata provenance, and calls
+`core.version` through the runtime used by traffic.
 
 The users and ledger inventories are each capped at 4,096 entries; exceeding the
 cap fails readiness instead of producing a partial result. Web checks cover a

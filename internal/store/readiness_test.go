@@ -150,6 +150,37 @@ func TestS6StoreReadinessRejectsSchemaWithoutMigrating(t *testing.T) {
 	}
 }
 
+// The first start after an upgrade finds accounts in the previous schema. They
+// upgrade when opened, so readiness must admit the traffic that opens them.
+func TestStoreReadinessAdmitsAccountsThatUpgradeWhenOpened(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	userStore, userID, _, _ := setupVersionEightAuthUser(t, "readiness-before-upgrade")
+	databasePath := filepath.Join(userStore.usersDir, userID+".sqlite")
+	if err := os.Chmod(databasePath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := storeReadinessSnapshot(t, userStore.usersDir, userStore.deletionLedgerDir)
+	if err := userStore.Ready(ctx); err != nil {
+		t.Fatalf("readiness before the first open = %v", err)
+	}
+	after := storeReadinessSnapshot(t, userStore.usersDir, userStore.deletionLedgerDir)
+	if !reflect.DeepEqual(after, before) {
+		t.Fatalf("readiness changed an account before its upgrade:\nbefore=%#v\nafter=%#v", before, after)
+	}
+	database, err := userStore.OpenExistingUser(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertStoreReadinessCode(t, userStore, "database_unavailable")
+}
+
 func TestS6StoreReadinessSupportsConcurrentChecksOnOpenDatabase(t *testing.T) {
 	t.Parallel()
 	userStore, _ := newReadinessStore(t)
