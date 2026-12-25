@@ -183,3 +183,92 @@ test("app-sync only calls /api/v1/task-plans when X-Pomodorough-Task-Plans: 1 is
   const src = fs.readFileSync(path.join(__dirname, "app-sync.js"), "utf8");
   assert.match(src, /X-Pomodorough-Task-Plans.*===.*"1"[\s\S]{0,120}synchronizePlans/);
 });
+
+test("acceptPlans prunes dead pendingPlans entries after rename or delete", async (t) => {
+  const current = await viewFixture(t);
+  assert.equal(await current.use.addTask("Landlord"), true);
+  const landlord = current.state.tasks.find((item) => item.title === "Landlord");
+  const client = clientFor(current);
+  const context = current.use.captureAccountContext();
+  const today = historyView.dayKey();
+
+  await taskPlanning.mutatePlan(client, context,
+    { type: "plan", taskId: landlord.id, position: "last", anchorTaskId: null }, today);
+  assert.equal(await current.use.renameTask(landlord, "Reply to landlord"), true);
+  const renamed = current.state.tasks.find((item) => item.title === "Reply to landlord");
+  await taskPlanning.mutatePlan(client, context,
+    { type: "rename", taskId: landlord.id, newTaskId: renamed.id }, today);
+  assert.ok(current.state.taskPlanning.pendingPlans[landlord.id]);
+  assert.ok(current.state.taskPlanning.pendingPlans[renamed.id]);
+
+  // Simulate /api/v1/sync committing the rename so old ID leaves baseTasks and tasks.
+  current.state.baseTasks = [{ ...renamed }];
+  current.state.tasks = [{ ...renamed }];
+  client.use = {
+    ...current.use,
+    postMutation: async (_url, body) => {
+      const sent = JSON.parse(body).changes;
+      assert.deepEqual(sent.map((row) => row.taskId), [renamed.id]);
+      return {
+        response: { ok: true, status: 200, json: async () => ({ plans: sent, revision: 3 }) }
+      };
+    }
+  };
+  await taskPlanning.synchronizePlans(client, context);
+  assert.deepEqual(current.state.taskPlanning.pendingPlans, {}, "stale oldId pruned from pendingPlans");
+  assert.equal(current.state.taskPlanning.plans[landlord.id], undefined, "stale oldId pruned from plans");
+  assert.equal(current.state.taskPlanning.plans[renamed.id].day, today);
+});
+
+test("logout prompts before discarding unsynced pendingPlans edits", async () => {
+  const incarnationFixture = require("./test/incarnation-fixture.js");
+  const sessionModule = require("./app-session.js");
+  const state = {
+    authenticated: true, sessionIdentityValidated: true, csrfToken: "csrf",
+    user: incarnationFixture.accountUser("user-1"),
+    localOwnerId: incarnationFixture.ownerId("user-1"),
+    bootstrapGateOwned: false, bootstrapPending: null, bootstrapBlocked: false,
+    quarantinedLocal: null, ready: true, retrying: false, syncing: false,
+    offlineOwnerMode: false, logoutRecoveryRequired: false, logoutRecoveryBusy: false,
+    pending: [], pendingTaskOperations: [], pendingDurationOperations: [],
+    pendingAutoStartOperations: [], pendingSelectedTaskOperations: [],
+    taskPlanning: {
+      pending: {},
+      pendingPlans: { "00000000-0000-8000-8000-000000000001": "10000000-0000-4000-8000-000000000001" }
+    }
+  };
+  let database = {};
+  const calls = [];
+  const host = {
+    crypto: require("node:crypto").webcrypto,
+    navigator: { onLine: true },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: { assign: () => {} },
+    console: { warn: () => {} },
+    fetch: async () => ({ ok: true, status: 200 }),
+    setTimeout, clearTimeout,
+    confirm: (message) => { calls.push(["confirm", message]); return false; },
+    EventSource: class { addEventListener() {} close() {} }
+  };
+  const syncStorage = {
+    AccountOwnershipError: incarnationFixture.storage.AccountOwnershipError,
+    readAccountBinding: async () => ({ sourceOwnerId: state.localOwnerId, gateOwnerId: null }),
+    guardedMutation: async () => {}
+  };
+  const session = sessionModule.create({
+    state,
+    external: { host, syncCore: incarnationFixture.sync, syncStorage, elements: { logoutButton: { disabled: false } } },
+    use: {
+      captureAccountContext: () => incarnationFixture.captureAccountContext(state, host, () => database),
+      database: () => database,
+      refreshAllPendingOperations: async () => {},
+      clearLocalData: async () => { calls.push("clear"); },
+      tr: (_key, _values, fallback) => fallback,
+      render: () => {}, renderProfile: () => {}, renderSyncStatus: () => {}, showNotice: () => {}
+    },
+    emit: () => {}
+  });
+  await session.logout();
+  assert.equal(calls.filter((entry) => entry[0] === "confirm").length, 1, "sign-out confirms unsynced plan edits");
+  assert.equal(calls.includes("clear"), false, "cancelling sign-out keeps local data");
+});

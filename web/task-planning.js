@@ -215,6 +215,10 @@
     for (const [id, editId] of submitted) {
       if (board.pendingPlans[id] === editId) delete board.pendingPlans[id];
     }
+    const active = new Set(activeTaskIds || []);
+    for (const id of Object.keys(board.pendingPlans)) {
+      if (!active.has(id)) delete board.pendingPlans[id];
+    }
     const queued = Object.keys(board.pendingPlans).map((id) => board.plans[id]).filter(Boolean);
     const taskIds = [...new Set([
       ...activeTaskIds, ...remote.map((row) => row.taskId), ...queued.map((row) => row.taskId)

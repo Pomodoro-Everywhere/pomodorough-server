@@ -161,11 +161,17 @@
     }
   }
 
+  const matchSignatures = new WeakMap();
+
   function renderMatches(document, list, matches, tasks, onPick) {
     if (!list) return;
     const byId = new Map(tasks.map((task) => [task.id, task]));
     const items = (matches || []).map((id) => byId.get(id)).filter(Boolean);
-    list.hidden = items.length === 0;
+    const hidden = items.length === 0;
+    if (list.hidden !== hidden) list.hidden = hidden;
+    const signature = items.map((task) => `${task.id}\0${task.title}`).join("\n");
+    if (matchSignatures.get(list) === signature) return;
+    matchSignatures.set(list, signature);
     list.replaceChildren(...items.map((task) => {
       const li = document.createElement("li");
       const button = document.createElement("button");
@@ -187,11 +193,15 @@
     const matches = document?.getElementById?.("typedStartMatches");
     if (!form || !input) return null;
     let lastParsed = null;
+    const setPreview = (next) => {
+      if (preview && preview.textContent !== next) preview.textContent = next;
+    };
     const refresh = () => {
       const text = input.value;
-      input.disabled = !state.ready || use.controlsBlocked();
+      const disabled = !state.ready || use.controlsBlocked();
+      if (input.disabled !== disabled) input.disabled = disabled;
       lastParsed = text ? parse(syncStorage, state, use, text) : null;
-      if (preview) preview.textContent = previewText(lastParsed, { state, use });
+      setPreview(previewText(lastParsed, { state, use }));
       renderMatches(document, matches, lastParsed?.matches, state.tasks || [], (task) => {
         input.value = task.title;
         refresh();
@@ -203,7 +213,7 @@
       event.preventDefault();
       const fresh = parse(syncStorage, state, use, input.value);
       lastParsed = fresh;
-      if (preview) preview.textContent = previewText(fresh, { state, use });
+      setPreview(previewText(fresh, { state, use }));
       if (!fresh || fresh.action === "none") return;
       if (await execute(view, fresh)) {
         input.value = "";

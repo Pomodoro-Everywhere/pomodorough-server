@@ -102,3 +102,22 @@ test("typed start supports break length, scaled default break preview, and timer
   form.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   await waitFor(() => current.state.timer.status === "paused", "break paused");
 });
+
+test("periodic renderTimer ticks keep typed-start match buttons and focus intact", async (t) => {
+  const current = await viewFixture(t);
+  assert.equal(await current.use.addTask("Taxes"), true);
+  assert.equal(await current.use.addTask("Tax return"), true);
+  const input = current.document.getElementById("typedStartInput");
+  const matches = current.document.getElementById("typedStartMatches");
+  input.value = "tax";
+  input.dispatchEvent(new current.window.Event("input"));
+  const firstButton = matches.querySelector(".typed-start-match");
+  assert.ok(firstButton, "match button rendered");
+  firstButton.focus();
+  assert.equal(current.document.activeElement, firstButton);
+
+  current.view.renderTimer();
+  current.view.renderTimer();
+  assert.equal(matches.querySelector(".typed-start-match"), firstButton, "button DOM node reused across ticks");
+  assert.equal(current.document.activeElement, firstButton, "keyboard focus preserved across ticks");
+});
