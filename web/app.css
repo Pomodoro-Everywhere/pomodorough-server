@@ -1832,8 +1832,12 @@ main {
   clip-path: polygon(8% 0, 100% 50%, 8% 100%);
 }
 
-.timer-machine:has(.dial[data-status="running"]) .action-primary::before {
+.timer-machine:has(.dial[data-status="running"]) .action-primary:not(#finishButton)::before {
   clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+#finishButton.action-primary::before {
+  content: none;
 }
 
 @media (hover: hover) {
@@ -3772,7 +3776,8 @@ html:has(.floating-timer) { min-width: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  html, body, .masthead, .screen-nav, .timer-machine, .recipe-rail, .site-footer, .panel {
+  html, body, .masthead, .screen-nav, .timer-machine, .recipe-rail, .site-footer, .panel,
+  .today-bar, .today-finished, .today-lists, .today-now {
     transition: background-color var(--dial-seconds, 0s) var(--dial-easing, ease),
       color var(--dial-seconds, 0s) var(--dial-easing, ease);
   }
@@ -4345,6 +4350,10 @@ body[data-device-role="remote"] .timer-task-picker {
   outline-offset: 2px;
 }
 
+.today-lists .task-name[data-pinned]::after {
+  content: none;
+}
+
 .today-lists .task-grip {
   color: var(--dial-secondary-text, var(--subtle));
   letter-spacing: -0.15em;
@@ -4542,9 +4551,18 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
 }
 
 .mountains-step button {
+  display: grid;
+  place-items: center;
   min-inline-size: 44px;
   min-block-size: 44px;
+  padding: 0;
+  border: 1px solid var(--dial-ring-track, var(--surface-border));
   border-radius: 50%;
+  background: none;
+  color: inherit;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .range-bar {
@@ -4595,8 +4613,9 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
 
 .ridge-now {
   stroke: var(--dial-ring);
-  stroke-width: 60;
-  opacity: 0.7;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.75;
 }
 
 .mountains-peaks {

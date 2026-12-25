@@ -116,7 +116,7 @@ async function assertFenced(page, before) {
   assert.equal(await page.locator("#logoutRecoveryRetry").isEnabled(), true);
   assert.match(await page.locator("#noticeText").innerText(), /could not be cleared/);
   assert.equal(await page.locator("#timerToggle").isDisabled(), true);
-  assert.equal(await page.locator("#taskInput").isDisabled(), true);
+  assert.equal(await page.locator("#typedStartInput").isDisabled(), true);
   assert.deepEqual(await records(page), before);
   assert.deepEqual(await page.evaluate(() => ({
     marker: localStorage.getItem("pomodoroughPendingLogout"),

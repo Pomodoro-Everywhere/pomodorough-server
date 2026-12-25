@@ -1991,7 +1991,6 @@
       const grip = this.document.createElement("span");
       grip.className = "task-grip";
       grip.setAttribute("aria-hidden", "true");
-      grip.textContent = "⋮⋮";
       row.prepend(grip);
       let over;
       const highlight = (target) => {

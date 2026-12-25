@@ -474,8 +474,8 @@
   "mountains.openSpan": "‏⟦Öpën {label}⟧‏",
   "mountains.empty": "‏⟦Nö föcûs sëssïöns ïn thïs spàn.⟧‏",
   "mountains.summary": "‏⟦{label}: {time}⟧‏",
-  "mountains.detail": "‏⟦{count} sëssïöns, löngëst {longest} ön {task}⟧‏",
-  "mountains.detailNoTask": "‏⟦{count} sëssïöns, löngëst {longest}⟧‏",
+  "mountains.detail": "‏⟦{sessions}, löngëst {longest} ön {task}⟧‏",
+  "mountains.detailNoTask": "‏⟦{sessions}, löngëst {longest}⟧‏",
   "mountains.sessionsCount": {
     "one": "‏⟦{count} sëssïön⟧‏",
     "other": "‏⟦{count} sëssïöns⟧‏"

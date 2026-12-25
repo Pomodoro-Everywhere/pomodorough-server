@@ -452,7 +452,7 @@
   "mountains.openSpan": "Open {label}",
   "mountains.empty": "No focus sessions in this span.",
   "mountains.summary": "{label}: {time}",
-  "mountains.detail": "{count} sessions, longest {longest} on {task}",
-  "mountains.detailNoTask": "{count} sessions, longest {longest}",
+  "mountains.detail": "{sessions}, longest {longest} on {task}",
+  "mountains.detailNoTask": "{sessions}, longest {longest}",
   "mountains.sessionsCount": { "one": "{count} session", "other": "{count} sessions" }
 }

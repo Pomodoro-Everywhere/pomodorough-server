@@ -184,10 +184,10 @@
     const summary = view.tr("mountains.summary", { label: spanLabel, time: total }, `${spanLabel}: ${total}`);
     let detail = countText;
     if (longestText && taskName) {
-      detail = view.tr("mountains.detail", { count: peak.sessions, longest: longestText, task: taskName },
+      detail = view.tr("mountains.detail", { sessions: countText, longest: longestText, task: taskName },
         `${countText}, longest ${longestText} on ${taskName}`);
     } else if (longestText) {
-      detail = view.tr("mountains.detailNoTask", { count: peak.sessions, longest: longestText },
+      detail = view.tr("mountains.detailNoTask", { sessions: countText, longest: longestText },
         `${countText}, longest ${longestText}`);
     }
     return { heading: summary, detail, label: summary, spanLabel, total, countText, span };
