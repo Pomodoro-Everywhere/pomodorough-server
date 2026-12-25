@@ -221,6 +221,12 @@
     container.replaceChildren(...buttons);
   }
 
+  function replaceChildrenIfChanged(container, children) {
+    const current = container.children;
+    if (current.length === children.length && children.every((node, i) => node.isEqualNode(current[i]))) return;
+    container.replaceChildren(...children);
+  }
+
   function renderPeakCard(document, card, state, onDrill) {
     if (!card) return;
     const { peaks, selectedIndex, range, context } = state;
@@ -228,7 +234,7 @@
       const empty = document.createElement("p");
       empty.className = "mountains-empty";
       empty.textContent = context.view.tr("mountains.empty", {}, "No focus sessions in this span.");
-      card.replaceChildren(empty);
+      replaceChildrenIfChanged(card, [empty]);
       return;
     }
     const peak = peaks[selectedIndex] || peaks[0];
@@ -246,7 +252,7 @@
       open.addEventListener("click", () => onDrill(peak));
       children.push(open);
     }
-    card.replaceChildren(...children);
+    replaceChildrenIfChanged(card, children);
   }
 
   function renderAccessibleList(document, list, state, handlers) {
