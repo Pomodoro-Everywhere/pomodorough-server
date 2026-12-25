@@ -4011,7 +4011,7 @@ body[data-device-role="dial"] {
 }
 
 body[data-device-role="dial"] :is(.masthead, .screen-nav, .site-footer, .timer-dock, .recipe-rail,
-  .completion-limit, .timer-instruction, .timer-hint, .break-suggestion, #popOut, #showControls) {
+  .completion-limit, .timer-instruction, .timer-hint, .break-suggestion, #popOut, #showControls, #backToItSwitch) {
   display: none;
 }
 

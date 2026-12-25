@@ -163,3 +163,25 @@ test("Back to it buttons use the rounded brand button styling", () => {
   assert.match(css, /\.back-to-it-choices \.action-primary\s*\{[^}]*color:\s*var\(--platform-deep\)[^}]*background:\s*var\(--ticket\)/s);
   assert.match(css, /\.back-to-it-choices \.action-key\s*\{[^}]*color:\s*var\(--platform-deep\)[^}]*background:\s*var\(--sky\)/s);
 });
+
+test("clock mode hides Switch task and ignores chooseTask so hidden picker cannot throw", async (t) => {
+  const current = await timerView(t);
+  const { elements, document, window } = current;
+  await endBreak(current);
+  elements.taskSelector.showPicker = () => {
+    const error = new Error("Not supported on hidden select");
+    error.name = "NotSupportedError";
+    throw error;
+  };
+  const dialInput = document.querySelector('input[name="deviceRole"][value="dial"]');
+  dialInput.checked = true;
+  dialInput.dispatchEvent(new window.Event("change"));
+  assert.equal(document.body.dataset.deviceRole, "dial");
+  assert.equal(elements.backToItSwitch.hidden, true);
+  assert.doesNotThrow(() => elements.backToItSwitch.click());
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  assert.match(css, /body\[data-device-role="dial"\][^{]*#backToItSwitch[^{]*\{\s*display:\s*none;/s);
+  elements.roleExit.click();
+  assert.equal(document.body.dataset.deviceRole, "full");
+  assert.equal(elements.backToItSwitch.hidden, false);
+});

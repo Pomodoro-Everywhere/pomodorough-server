@@ -1499,6 +1499,9 @@
       setTextOnChange(elements.backToItContinue, task
         ? use.tr("break.continueTask", { task: task.title }, `Continue ${task.title}`)
         : use.tr("break.continue", {}, "Continue"), false);
+      const inClock = this.document?.body?.dataset?.deviceRole === "dial";
+      if (elements.backToItSwitch) elements.backToItSwitch.hidden = inClock;
+      if (inClock) this.awaitingTaskChoice = null;
       const blocked = use.controlsBlocked();
       for (const button of [elements.backToItContinue, elements.backToItSwitch, elements.backToItStop]) {
         button.disabled = blocked;
@@ -1516,6 +1519,7 @@
     // Switch task opens the task choice; the focus starts once the selection
     // has really changed, so a dismissed picker starts nothing.
     chooseTask() {
+      if (this.document?.body?.dataset?.deviceRole === "dial") return;
       const selector = this.elements.taskSelector;
       this.awaitingTaskChoice = { from: this.state.selectedTaskId ?? null };
       selector.focus();
@@ -1539,9 +1543,10 @@
   // role only changes what this page shows; it sends nothing to the
   // workspace, so a change never creates a timer command.
   class DeviceRoleView extends ViewPart {
-    constructor(state, external, use, view) {
+    constructor(state, external, use, view, breaks) {
       super(state, external, use);
       this.view = view;
+      this.breaks = breaks;
       this.role = deviceRole.readRole(this.host);
       this.controlsTimer = null;
       this.installEvents();
@@ -1590,6 +1595,8 @@
       document.body.dataset.deviceRole = this.role;
       for (const input of this.roleInputs()) input.checked = input.value === this.role;
       if (elements.roleExit) elements.roleExit.hidden = this.role === "full";
+      if (elements.backToItSwitch) elements.backToItSwitch.hidden = this.role === "dial";
+      if (this.role === "dial" && this.breaks) this.breaks.awaitingTaskChoice = null;
       this.hideClockControls();
       if (this.role !== "full") {
         const timerTab = elements.screenButtons?.find((button) => button.dataset.screenButton === "timer");
@@ -3920,7 +3927,7 @@
       ...new AccountView(state, external, use).actions(),
       ...notice.actions()
     };
-    timer.roles = new DeviceRoleView(state, external, use, view);
+    timer.roles = new DeviceRoleView(state, external, use, view, timer.breaks);
     const installer = new ViewEventInstaller(state, external, use, view);
     return { render: new ViewRenderer(view).render, ...view, ...installer.actions() };
   }
