@@ -40,7 +40,7 @@ function workerFixture(initialCacheNames, cachedApp = null, cachedLanding = null
     Promise,
     fetch: () => Promise.reject(new Error("Unexpected fetch.")),
     importScripts(url) {
-      assert.equal(url, "/shared-core-metadata.js?v=13");
+      assert.equal(url, "/shared-core-metadata.js?v=14");
       context.self.PomodoroughSharedCoreMetadata = sharedCoreMetadata;
     },
     caches: {
@@ -109,9 +109,9 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   assert.match(appSource, /\/app\.js\?v=57/);
   assert.match(workerSource, /\/app\.js\?v=57/);
-  assert.match(appSource, /\/shared-core-metadata\.js\?v=13/);
+  assert.match(appSource, /\/shared-core-metadata\.js\?v=14/);
   assert.match(appSource, /\/shared-core\.js\?v=11/);
-  assert.match(workerSource, /\/shared-core-metadata\.js\?v=13/);
+  assert.match(workerSource, /\/shared-core-metadata\.js\?v=14/);
   assert.match(workerSource, /\/shared-core\.js\?v=11/);
   assert.doesNotMatch(workerSource, /aec9688661f39b92f21de8a26231419f0a2839ab7629bd158af5a46d49632ddf/);
   assert.match(appScriptSource, /sharedCoreHost\.SharedCore\.load/);
@@ -139,7 +139,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v128-/);
+  assert.match(workerSource, /pomodorough-shell-v129-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);
