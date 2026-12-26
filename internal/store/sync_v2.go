@@ -56,6 +56,7 @@ type SyncV2ResetRequest struct {
 }
 
 type SyncV2Result struct {
+	OriginHead   int64           `json:"originHead,omitempty"`
 	ServerTimeMs int64           `json:"serverTimeMs"`
 	LogEpoch     int64           `json:"logEpoch"`
 	Reset        bool            `json:"reset"`
@@ -502,6 +503,17 @@ func buildSyncV2Result(
 	}
 	limit := normalizeSyncV2Limit(request.Limit)
 	reset := request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch
+	var originHead int64
+	if reset {
+		// The requesting device may already own events beyond the first recovery page.
+		err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(MAX(origin_seq), 0) FROM sync_events WHERE device_id = ?`,
+			request.DeviceID).Scan(&originHead)
+		if err != nil {
+			return SyncV2Result{}, err
+		}
+		originHead = max(originHead, compactedVectorClock(state.snapshotJSON)[request.DeviceID])
+	}
 	needsSnapshot := reset || (state.compactedSeq > 0 && request.AfterSeq < state.compactedSeq)
 	baseSeq, snapshot, events, deliveredSeq, hasMore, err := loadSyncV2Delta(
 		ctx, tx, state, request.AfterSeq, limit, needsSnapshot,
@@ -514,7 +526,8 @@ func buildSyncV2Result(
 	}
 	return SyncV2Result{
 		ServerTimeMs: nowMs, LogEpoch: state.logEpoch, Reset: reset, HeadSeq: headSeq,
-		BaseSeq: baseSeq, HasMore: hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
+		OriginHead: originHead,
+		BaseSeq:    baseSeq, HasMore: hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
 	}, nil
 }
 

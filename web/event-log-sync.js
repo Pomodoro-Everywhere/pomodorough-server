@@ -114,15 +114,14 @@
       delete state.pendingEvents[event.id];
     }
     state.peerCursors = {};
-    state.nextOriginSeq = 1;
     return displaced;
   }
 
   function applySyncResponse(state, response, coreCall = null) {
-    const replaced = response.reset && response.logEpoch > state.logEpoch;
+    const replaced = response.reset && Number(response.logEpoch ?? state.logEpoch) !== state.logEpoch;
     const displaced = replaced ? replaceEpoch(state, response) : [];
     if (response.reset) {
-      if (!response.hasMore) state.nextOriginSeq = 1;
+      if (replaced || !response.hasMore) state.nextOriginSeq = Number(response.originHead ?? 0) + 1;
       state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
       state.syncedEvents = {};
       pruneCoveredEvents(state);
