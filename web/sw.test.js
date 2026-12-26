@@ -109,9 +109,9 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   assert.match(appSource, /\/app\.js\?v=57/);
   assert.match(workerSource, /\/app\.js\?v=57/);
-  assert.match(appSource, /\/shared-core-metadata\.js\?v=13/);
+  assert.match(appSource, /\/shared-core-metadata\.js\?v=14/);
   assert.match(appSource, /\/shared-core\.js\?v=11/);
-  assert.match(workerSource, /\/shared-core-metadata\.js\?v=13/);
+  assert.match(workerSource, /\/shared-core-metadata\.js\?v=14/);
   assert.match(workerSource, /\/shared-core\.js\?v=11/);
   assert.doesNotMatch(workerSource, /aec9688661f39b92f21de8a26231419f0a2839ab7629bd158af5a46d49632ddf/);
   assert.match(appScriptSource, /sharedCoreHost\.SharedCore\.load/);
