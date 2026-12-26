@@ -34,6 +34,11 @@ test("epoch replacement rejects unsent writes and restarts the origin across pag
   assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
   eventLogSync.applySyncResponse(state, { logEpoch: 2, hasMore: false });
   assert.equal(record().originSeq, 1);
+  const restored = eventLogSync.applySyncResponse(state, {
+    reset: true, logEpoch: 1, hasMore: true, headSeq: 2, originHead: 2,
+  });
+  assert.equal(restored.rejected.length, 1);
+  assert.equal(record().originSeq, 3);
 });
 
 function loadWasmCore() {

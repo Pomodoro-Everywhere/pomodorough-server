@@ -299,6 +299,27 @@ func TestSyncV2ResetEpochPropagatesToOtherDevices(t *testing.T) {
 	if !resB.Reset || resB.LogEpoch != 2 || len(resB.Events) != 1 || resB.Events[0].ID != "fresh-1" {
 		t.Fatalf("unexpected resB after epoch reset: %+v", resB)
 	}
+	checkResetOrigin(t, userStore, userID, now.Add(3*time.Second))
+}
+
+func checkResetOrigin(t *testing.T, s *Store, userID string, now time.Time) {
+	t.Helper()
+	req := SyncV2Request{DeviceID: "device-a-0001", ExpectedLogEpoch: 2,
+		Push: []SyncV2Event{{ID: "fresh-2", DeviceID: "device-a-0001", OriginSeq: 2,
+			AtMs: now.UnixMilli(), Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`)}}}
+	if _, err := s.SyncV2ForGeneration(context.Background(), userID, 1, req, now); err != nil {
+		t.Fatal(err)
+	}
+	req.Push, req.ExpectedLogEpoch, req.Limit = nil, 3, 1
+	page, err := s.SyncV2ForGeneration(context.Background(), userID, 1, req, now)
+	raw, marshalErr := json.Marshal(page)
+	var wire struct {
+		OriginHead int64 `json:"originHead"`
+	}
+	if err != nil || marshalErr != nil || json.Unmarshal(raw, &wire) != nil ||
+		!page.Reset || !page.HasMore || wire.OriginHead != 2 {
+		t.Fatalf("incomplete origin on reset: %s, %v, %v", raw, err, marshalErr)
+	}
 }
 
 func TestSyncV2RejectsConflictingDuplicateIDAndFutureSkew(t *testing.T) {
