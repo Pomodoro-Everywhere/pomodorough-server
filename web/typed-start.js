@@ -199,42 +199,81 @@
     }));
   }
 
+  function setExpanded(elements, expanded, { focus = false } = {}) {
+    const { form, input, toggle } = elements;
+    if (form) form.hidden = !expanded;
+    if (toggle) {
+      toggle.hidden = expanded;
+      toggle.setAttribute("aria-expanded", String(expanded));
+    }
+    if (focus) (expanded ? input : toggle)?.focus?.();
+  }
+
+  function wireTypedStartControls(elements, refresh, onSubmit) {
+    const { form, input, toggle, close } = elements;
+    const open = () => {
+      setExpanded(elements, true, { focus: true });
+      refresh();
+    };
+    const collapse = ({ clear = false, focus = false } = {}) => {
+      if (clear) {
+        input.value = "";
+        refresh();
+      }
+      setExpanded(elements, false, { focus });
+    };
+    toggle?.addEventListener("click", open);
+    close?.addEventListener("click", () => collapse({ clear: true, focus: true }));
+    form.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || form.hidden) return;
+      event.preventDefault();
+      collapse({ clear: true, focus: true });
+    });
+    input.addEventListener("input", refresh);
+    form.addEventListener("submit", (event) => onSubmit(event, collapse));
+    return { open, collapse };
+  }
+
   function install(view) {
     const { document, state, syncStorage, use } = view;
     const form = document?.getElementById?.("typedStartForm");
     const input = document?.getElementById?.("typedStartInput");
-    const preview = document?.getElementById?.("typedStartPreview");
-    const matches = document?.getElementById?.("typedStartMatches");
     if (!form || !input) return null;
+    const elements = {
+      form, input,
+      preview: document.getElementById("typedStartPreview"),
+      matches: document.getElementById("typedStartMatches"),
+      toggle: document.getElementById("typedStartToggle"),
+      close: document.getElementById("typedStartClose")
+    };
     let lastParsed = null;
     const setPreview = (next) => {
-      if (preview && preview.textContent !== next) preview.textContent = next;
+      if (elements.preview && elements.preview.textContent !== next) elements.preview.textContent = next;
     };
     const refresh = () => {
       const text = input.value;
       const disabled = !state.ready || use.controlsBlocked();
       if (input.disabled !== disabled) input.disabled = disabled;
+      if (elements.toggle && elements.toggle.disabled !== disabled) elements.toggle.disabled = disabled;
       lastParsed = text ? parse(syncStorage, state, use, text) : null;
       setPreview(previewText(lastParsed, { state, use }));
-      renderMatches(document, matches, lastParsed?.matches, state.tasks || [], (task) => {
+      renderMatches(document, elements.matches, lastParsed?.matches, state.tasks || [], (task) => {
         input.value = task.title;
         refresh();
         input.focus();
       });
     };
-    input.addEventListener("input", refresh);
-    form.addEventListener("submit", async (event) => {
+    const onSubmit = async (event, collapse) => {
       event.preventDefault();
       const fresh = parse(syncStorage, state, use, input.value);
       lastParsed = fresh;
       setPreview(previewText(fresh, { state, use }));
       if (!fresh || fresh.action === "none") return;
-      if (await execute(view, fresh)) {
-        input.value = "";
-        refresh();
-      }
-    });
-    return { refresh, parsed: () => lastParsed };
+      if (await execute(view, fresh)) collapse({ clear: true, focus: false });
+    };
+    const { open, collapse } = wireTypedStartControls(elements, refresh, onSubmit);
+    setExpanded(elements, false);
+    return { refresh, open, collapse, parsed: () => lastParsed };
   }
 
   return Object.freeze({ parse, previewText, execute, install });

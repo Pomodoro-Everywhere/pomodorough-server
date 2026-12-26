@@ -1894,6 +1894,12 @@ main {
     background: Highlight;
     border-inline-start-color: HighlightText;
   }
+
+  .header-tabs button[aria-selected="true"] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+  }
 }
 
 .action-primary {
@@ -3893,10 +3899,6 @@ body[data-device-role="dial"]:not(.clock-controls) .timer-machine .dial {
   margin-block-end: 0;
 }
 
-body[data-device-role="dial"]:not(.clock-controls) #runningTask:not(:empty) {
-  margin-block: clamp(0.75rem, 2.5svh, 1.25rem) 0;
-}
-
 /* A remote: large controls and the task picker, without the dial. */
 body[data-device-role="remote"] {
   display: flex;
@@ -4058,9 +4060,38 @@ body[data-device-role="remote"] .typed-start {
 .today-bar,
 .sub-screen-bar {
   display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
   min-inline-size: 0;
+}
+
+.header-tabs [role="tablist"] {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dial-secondary-text, var(--subtle)) 14%, transparent);
+}
+
+.header-tabs button {
+  min-block-size: 44px;
+  padding: 0.35rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dial-text, var(--page-text));
+  font-family: var(--display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.header-tabs button[aria-selected="true"] {
+  background: var(--platform);
+  color: var(--porcelain);
 }
 
 .today-bar h1,
@@ -4132,21 +4163,6 @@ main {
   margin-inline: auto;
 }
 
-.mountains-strip {
-  display: block;
-  inline-size: 100%;
-  min-block-size: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.mountains-strip-svg {
-  display: block;
-  inline-size: 100%;
-  block-size: clamp(2.75rem, 6svh, 3.75rem);
-}
-
 .today-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -4173,15 +4189,49 @@ main {
   align-items: center;
 }
 
+.today-now .timer-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  inline-size: 100%;
+  gap: 0.35rem;
+}
+
+.today-now .timer-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
 .today-now .dial {
-  width: 100%;
+  width: min(100%, 64svh);
   margin: 0 auto 0.25rem;
 }
 
-.today-now #runningTask {
-  margin: 0.15rem 0 0.25rem;
-  font-size: 1.05rem;
+.dial-task {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 13%;
+  inset-inline: 25%;
+  max-inline-size: 50%;
+  margin: 0;
+  color: var(--dial-tick-on-land, var(--porcelain));
+  font-family: var(--body);
+  font-size: clamp(0.75rem, 4.2cqi, 1.05rem);
+  font-weight: 600;
+  line-height: 1.25;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgb(12 27 57 / 50%);
+  pointer-events: none;
+}
+
+.dial-task:empty {
+  display: none;
 }
 
 .today-now .timer-instruction {
@@ -4207,11 +4257,85 @@ main {
 }
 
 .today-now .timer-tools {
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+}
+
+.today-now .typed-start-toggle {
+  min-block-size: 44px;
+  padding: 0 1.15rem;
+  border: 1.5px solid color-mix(in srgb, var(--steel) 55%, transparent);
+  border-radius: 999px;
+  background: var(--dial-surface, var(--surface));
+  color: var(--dial-text, var(--page-text));
+  font-family: var(--display);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.typed-start-close {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  margin-inline-end: -0.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dial-secondary-text, var(--subtle));
+  font-size: 1.35rem;
+  line-height: 1;
 }
 
 .today-now .typed-start {
   margin: 0.35rem 0 0.15rem;
+}
+
+/* Side-by-side dial and timer controls in landscape; stacked below in portrait. */
+@media (orientation: landscape) {
+  .today-now .timer-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 2.35fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(0.75rem, 2.5vw, 1.5rem);
+  }
+
+  .today-now .dial {
+    width: min(100%, 76svh);
+    margin: 0 auto;
+  }
+
+  .today-now .timer-controls {
+    align-items: stretch;
+  }
+
+  .today-now .timer-instruction,
+  .today-now .break-suggestion,
+  .today-now .timer-hint {
+    text-align: start;
+  }
+
+  .today-now .action-bank {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .today-now .action-bank button,
+  .today-now .typed-start-toggle {
+    inline-size: 100%;
+  }
+
+  .today-now .timer-tools {
+    flex-direction: column;
+    align-items: stretch;
+    inline-size: 100%;
+  }
 }
 
 .timer-task-picker {
@@ -4461,8 +4585,16 @@ html[data-dial-theme="long_break"] .today-lists {
 }
 
 html[data-dial-theme="short_break"] .typed-start,
-html[data-dial-theme="long_break"] .typed-start {
+html[data-dial-theme="long_break"] .typed-start,
+html[data-dial-theme="short_break"] .typed-start-toggle,
+html[data-dial-theme="long_break"] .typed-start-toggle {
   display: none;
+}
+
+html[data-dial-theme="short_break"] .header-tabs button[aria-selected="true"],
+html[data-dial-theme="long_break"] .header-tabs button[aria-selected="true"] {
+  background: var(--dial-ring);
+  color: var(--platform-deep);
 }
 
 html[data-dial-theme] .masthead {
@@ -4481,17 +4613,20 @@ html[data-dial-theme] .now-line {
 }
 
 /* Clock and Remote roles on Today */
-body[data-device-role="dial"] :is(.mountains-strip, .today-finished, .now-line, .today-lists, .site-footer),
-body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line, .today-lists) {
+body[data-device-role="dial"] :is(.today-finished, .now-line, .today-lists, .site-footer, .typed-start-toggle),
+body[data-device-role="remote"] :is(.today-finished, .now-line, .today-lists, .typed-start-toggle) {
   display: none;
 }
 
-/* Wide screens (~60rem+): mountains across top; dial + field on left; day on right */
-@media (min-width: 60rem) {
-  .mountains-strip-svg {
-    block-size: clamp(4.5rem, 11svh, 7.5rem);
-  }
+body[data-device-role="dial"] .today-now .timer-stage,
+body[data-device-role="remote"] .today-now .timer-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 
+/* Wide screens (~60rem+): dial + controls on left; day on right */
+@media (min-width: 60rem) {
   .today-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
@@ -4589,13 +4724,9 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
   background: linear-gradient(180deg, var(--dial-sky-0), var(--dial-sky-1) 42%, var(--dial-sky-2) 77%);
 }
 
-.mountains-ridge,
-.mountains-strip-svg {
+.mountains-ridge {
   display: block;
   inline-size: 100%;
-}
-
-.mountains-ridge {
   block-size: clamp(12rem, 34svh, 22rem);
 }
 
@@ -4859,6 +4990,7 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
     --dial-secondary-text: var(--subtle);
   }
 
+  :root:not([data-dial-theme]) .header-tabs button[aria-selected="true"],
   :root:not([data-dial-theme]) .range-bar button[aria-pressed="true"] {
     background: var(--ticket);
     color: var(--platform-deep);

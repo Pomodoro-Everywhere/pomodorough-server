@@ -104,6 +104,14 @@
     return first.control === second.control && first.taskId === second.taskId;
   }
 
+  function taskEntryTarget(document, elements) {
+    const input = elements.typedStartInput || document?.getElementById?.("typedStartInput");
+    if (input && !input.closest?.("[hidden], [inert]")) return input;
+    const toggle = elements.typedStartToggle || document?.getElementById?.("typedStartToggle");
+    if (toggle && !toggle.closest?.("[hidden], [inert]")) return toggle;
+    return elements.taskInput || input || elements.timerToggle || null;
+  }
+
   // Share of a timer element that must be inside the viewport before the
   // dock stops repeating it; below 1 so sub-pixel rounding does not flicker.
   const TIMER_DOCK_ON_SCREEN_RATIO = 0.99;
@@ -342,14 +350,18 @@
       if (elements.todayScreen) elements.todayScreen.hidden = !onToday;
       if (elements.mountainsScreen) elements.mountainsScreen.hidden = !onMountains;
       if (elements.settingsScreen) elements.settingsScreen.hidden = !onSettings;
-      if (elements.todayBar) elements.todayBar.hidden = !onToday;
-      if (elements.subScreenBar) elements.subScreenBar.hidden = onToday;
+      if (elements.todayBar) elements.todayBar.hidden = onSettings;
+      if (elements.todayDate) elements.todayDate.hidden = !onToday;
+      if (elements.subScreenBar) elements.subScreenBar.hidden = !onSettings;
       if (elements.settingsButton) elements.settingsButton.hidden = onSettings;
+      for (const button of elements.screenButtons || []) {
+        const selected = button.dataset?.screenButton === screen;
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+      }
       if (elements.todayDate) setTextOnChange(elements.todayDate, todayView.formatTodayDate(), false);
-      if (elements.subScreenTitle && !onToday) {
-        const key = onMountains ? "mountains.title" : "settings.title";
-        const fallback = onMountains ? "Mountains" : "Settings";
-        const title = typeof use.tr === "function" ? use.tr(key, {}, fallback) : fallback;
+      if (elements.subScreenTitle && onSettings) {
+        const title = typeof use.tr === "function" ? use.tr("settings.title", {}, "Settings") : "Settings";
         setTextOnChange(elements.subScreenTitle, title, false);
       }
     }
@@ -361,8 +373,14 @@
       this.renderScreens();
       for (const observer of this.screenObservers) observer(state.activeScreen);
       if (focus) {
-        if (state.activeScreen === "today") elements.timerToggle?.focus?.();
-        else elements.backToToday?.focus?.();
+        if (state.activeScreen === "today") {
+          const tab = typeof target !== "string" && target?.dataset?.screenButton === "today" ? target : null;
+          (tab || elements.timerToggle)?.focus?.();
+        } else if (state.activeScreen === "mountains") {
+          (elements.mountainsTab || elements.backToToday)?.focus?.();
+        } else {
+          elements.backToToday?.focus?.();
+        }
       }
       this.host.scrollTo?.({ top: 0, behavior: "instant" });
     }
@@ -370,11 +388,25 @@
     applyInitialRoute() {
       const route = todayView.resolveRoute(this.host.location);
       this.activateScreen(route.screen, false);
-      if (route.focus === "tasks") this.document?.getElementById?.("typedStartInput")?.focus?.();
+      if (route.focus === "tasks") taskEntryTarget(this.document, this.elements)?.focus?.();
       else if (route.focus === "timer") this.document?.getElementById?.("timer-workbench")?.focus?.();
     }
 
-    handleScreenKeydown() {}
+    handleScreenKeydown(event) {
+      const buttons = this.elements.screenButtons || [];
+      if (buttons.length < 2) return;
+      const current = buttons.indexOf(event.currentTarget);
+      if (current < 0) return;
+      const rtl = this.document?.documentElement?.dir === "rtl";
+      const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[event.key];
+      let next = -1;
+      if (step !== undefined) next = (current + step + buttons.length) % buttons.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = buttons.length - 1;
+      if (next < 0) return;
+      event.preventDefault();
+      this.activateScreen(buttons[next], true);
+    }
 
     renderDurations() {
       const { state, use, elements, document } = this;
@@ -796,9 +828,10 @@
       const reserved = reserves ? this.timerDockEdgeHeight + this.bottomTabsHeight : null;
       if (focused && (dock.hidden || waits)) {
         const timerControl = this.breaks?.breakEnded() ? this.elements.backToItContinue : this.elements.timerToggle;
-        const target = todayView.normalizeScreen(this.state.activeScreen) !== "today"
-          ? this.elements.backToToday
-          : timerControl;
+        const screen = todayView.normalizeScreen(this.state.activeScreen);
+        const target = screen === "settings" ? this.elements.backToToday
+          : screen === "mountains" ? (this.elements.mountainsTab || this.elements.backToToday)
+            : timerControl;
         target?.focus?.({ preventScroll: true });
       }
       if (this.timerDockReserves === reserved && this.timerDockWaiting === waits) return;
@@ -904,9 +937,9 @@
     renderSessionFeedback(timer, view) {
       const task = this.document?.getElementById?.("runningTask");
       if (task) {
-        const id = timer.taskId;
-        const title = timer.phase === "focus" && ["running", "paused"].includes(view.status)
-          ? this.state.tasks.find((item) => item.id === id)?.title : "";
+        const active = ["running", "paused"].includes(view.status);
+        const id = timer.phase === "focus" ? (active ? timer.taskId : this.state.selectedTaskId) : null;
+        const title = id ? this.state.tasks.find((item) => item.id === id)?.title : "";
         setTextOnChange(task, title || "");
       }
       this.personalization?.playFor(timer.phase, view.status, view.remaining, timer.openEnded === true);
@@ -2550,7 +2583,7 @@
         `Task \u201c${task.title}\u201d was deleted or renamed elsewhere, for example on another device, so the new name was not saved.`), { kind: TASK_NOTICE });
       const active = document.activeElement;
       const focusUnchosen = active === document.body || sameTaskControl(this.taskControlAt(active), endFocus);
-      const field = elements.typedStartInput || document.getElementById?.("typedStartInput") || elements.taskInput;
+      const field = taskEntryTarget(document, elements);
       if (!this.taskRename && focusUnchosen) field?.focus({ preventScroll: true });
       return false;
     }
@@ -2814,7 +2847,7 @@
     dismissTaskDeletion() {
       const focusWasInToast = this.elements.undoToast?.contains(this.document.activeElement) === true;
       const flushed = this.flushTaskDeletion();
-      if (focusWasInToast) this.document?.getElementById?.("typedStartInput")?.focus({ preventScroll: true });
+      if (focusWasInToast) taskEntryTarget(this.document, this.elements)?.focus?.({ preventScroll: true });
       return flushed;
     }
 
@@ -2974,7 +3007,7 @@
       const rows = new Map(this.allTaskRows().map((row) => [row.dataset.taskId, row]));
       const taskId = focus.taskIds.find((id) => rows.has(id));
       const row = taskId ? rows.get(taskId) : null;
-      const fallback = elements.typedStartInput || document.getElementById?.("typedStartInput") || elements.taskInput || elements.timerToggle;
+      const fallback = taskEntryTarget(document, elements);
       const target = row?.querySelector(`.${focus.control}`) || row?.querySelector(".task-delete") || fallback;
       if (target?.closest?.(".task-extra[hidden]")) {
         this.expandedActions ??= new Set();
@@ -3649,8 +3682,10 @@
     // the notice in keyboard order, so the focus goes there.
     handBackNoticeFocus() {
       if (!this.elements.notice.contains?.(this.document.activeElement)) return;
-      const fallback = todayView.normalizeScreen(this.state.activeScreen) === "today"
-        ? this.elements.settingsButton : this.elements.backToToday;
+      const screen = todayView.normalizeScreen(this.state.activeScreen);
+      const fallback = screen === "today" ? this.elements.settingsButton
+        : screen === "mountains" ? (this.elements.mountainsTab || this.elements.backToToday)
+          : this.elements.backToToday;
       fallback?.focus?.();
     }
 
@@ -3714,7 +3749,10 @@
 
     setupScreenNavigation() {
       const { elements, view, document, host } = this;
-      elements.todayMountainsStrip?.addEventListener("click", () => view.activateScreen("mountains", true));
+      for (const button of elements.screenButtons || []) {
+        button.addEventListener("click", () => view.activateScreen(button, true));
+        button.addEventListener("keydown", view.handleScreenKeydown);
+      }
       elements.backToToday?.addEventListener("click", () => view.activateScreen("today", true));
       document.querySelector?.("#skipTimerLink")?.addEventListener("click", () => {
         view.activateScreen("today");

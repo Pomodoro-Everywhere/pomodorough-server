@@ -103,12 +103,12 @@ test("every shipped privacy link uses the serving origin's privacy page", () => 
 });
 
 test("shell entry assets use cache-busting version URLs", () => {
-  for (const [asset, version] of [["app.css", 59], ["dial-spec.css", 1], ["dial.css", 2]]) {
+  for (const [asset, version] of [["app.css", 60], ["dial-spec.css", 1], ["dial.css", 2]]) {
     assert.match(appSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=${version}"`));
     assert.match(workerSource, new RegExp(`/${asset.replace(".", "\\.")}\\?v=${version}"`));
   }
-  assert.match(appSource, /\/app\.js\?v=57/);
-  assert.match(workerSource, /\/app\.js\?v=57/);
+  assert.match(appSource, /\/app\.js\?v=58/);
+  assert.match(workerSource, /\/app\.js\?v=58/);
   assert.match(appSource, /\/shared-core-metadata\.js\?v=14/);
   assert.match(appSource, /\/shared-core\.js\?v=11/);
   assert.match(workerSource, /\/shared-core-metadata\.js\?v=14/);
@@ -132,14 +132,14 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   const scriptVersions = {
     "app-state.js": 16, "app-storage.js": 17, "app-actions.js": 17, "task-planning.js": 4, "app-sync.js": 14,
-    "app-bootstrap.js": 9, "app-session.js": 15, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 5, "today-view.js": 1, "mountains-view.js": 3, "app-view.js": 47
+    "app-bootstrap.js": 9, "app-session.js": 15, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 48
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v131-/);
+  assert.match(workerSource, /pomodorough-shell-v132-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

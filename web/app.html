@@ -14,7 +14,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/dial-spec.css?v=1">
   <link rel="stylesheet" href="/dial.css?v=2">
-  <link rel="stylesheet" href="/app.css?v=59">
+  <link rel="stylesheet" href="/app.css?v=60">
   <script src="/sentry-client.js?v=6" defer></script>
   <script src="/shared-core-metadata.js?v=14" defer></script>
   <script src="/shared-core.js?v=11" defer></script>
@@ -40,18 +40,24 @@
   <script src="/dial-face.js?v=2" defer></script>
   <script src="/sync-attention.js?v=1" defer></script>
   <script src="/device-role.js?v=1" defer></script>
-  <script src="/typed-start.js?v=5" defer></script>
+  <script src="/typed-start.js?v=6" defer></script>
   <script src="/today-view.js?v=1" defer></script>
-  <script src="/mountains-view.js?v=3" defer></script>
-  <script src="/app-view.js?v=47" defer></script>
-  <script src="/app.js?v=57" defer></script>
+  <script src="/mountains-view.js?v=4" defer></script>
+  <script src="/app-view.js?v=48" defer></script>
+  <script src="/app.js?v=58" defer></script>
 </head>
 <body>
   <a id="skipTimerLink" class="skip-link" href="#timer-workbench" data-i18n="nav.skipTimer">Skip to timer</a>
 
   <header class="masthead">
     <div id="todayBar" class="today-bar">
-      <h1 id="todayTitle" data-i18n="today.title">Today</h1>
+      <h1 id="todayTitle" class="visually-hidden" data-i18n="today.title">Today</h1>
+      <nav class="header-tabs" aria-label="Pomodorough screens" data-i18n-aria-label="nav.screens">
+        <div role="tablist">
+          <button id="todayTab" type="button" role="tab" data-screen-button="today" aria-controls="todayScreen" aria-selected="true" data-i18n="today.title">Today</button>
+          <button id="mountainsTab" type="button" role="tab" data-screen-button="mountains" aria-controls="mountainsScreen" aria-selected="false" tabindex="-1" data-i18n="mountains.title">Mountains</button>
+        </div>
+      </nav>
       <p id="todayDate"></p>
     </div>
     <div id="subScreenBar" class="sub-screen-bar" hidden>
@@ -186,10 +192,6 @@
     </div>
 
     <div id="todayScreen" class="today-screen" data-screen="today">
-      <button id="todayMountainsStrip" class="mountains-strip" type="button" aria-label="Open mountains" data-i18n-aria-label="today.openMountains">
-        <svg id="todayMountainsSvg" class="mountains-strip-svg" viewBox="0 0 10000 10000" preserveAspectRatio="none" aria-hidden="true"></svg>
-      </button>
-
       <div class="today-layout">
         <section id="finishedSection" class="today-finished" aria-label="Finished sessions" hidden>
           <button id="showEarlierSessions" class="link-button" type="button" hidden></button>
@@ -199,7 +201,8 @@
         <section id="timer-workbench" class="today-now workbench" aria-labelledby="workbench-title" tabindex="-1">
           <article class="timer-machine" aria-describedby="timerInstruction">
             <h2 id="workbench-title" class="visually-hidden" data-i18n="timer.heading">Pomodoro timer</h2>
-            <div id="dial" class="dial" data-status="idle">
+            <div class="timer-stage">
+              <div id="dial" class="dial" data-status="idle">
               <svg class="dial-face" viewBox="0 0 100 100" aria-hidden="true">
                 <defs>
                   <linearGradient id="skyFocus" x2="0" y2="1"></linearGradient>
@@ -261,37 +264,41 @@
                   <span class="cadence-dot"></span><span class="cadence-dot"></span>
                 </span>
               </div>
+              <strong id="runningTask" class="dial-task" dir="auto"></strong>
               <span class="dial-pointer" aria-hidden="true"></span>
             </div>
 
-            <strong id="runningTask" dir="auto"></strong>
-            <p id="breakSuggestion" class="break-suggestion" hidden></p>
-            <p id="timerInstruction" class="timer-instruction"></p>
+            <div class="timer-controls">
+              <p id="breakSuggestion" class="break-suggestion" hidden></p>
+              <p id="timerInstruction" class="timer-instruction"></p>
 
-            <p class="timer-hint" id="sessionReceipt" role="status" hidden></p>
-            <p class="timer-hint" id="finishHint" hidden data-i18n="timer.finishHint">Finish counts elapsed focus time. Cancel leaves it out of completed focus totals.</p>
-            <div id="backToIt" class="back-to-it" role="group" aria-labelledby="backToItTitle" hidden>
-              <h2 id="backToItTitle" class="back-to-it-title" data-i18n="break.backToIt">Back to it?</h2>
-              <div class="back-to-it-choices">
-                <button id="backToItContinue" class="action-primary" type="button" data-i18n="break.continue">Continue</button>
-                <button id="backToItSwitch" class="action-key" type="button" data-i18n="break.switchTask">Switch task</button>
-                <button id="backToItStop" class="action-key" type="button" data-i18n="break.stop">Stop for now</button>
+              <p class="timer-hint" id="sessionReceipt" role="status" hidden></p>
+              <p class="timer-hint" id="finishHint" hidden data-i18n="timer.finishHint">Finish counts elapsed focus time. Cancel leaves it out of completed focus totals.</p>
+              <div id="backToIt" class="back-to-it" role="group" aria-labelledby="backToItTitle" hidden>
+                <h2 id="backToItTitle" class="back-to-it-title" data-i18n="break.backToIt">Back to it?</h2>
+                <div class="back-to-it-choices">
+                  <button id="backToItContinue" class="action-primary" type="button" data-i18n="break.continue">Continue</button>
+                  <button id="backToItSwitch" class="action-key" type="button" data-i18n="break.switchTask">Switch task</button>
+                  <button id="backToItStop" class="action-key" type="button" data-i18n="break.stop">Stop for now</button>
+                </div>
+              </div>
+              <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
+                <button id="timerToggle" class="action-primary" type="button" data-i18n="timer.startFocus">Start focus</button>
+                <button id="skipButton" class="action-key action-skip" type="button" disabled hidden>Skip</button>
+                <button id="finishButton" aria-describedby="finishHint" class="action-key" type="button" disabled hidden data-i18n="action.finish">Finish</button>
+                <button id="cancelButton" aria-describedby="finishHint" class="action-key action-danger" type="button" disabled hidden data-i18n="action.cancel">Cancel</button>
+                <button id="clearButton" class="action-clear" type="button" disabled hidden data-i18n="action.stopSound">Stop sound</button>
+              </div>
+
+              <div class="timer-tools">
+                <button id="typedStartToggle" class="typed-start-toggle" type="button" aria-expanded="false" aria-controls="typedStartForm" data-i18n="typedStart.label">Type to start</button>
+                <button id="popOut" class="text-button" type="button" hidden data-i18n="timer.popOut">Pop out timer</button>
+                <button id="roleExit" class="text-button role-exit" type="button" hidden data-i18n="role.backToEverything">Back to everything</button>
               </div>
             </div>
-            <div class="action-bank" role="group" aria-label="Timer controls" data-i18n-aria-label="timer.controls">
-              <button id="timerToggle" class="action-primary" type="button" data-i18n="timer.startFocus">Start focus</button>
-              <button id="skipButton" class="action-key action-skip" type="button" disabled hidden>Skip</button>
-              <button id="finishButton" aria-describedby="finishHint" class="action-key" type="button" disabled hidden data-i18n="action.finish">Finish</button>
-              <button id="cancelButton" aria-describedby="finishHint" class="action-key action-danger" type="button" disabled hidden data-i18n="action.cancel">Cancel</button>
-              <button id="clearButton" class="action-clear" type="button" disabled hidden data-i18n="action.stopSound">Stop sound</button>
             </div>
 
-            <div class="timer-tools">
-              <button id="popOut" class="text-button" type="button" hidden data-i18n="timer.popOut">Pop out timer</button>
-              <button id="roleExit" class="text-button role-exit" type="button" hidden data-i18n="role.backToEverything">Back to everything</button>
-            </div>
-
-            <form id="typedStartForm" class="typed-start" autocomplete="off">
+            <form id="typedStartForm" class="typed-start" autocomplete="off" hidden>
               <label class="typed-start-field" for="typedStartInput">
                 <span class="visually-hidden" data-i18n="typedStart.label">Type to start</span>
                 <input id="typedStartInput" type="text" maxlength="512" autocomplete="off"
@@ -299,6 +306,7 @@
                   data-i18n-placeholder="typedStart.placeholder"
                   aria-describedby="typedStartPreview">
                 <em id="typedStartPreview" class="typed-start-preview" role="status" aria-live="polite"></em>
+                <button id="typedStartClose" class="typed-start-close" type="button" aria-label="Dismiss" data-i18n-aria-label="action.dismiss">&times;</button>
               </label>
               <ul id="typedStartMatches" class="typed-start-matches" hidden></ul>
             </form>

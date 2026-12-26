@@ -204,6 +204,7 @@ async function openSession(browser) {
 }
 
 async function keptWorkspace(page) {
+  await page.locator("#typedStartToggle").click();
   await page.locator("#typedStartInput").fill(`+ ${keptTask}`);
   await page.locator("#typedStartInput").press("Enter");
   await page.waitForFunction((title) => {
@@ -475,6 +476,7 @@ async function cancelScenario(session) {
   await context.route("**/api/v1/sync*", () => {});
   const posted = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/sync"
     && request.postData()?.includes(keptTask), refusalTimeout);
+  await page.locator("#typedStartToggle").click();
   await page.locator("#typedStartInput").fill(`+ ${keptTask}`);
   await page.locator("#typedStartInput").press("Enter");
   await page.waitForFunction((title) => PomodoroughAppTest.state.tasks.some((task) => task.title === title)

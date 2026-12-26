@@ -84,9 +84,9 @@ function assertAnnouncedRemoval(current, title, reports) {
   assert.deepEqual(reports.rejections, [], "no rejection is left unhandled");
 }
 
-// Space or Enter in the task field starts nothing that deletes.
+// Space or Enter in the task entry control starts nothing that deletes.
 function assertFocusInTaskField(current) {
-  assert.equal(current.document.activeElement, current.elements.typedStartInput, `focus is on ${focused(current)}`);
+  assert.equal(current.document.activeElement, current.elements.typedStartToggle, `focus is on ${focused(current)}`);
 }
 
 for (const how of Object.keys(ELSEWHERE)) {
