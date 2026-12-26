@@ -174,6 +174,20 @@ func TestCutoverReplaysOnlyCommittedBootstrapReceipts(t *testing.T) {
 	}
 }
 
+func TestCutoverStreamHidesUnpublishedBackfill(t *testing.T) {
+	ctx := context.Background()
+	s, db, account, _ := openTestUser(t, "cutover-unpublished-head")
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, `INSERT INTO sync_events(id,device_id,origin_seq,at_ms,action_json)
+		VALUES ('unpublished','legacy',1,1,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	head, err := s.EventLogHead(ctx, account, 1)
+	if err != nil || head.HeadSeq != 0 || head.LogEpoch != 1 {
+		t.Fatalf("unpublished head: %+v, %v", head, err)
+	}
+}
+
 func TestCutoverSplitHistoryRequiresExplicitChoice(t *testing.T) {
 	ctx := context.Background()
 	s, db, account, now := openTestUser(t, "cutover-split-history")
