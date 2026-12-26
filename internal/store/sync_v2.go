@@ -235,6 +235,9 @@ func clearSyncLogForReset(ctx context.Context, tx *sql.Tx, nextEpoch int64) erro
 }
 
 func validateSyncV2Request(request SyncV2Request) error {
+	if strings.HasPrefix(request.DeviceID, migrationPrefix) {
+		return fmt.Errorf("%w: reserved deviceId", ErrInvalidSyncV2Request)
+	}
 	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
 		return fmt.Errorf("%w: invalid deviceId", ErrInvalidSyncV2Request)
 	}
@@ -251,6 +254,9 @@ func validateSyncV2Request(request SyncV2Request) error {
 }
 
 func validateSyncV2ResetRequest(request SyncV2ResetRequest) error {
+	if strings.HasPrefix(request.DeviceID, migrationPrefix) {
+		return fmt.Errorf("%w: reserved deviceId", ErrInvalidSyncV2Request)
+	}
 	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
 		return fmt.Errorf("%w: invalid deviceId", ErrInvalidSyncV2Request)
 	}

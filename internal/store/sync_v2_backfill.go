@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 type backfillRow struct {
@@ -37,7 +39,7 @@ func backfillSyncEvents(ctx context.Context, conn *sql.Tx) error {
 		rows = append(rows, part...)
 	}
 	sortBackfillRows(rows)
-	preserveNonTimerHLCOrder(rows)
+	preserveHLCOrder(rows)
 	return insertBackfillRows(ctx, conn, rows)
 }
 
@@ -56,16 +58,16 @@ func sortBackfillRows(rows []backfillRow) {
 		if rows[i].deviceID != rows[j].deviceID {
 			return rows[i].deviceID < rows[j].deviceID
 		}
-		return rows[i].id < rows[j].id
+		if rows[i].id != rows[j].id {
+			return rows[i].id < rows[j].id
+		}
+		return rows[i].domain < rows[j].domain
 	})
 }
 
-func preserveNonTimerHLCOrder(rows []backfillRow) {
+func preserveHLCOrder(rows []backfillRow) {
 	lastAtByDomain := make(map[string]int64)
 	for i := range rows {
-		if rows[i].domain == "timer" {
-			continue
-		}
 		at := max(rows[i].atMs, int64(1))
 		if prev, ok := lastAtByDomain[rows[i].domain]; ok && at <= prev {
 			at = prev + 1
@@ -75,9 +77,20 @@ func preserveNonTimerHLCOrder(rows []backfillRow) {
 	}
 }
 
+const migrationPrefix = "v1-import-"
+
 func insertBackfillRows(ctx context.Context, conn *sql.Tx, rows []backfillRow) error {
+	ids := make(map[string]int)
+	for _, row := range rows {
+		ids[row.id]++
+	}
 	deviceSeq := make(map[string]int64)
 	for _, row := range rows {
+		// Imported sequences must never advance a live device's compacted clock.
+		row.deviceID = fmt.Sprintf("%s%x", migrationPrefix, sha256.Sum256([]byte(row.deviceID)))
+		if ids[row.id] > 1 || strings.HasPrefix(row.id, migrationPrefix) {
+			row.id = fmt.Sprintf("%s%x", migrationPrefix, sha256.Sum256([]byte(row.domain+"\x00"+row.id)))
+		}
 		deviceSeq[row.deviceID]++
 		atMs := max(row.atMs, int64(1))
 		event := SyncV2Event{ID: row.id, DeviceID: row.deviceID, OriginSeq: deviceSeq[row.deviceID], AtMs: atMs}
@@ -191,7 +204,7 @@ func timerBackfillAction(
 			action["openEnded"] = true
 		}
 	case "pause", "resume", "cancel":
-		action["observedElapsedMs"] = max(elapsedMs, int64(0))
+		action["observedElapsedMs"] = min(max(elapsedMs, int64(0)), int64(86400000))
 	case "retarget":
 		if taskID.Valid && taskID.String != "" {
 			action["taskId"] = taskID.String

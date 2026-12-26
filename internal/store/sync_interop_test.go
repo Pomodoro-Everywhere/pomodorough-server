@@ -128,7 +128,7 @@ func TestCutoverTimerBoundsAndClockSkew(t *testing.T) {
 		{id: "z", domain: "timer", atMs: at, hlcWallMs: at},
 	}
 	sortBackfillRows(rows)
-	preserveNonTimerHLCOrder(rows)
+	preserveHLCOrder(rows)
 	if rows[0].id != "z" || rows[0].atMs >= rows[1].atMs {
 		t.Errorf("reversed timer controls: %+v", rows)
 	}
