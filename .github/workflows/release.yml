@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Pomodoro-Everywhere/pomodorough-core
-          ref: d8687e68b85bdd4fe3b2dc0a8b6e3e0bdbf253f9
+          ref: 1bd262c65cb2e2ef880e364beadc1c54c263dd35
           path: shared-core
           persist-credentials: false
       - name: Restore Rust toolchain and cargo cache
@@ -65,9 +65,9 @@ jobs:
           python3 shared-core/scripts/verify_wasm_artifact.py "$rebuilt"
           python3 shared-core/scripts/verify_wasm_artifact.py \
             internal/sharedcore/pomodorough_core.wasm \
-            --sha256 4a254f1aca5d26f38891b8583f898b6184df851450b0e8dc7be8660877ef8e3f
+            --sha256 3f6688d510fe896c4b16dc4f7873b28c5a704c9baf747597b54f1d19553c5f21
           python3 scripts/verify_shared_core_provenance.py \
-            --sha256 4a254f1aca5d26f38891b8583f898b6184df851450b0e8dc7be8660877ef8e3f \
+            --sha256 3f6688d510fe896c4b16dc4f7873b28c5a704c9baf747597b54f1d19553c5f21 \
             "$rebuilt" \
             internal/sharedcore/pomodorough_core.wasm \
             web/pomodorough_core.wasm
