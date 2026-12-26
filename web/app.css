@@ -4174,7 +4174,7 @@ main {
 }
 
 .today-now .dial {
-  width: min(68vw, 29svh, 19rem);
+  width: 100%;
   margin: 0 auto 0.25rem;
 }
 
@@ -4504,10 +4504,6 @@ body[data-device-role="remote"] :is(.mountains-strip, .today-finished, .now-line
   .today-now.workbench {
     grid-column: 1;
     grid-row: 1 / span 3;
-  }
-
-  .today-now .dial {
-    width: min(82%, 24rem);
   }
 
   .today-finished {

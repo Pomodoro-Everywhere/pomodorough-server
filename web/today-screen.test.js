@@ -144,6 +144,7 @@ test("above-the-fold proof: on 390x844 with default text, BOTH the dial AND firs
     return { dial: { top: dial.top, bottom: dial.bottom }, task: { top: task.top, bottom: task.bottom }, scrollY: window.scrollY };
   });
   assert.equal(boxes.scrollY, 0, "no scrolling");
+  assert.equal((await page.locator("#dial").boundingBox()).width, 390 - 2 * 16);
   assert.ok(boxes.dial.top >= 0 && boxes.dial.bottom <= 844, `dial fits above fold: ${JSON.stringify(boxes.dial)}`);
   assert.ok(boxes.task.top >= 0 && boxes.task.bottom <= 844, `first planned task fits above fold: ${JSON.stringify(boxes.task)}`);
 });
