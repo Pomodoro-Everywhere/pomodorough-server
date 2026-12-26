@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -63,8 +64,8 @@ func TestCoordinatedCutoverAfterMigration(t *testing.T) {
 	}
 	next := now.Add(time.Second)
 	request := SyncV2Request{
-		DeviceID: "modern-device", Push: []SyncV2Event{{
-			ID: "modern-operation", DeviceID: "modern-device", OriginSeq: 1, AtMs: next.UnixMilli(),
+		DeviceID: legacy.DeviceID, Push: []SyncV2Event{{
+			ID: "modern-operation", DeviceID: legacy.DeviceID, OriginSeq: 1, AtMs: next.UnixMilli(),
 			Action: json.RawMessage(`{"type":"pref.autoStart","enabled":false}`),
 		}},
 	}
@@ -93,5 +94,46 @@ func TestCoordinatedCutoverAfterMigration(t *testing.T) {
 	retry, err := s.SyncV2ForGeneration(ctx, account, 1, request, next)
 	if err != nil || retry.HeadSeq != result.HeadSeq || len(retry.Events) != 2 || retry.Changed {
 		t.Fatalf("lost response retry: %+v %v", retry, err)
+	}
+}
+
+func TestCutoverCollidingOperations(t *testing.T) {
+	ctx := context.Background()
+	db := openVersionTenDatabase(t)
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	rows := []backfillRow{
+		{id: "shared", deviceID: "device", atMs: 1798279200000, domain: "autoStart", actionJSON: `{"type":"pref.autoStart","enabled":true}`},
+		{id: "shared", deviceID: "device", atMs: 1798279200000, domain: "selectedTask", actionJSON: `{"type":"pref.selectedTask","taskId":null}`},
+	}
+	if err := insertBackfillRows(ctx, tx, rows); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT count(DISTINCT id) FROM sync_events").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("distinct operations: %d, %v", count, err)
+	}
+}
+
+func TestCutoverTimerBoundsAndClockSkew(t *testing.T) {
+	const at = 1798279200000
+	rows := []backfillRow{
+		{id: "a", domain: "timer", atMs: at - 5000, hlcWallMs: at, hlcCounter: 1},
+		{id: "z", domain: "timer", atMs: at, hlcWallMs: at},
+	}
+	sortBackfillRows(rows)
+	preserveNonTimerHLCOrder(rows)
+	if rows[0].id != "z" || rows[0].atMs >= rows[1].atMs {
+		t.Errorf("reversed timer controls: %+v", rows)
+	}
+	action := timerBackfillAction("focus", sql.NullString{}, "pause", "focus", 60000, 9007199254740991, false)
+	if action["observedElapsedMs"] != int64(86400000) {
+		t.Errorf("unrepresentable elapsed: %+v", action)
 	}
 }
