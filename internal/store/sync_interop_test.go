@@ -9,6 +9,20 @@ import (
 	"time"
 )
 
+func TestCutoverClockSkewPreservesLegacyWinner(t *testing.T) {
+	for _, walls := range [][2]int64{{5000, 5000}, {1000, 2000}} {
+		rows := []backfillRow{
+			{deviceID: "a", atMs: 4000, hlcWallMs: walls[0], hlcCounter: 1},
+			{deviceID: "b", atMs: 3000, hlcWallMs: walls[1], hlcCounter: 1},
+		}
+		sortBackfillRows(rows)
+		preserveHLCOrder(rows)
+		if rows[1].deviceID != "b" || rows[1].atMs <= rows[0].atMs {
+			t.Errorf("legacy winner changed: %+v", rows)
+		}
+	}
+}
+
 func TestCutoverRenameWithoutDestinationUpsert(t *testing.T) {
 	ctx := context.Background()
 	db := openVersionTenDatabase(t)
