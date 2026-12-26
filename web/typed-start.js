@@ -91,12 +91,13 @@
   }
 
   async function ensurePlannedToday(view, taskId, context) {
-    if (!taskId) return;
+    if (!taskId) return true;
     const today = todayKey();
-    if (view.state.taskPlanning?.plans?.[taskId]?.day === today) return;
+    if (view.state.taskPlanning?.plans?.[taskId]?.day === today) return true;
     const action = { type: "plan", taskId, position: "last", anchorTaskId: null };
-    if (typeof view.mutateDayPlan === "function") await view.mutateDayPlan(action);
-    else await taskPlanning.mutatePlan(view, context, action, today);
+    if (typeof view.mutateDayPlan === "function") return Boolean(await view.mutateDayPlan(action));
+    await taskPlanning.mutatePlan(view, context, action, today);
+    return true;
   }
 
   async function executeStartFocus(view, parsed) {
@@ -116,7 +117,7 @@
         }
         taskId = parsed.task.taskId;
       }
-      await ensurePlannedToday(view, taskId, context);
+      if (!await ensurePlannedToday(view, taskId, context)) return false;
     }
     if (view.state.selectedPhase !== "focus") await view.use.issuePhaseSelection("focus");
     view.use.primeCompletionAlerts({ requestPermission: false });

@@ -74,8 +74,8 @@ func TestSyncReturnsAnOpenFocus(t *testing.T) {
 		Commands: []syncCommandJSON{openEndedCommand(t, "start", "focus", "true")},
 	}
 	response := p221Request(t, fixture, http.MethodPost, "/api/v1/sync", payload, "")
-	if response.Header().Get("X-Pomodorough-Open-Ended") != "1" {
-		t.Fatalf("missing X-Pomodorough-Open-Ended header: %v", response.Header())
+	if response.Result().Header.Get("X-Pomodorough-Open-Ended") != "1" {
+		t.Fatalf("missing X-Pomodorough-Open-Ended header: %v", response.Result().Header)
 	}
 	snapshot := p221Decode(t, response)
 	timer, ok := snapshot["canonicalTimer"].(map[string]any)
@@ -93,7 +93,7 @@ func TestBootstrapAdvertisesCapabilityHeaders(t *testing.T) {
 		"X-Pomodorough-Task-Plans",
 		"X-Pomodorough-Open-Ended",
 	} {
-		if response.Header().Get(header) != "1" {
+		if response.Result().Header.Get(header) != "1" {
 			t.Fatalf("bootstrap missing %s=1", header)
 		}
 	}

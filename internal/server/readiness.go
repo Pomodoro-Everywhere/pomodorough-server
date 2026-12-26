@@ -77,7 +77,7 @@ var readinessAssets = []readinessAsset{
 	{"dial-face.js", "c64d2dce5f56135a90cedb7bb6caba729d361179b7dfb87ff87662ab4bbb21e1", false},
 	{"sync-attention.js", "3d5364a4b1d5bb673cbd72a42394d2d9860518046a29a26eabd151d8f4ced6cc", false},
 	{"device-role.js", "ffd84a0c24080a44b32027a1df79d1fdbaa9592384d23289554fba249267d089", false},
-	{"typed-start.js", "7b51759ff3bfac3239abcf9e634026e6611e74557c03a823d068f5726ada04e7", false},
+	{"typed-start.js", "6c7a92564bc61a4fede3ec3604e3aa23a06fb6f5c5b386060584fc811d28fe0a", false},
 	{"today-view.js", "cce2bab3753f2a55392165237d7fecd6c9561fc729d2925260bc128816974430", false},
 	{"mountains-view.js", "a5de8118c161d1302eeece987f7619ff4234fd75fe90747fea86f9280370dfe5", false},
 	{"history-view.js", "fad632417c506165b828d507ab534cb255ac43ca6572c393b0e303229c66f776", false},
