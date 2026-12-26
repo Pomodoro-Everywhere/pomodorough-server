@@ -1,6 +1,6 @@
 {
   "private": true,
-  "version": "0.63.0",
+  "version": "0.64.0",
   "scripts": {
     "test:web": "node scripts/run-web-tests.cjs",
     "check:web": "node scripts/check-web-syntax.cjs"

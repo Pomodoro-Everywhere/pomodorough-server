@@ -20,7 +20,7 @@ import (
 const (
 	readinessCheckTimeout  = 2 * time.Second
 	readinessAssetMaxBytes = 4 << 20
-	readinessCoreVersion   = "0.61.0"
+	readinessCoreVersion   = "0.62.0"
 )
 
 type readinessAsset struct {
@@ -42,7 +42,7 @@ func (failure *readinessFailure) Error() string { return failure.err.Error() }
 func (failure *readinessFailure) Unwrap() error { return failure.err }
 
 var readinessAssets = []readinessAsset{
-	{"index.html", "8c216366204b12b0d4f869e0e453de390487ca6081f96357f5728d2ddf1ecfc6", false},
+	{"index.html", "2c56dd8f698dd2f2b57a9077550908bfcc7b849d71230ac8467c5db6593c4a2a", false},
 	{"privacy.html", "e936a5e4f7a6d2f743811229a8d0b20a7aafb43e87a8e3e8ce41dc7258baa0a9", false},
 	{"signed-out.html", "c1fca8b5e82429919a5b90f4ffb4dbd5387b569ff5f1b13ce8c09740893416ec", false},
 	{"not-found.html", "9a7ce217f962a9be63f9083200491f498c1662c987750672c65c232ec8849880", false},
@@ -51,13 +51,13 @@ var readinessAssets = []readinessAsset{
 	{"landing.js", "7c830868b98815a58d9c3aee09257f57a0dd267aa1bf7134ea0dc65c9eae2960", false},
 	{"landing-dial.js", "c98429d9d994bb4b8873f1cb82ea4d29636506d89ccd17fb11fb217273d784fb", false},
 	{"sentry-client.js", "236759321bf8525140e846b56f52fa2a7be54c1c7298874cb0719fca48df5e78", false},
-	{"app.html", "8cd58d8b1d4c94f73fab9787e72e9e0002b52d4c84e2270169f5ed33e366f3cd", false},
+	{"app.html", "21a03367648b2073d9cc9c1fe495d29840997e6c53e5d02850f9481b5ea2f8a1", false},
 	{"dial-spec.css", "1fe8fca1dba26080a8a36be7efd94058eaf3f89e1bd027cc7dfa6b9e44fc3042", false},
 	{"dial.css", "fe66a9e7ca6e665fc14a25cad7549a5c09f919e3a035f0772421cf97214f8d15", false},
 	{"app.css", "b002002169db9a4198640c1aed87fb07ef4c0f05cb61b9be08202d4bcf5436f3", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "162ec9c37166569fa79b6f15da58a794f73f33721a9893837dda94c4807af497", false},
-	{"pomodorough_core.wasm", "b748f96fd0c8c8b30f9494321776bff95ec11315b939678c9791ede95f82829e", true},
+	{"pomodorough_core.wasm", "45f27ee0f7aa2a150f933528a078e463a1ded707efc66329871d99b14ea7df65", true},
 	{"sync-core.js", "b8dff83f63e44a404e2dd61a7612be8a351c9c2f8839e2ab895b7477b2ab9712", false},
 	{"sync-authority.js", "56c505663ec47ad1980976b65164da73c7d127be0272dc55bb4d35127af515d4", false},
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},
@@ -89,7 +89,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "5c7380cbae8ad3c53674d2f3e7801813d760936ac77113c88b8765e8790268e7", false},
 	{"manifest.webmanifest", "83a332ee832b3d2a5e993b8fddf2c9348f17c1a57838c71f91a2653a4fe170cf", false},
 	{"icon.svg", "f4d3a9573b419a4cf75567f787da865a9bfcaa4dcc8f31e205df80b9991e8270", false},
-	{"sw.js", "0a2ae3e73fcbb5e731ae1eaacac2b6e6b751edda379b383bc3ab15fbc499511f", false},
+	{"sw.js", "2b03f6165a96cdda4c3f06832110c77d4318f79d7ae8582220845f79f2258a59", false},
 	{"openapi.yaml", "83f323be8f089285b434691817bd05eeea2f4caf20bacc31183ae37e3833897a", false},
 }
 
