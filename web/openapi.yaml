@@ -659,6 +659,11 @@ paths:
               schema:
                 type: string
                 enum: ["1"]
+            X-Pomodorough-Open-Ended:
+              description: Present when open-ended (flow) focus commands are accepted.
+              schema:
+                type: string
+                enum: ["1"]
           content:
             application/json:
               schema:

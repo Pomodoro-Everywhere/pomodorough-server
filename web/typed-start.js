@@ -90,20 +90,34 @@
     if (accountOperation.isCurrent(context)) view.use.scheduleSync(0, false, context);
   }
 
+  async function ensurePlannedToday(view, taskId, context) {
+    if (!taskId) return true;
+    const today = todayKey();
+    if (view.state.taskPlanning?.plans?.[taskId]?.day === today) return true;
+    const action = { type: "plan", taskId, position: "last", anchorTaskId: null };
+    if (typeof view.mutateDayPlan === "function") return Boolean(await view.mutateDayPlan(action));
+    await taskPlanning.mutatePlan(view, context, action, today);
+    return true;
+  }
+
   async function executeStartFocus(view, parsed) {
     const context = view.use.captureAccountContext();
+    let taskId = null;
     if (parsed.task) {
       await view.flushTaskDeletion?.();
       const attempt = view.taskTitleAttempt?.();
       if (parsed.task.isNew) {
         if (!await view.use.addTask(parsed.task.title)) return false;
         view.clearBlankTaskTitle?.(attempt);
+        taskId = view.state.selectedTaskId || parsed.task.taskId;
       } else {
         await reopenIfDone(view, parsed.task.taskId, context);
         if (view.state.selectedTaskId !== parsed.task.taskId) {
           if (!await view.use.issueSelectedTaskOperation(parsed.task.taskId)) return false;
         }
+        taskId = parsed.task.taskId;
       }
+      if (!await ensurePlannedToday(view, taskId, context)) return false;
     }
     if (view.state.selectedPhase !== "focus") await view.use.issuePhaseSelection("focus");
     view.use.primeCompletionAlerts({ requestPermission: false });
