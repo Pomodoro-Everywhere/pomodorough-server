@@ -51,10 +51,10 @@ var readinessAssets = []readinessAsset{
 	{"landing.js", "7c830868b98815a58d9c3aee09257f57a0dd267aa1bf7134ea0dc65c9eae2960", false},
 	{"landing-dial.js", "c98429d9d994bb4b8873f1cb82ea4d29636506d89ccd17fb11fb217273d784fb", false},
 	{"sentry-client.js", "236759321bf8525140e846b56f52fa2a7be54c1c7298874cb0719fca48df5e78", false},
-	{"app.html", "21a03367648b2073d9cc9c1fe495d29840997e6c53e5d02850f9481b5ea2f8a1", false},
+	{"app.html", "6a08d869dc6b0a4634712b5d89e47f36867d14157ed4067434d731925eebf10e", false},
 	{"dial-spec.css", "1fe8fca1dba26080a8a36be7efd94058eaf3f89e1bd027cc7dfa6b9e44fc3042", false},
 	{"dial.css", "fe66a9e7ca6e665fc14a25cad7549a5c09f919e3a035f0772421cf97214f8d15", false},
-	{"app.css", "b002002169db9a4198640c1aed87fb07ef4c0f05cb61b9be08202d4bcf5436f3", false},
+	{"app.css", "08472f38ad3ab6a912ab9c215c656229d545ba644784ad4390bf6a7b35747c2d", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "162ec9c37166569fa79b6f15da58a794f73f33721a9893837dda94c4807af497", false},
 	{"pomodorough_core.wasm", "45f27ee0f7aa2a150f933528a078e463a1ded707efc66329871d99b14ea7df65", true},
@@ -89,7 +89,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "5c7380cbae8ad3c53674d2f3e7801813d760936ac77113c88b8765e8790268e7", false},
 	{"manifest.webmanifest", "83a332ee832b3d2a5e993b8fddf2c9348f17c1a57838c71f91a2653a4fe170cf", false},
 	{"icon.svg", "f4d3a9573b419a4cf75567f787da865a9bfcaa4dcc8f31e205df80b9991e8270", false},
-	{"sw.js", "2b03f6165a96cdda4c3f06832110c77d4318f79d7ae8582220845f79f2258a59", false},
+	{"sw.js", "0e0dbd4696a20e674304e1b311214f3b0cedcfca65a6a9313cd9224fbdf19558", false},
 	{"openapi.yaml", "83f323be8f089285b434691817bd05eeea2f4caf20bacc31183ae37e3833897a", false},
 }
 
