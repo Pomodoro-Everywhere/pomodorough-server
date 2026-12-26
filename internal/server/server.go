@@ -140,6 +140,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/task-completions", s.requireMutation(s.handleTaskCompletions))
 	mux.Handle("POST /api/v1/task-plans", s.requireMutation(s.handleTaskPlans))
 	mux.Handle("POST /api/v1/sync", s.requireMutation(s.handleSync))
+	mux.Handle("POST /api/v2/sync", s.requireMutation(s.handleSyncV2))
+	mux.Handle("POST /api/v2/sync/reset", s.requireMutation(s.handleSyncV2Reset))
 	mux.Handle("GET /api/v1/bootstrap", s.requireAuth(s.handleBootstrap))
 	mux.Handle("POST /api/v1/bootstrap/resolve", s.requireMutation(s.handleBootstrapResolve))
 	mux.Handle("GET /api/v1/history", s.requireAuth(s.handleHistory))

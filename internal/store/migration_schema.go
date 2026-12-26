@@ -192,6 +192,7 @@ var incrementalMigrations = []schemaMigration{
         ) STRICT`,
 	}},
 	{version: 11, statements: dayStatements()},
+	{version: 12, statements: syncEventLogStatements()},
 }
 
 // canonicalHLCHeadStatements add the persisted canonical HLC head. Bootstrap
@@ -266,6 +267,37 @@ func dayStatements() []string {
 			edit_id TEXT NOT NULL,
 			updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 0 AND 9007199254740991),
 			CHECK (day IS NOT NULL OR rank = 0)
+		) STRICT`,
+	}
+}
+
+func syncEventLogStatements() []string {
+	return []string{
+		`CREATE TABLE sync_events (
+			seq INTEGER PRIMARY KEY AUTOINCREMENT,
+			id TEXT NOT NULL UNIQUE CHECK (length(id) BETWEEN 1 AND 128),
+			device_id TEXT NOT NULL CHECK (length(device_id) BETWEEN 1 AND 128),
+			origin_seq INTEGER NOT NULL CHECK (origin_seq BETWEEN 1 AND 9007199254740991),
+			at_ms INTEGER NOT NULL CHECK (at_ms BETWEEN 1 AND 9007199254740991),
+			action_json TEXT NOT NULL CHECK (json_valid(action_json)),
+			UNIQUE(device_id, origin_seq)
+		) STRICT`,
+		`CREATE INDEX sync_events_device_seq_idx ON sync_events(device_id, origin_seq)`,
+		`CREATE TRIGGER sync_events_no_update BEFORE UPDATE ON sync_events
+		BEGIN SELECT RAISE(ABORT, 'sync events are immutable'); END`,
+		`CREATE TABLE sync_log_state (
+			singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+			log_epoch INTEGER NOT NULL DEFAULT 1 CHECK (log_epoch BETWEEN 1 AND 9007199254740991),
+			compacted_seq INTEGER NOT NULL DEFAULT 0 CHECK (compacted_seq BETWEEN 0 AND 9007199254740991),
+			compacted_at_ms INTEGER NOT NULL DEFAULT 0 CHECK (compacted_at_ms BETWEEN 0 AND 9007199254740991),
+			snapshot_json TEXT CHECK (snapshot_json IS NULL OR json_valid(snapshot_json))
+		) STRICT`,
+		`INSERT INTO sync_log_state(singleton, log_epoch, compacted_seq, compacted_at_ms, snapshot_json)
+		VALUES (1, 1, 0, 0, NULL)`,
+		`CREATE TABLE sync_device_cursors (
+			device_id TEXT PRIMARY KEY CHECK (length(device_id) BETWEEN 1 AND 128),
+			last_synced_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_synced_seq BETWEEN 0 AND 9007199254740991),
+			last_seen_at_ms INTEGER NOT NULL CHECK (last_seen_at_ms BETWEEN 1 AND 9007199254740991)
 		) STRICT`,
 	}
 }

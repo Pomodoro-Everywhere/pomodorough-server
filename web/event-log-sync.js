@@ -1,0 +1,261 @@
+(function (root, factory) {
+  "use strict";
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.PomodoroughEventLogSync = api;
+})(typeof globalThis === "object" ? globalThis : this, function () {
+  "use strict";
+
+  const DEFAULT_PULL_LIMIT = 500;
+  const MAX_PUSH_BATCH = 500;
+  const DEFAULT_COMPACT_TRIGGER = 1000;
+  const DEFAULT_MIN_TAIL = 200;
+  const DEFAULT_MAX_UNCOMPACTED = 5000;
+  const DEFAULT_ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function makeEventId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return `ev-${Date.now()}-${Math.random().toString(16).slice(2, 12)}`;
+  }
+
+  function cloneJson(value) {
+    return value == null ? value : JSON.parse(JSON.stringify(value));
+  }
+
+  function createEmptyState(deviceId) {
+    return {
+      deviceId,
+      logEpoch: 1,
+      lastSeq: 0,
+      nextOriginSeq: 1,
+      maxAtMs: 0,
+      snapshot: null,
+      syncedEvents: {},
+      pendingEvents: {},
+      peerCursors: {}
+    };
+  }
+
+  function advanceVectorClock(clock, event) {
+    const prev = Number(clock[event.deviceId] || 0);
+    if (event.originSeq > prev) clock[event.deviceId] = event.originSeq;
+  }
+
+  function currentVectorClock(state) {
+    const clock = cloneJson(state.snapshot?.vectorClock || {});
+    for (const ev of Object.values(state.syncedEvents)) advanceVectorClock(clock, ev);
+    for (const ev of Object.values(state.pendingEvents)) advanceVectorClock(clock, ev);
+    return clock;
+  }
+
+  function mergedEvents(state) {
+    const byId = new Map();
+    for (const ev of Object.values(state.syncedEvents)) byId.set(ev.id, ev);
+    for (const ev of Object.values(state.pendingEvents)) byId.set(ev.id, ev);
+    return Array.from(byId.values());
+  }
+
+  function orderedPending(state) {
+    return Object.values(state.pendingEvents).sort((a, b) => a.originSeq - b.originSeq);
+  }
+
+  function recordLocalAction(state, action, wallNowMs, idGenerator = makeEventId) {
+    const atMs = Math.max(Math.trunc(wallNowMs), state.maxAtMs + 1, 1);
+    const event = {
+      id: idGenerator(),
+      deviceId: state.deviceId,
+      originSeq: state.nextOriginSeq,
+      atMs,
+      action: cloneJson(action)
+    };
+    state.nextOriginSeq += 1;
+    state.maxAtMs = atMs;
+    state.pendingEvents[event.id] = event;
+    return event;
+  }
+
+  function buildSyncRequest(state, limit = DEFAULT_PULL_LIMIT) {
+    return {
+      deviceId: state.deviceId,
+      afterSeq: state.lastSeq,
+      expectedLogEpoch: state.logEpoch,
+      limit,
+      push: orderedPending(state).slice(0, MAX_PUSH_BATCH)
+    };
+  }
+
+  function advanceNextOriginSeq(state) {
+    let maxOwn = Number(state.snapshot?.vectorClock?.[state.deviceId] || 0);
+    for (const ev of Object.values(state.syncedEvents)) {
+      if (ev.deviceId === state.deviceId && ev.originSeq > maxOwn) maxOwn = ev.originSeq;
+    }
+    for (const ev of Object.values(state.pendingEvents)) {
+      if (ev.deviceId === state.deviceId && ev.originSeq > maxOwn) maxOwn = ev.originSeq;
+    }
+    if (maxOwn + 1 > state.nextOriginSeq) state.nextOriginSeq = maxOwn + 1;
+  }
+
+  function applySyncResponse(state, response, coreCall = null) {
+    const rejected = [];
+    if (response.reset) {
+      state.nextOriginSeq = 1;
+      state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
+      state.syncedEvents = {};
+      state.logEpoch = Number(response.logEpoch || state.logEpoch);
+      state.lastSeq = Number(response.baseSeq || 0);
+    } else if (response.snapshot != null) {
+      state.snapshot =
+        state.snapshot && coreCall
+          ? coreCall("eventLog.mergeSnapshots.v1", { left: state.snapshot, right: response.snapshot }).snapshot
+          : cloneJson(response.snapshot);
+      state.logEpoch = Number(response.logEpoch || state.logEpoch);
+      state.lastSeq = Math.max(state.lastSeq, Number(response.baseSeq || 0));
+      pruneCoveredEvents(state);
+    }
+    if (state.snapshot?.compactedAtMs > state.maxAtMs) {
+      state.maxAtMs = state.snapshot.compactedAtMs;
+    }
+    for (const ev of response.events || []) {
+      state.syncedEvents[ev.id] = cloneJson(ev);
+      if (ev.seq > state.lastSeq) state.lastSeq = ev.seq;
+      if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
+    }
+    const compacted = state.snapshot?.vectorClock || {};
+    for (const ack of response.acks || []) {
+      const pending = state.pendingEvents[ack.id];
+      if (pending && (ack.status === "accepted" || ack.status === "duplicate")) {
+        if (pending.originSeq > Number(compacted[pending.deviceId] || 0) && !state.syncedEvents[ack.id]) {
+          state.syncedEvents[ack.id] = cloneJson(pending);
+        }
+      }
+      delete state.pendingEvents[ack.id];
+      if (ack.status === "rejected") rejected.push(ack);
+    }
+    advanceNextOriginSeq(state);
+    return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
+  }
+
+  function reduceState(coreCall, state, nowMs) {
+    const input = { events: mergedEvents(state), nowMs: Math.trunc(nowMs) };
+    if (state.snapshot) input.snapshot = state.snapshot;
+    return coreCall("eventLog.reduce.v1", input);
+  }
+
+  function buildIrohHello(state, roomId) {
+    return {
+      type: "event_log_hello",
+      roomId,
+      deviceId: state.deviceId,
+      vectorClock: currentVectorClock(state),
+      compactedClock: cloneJson(state.snapshot?.vectorClock || {})
+    };
+  }
+
+  function buildIrohDelta(coreCall, state, roomId, remoteHello) {
+    const localClock = currentVectorClock(state);
+    const localCompactedClock = cloneJson(state.snapshot?.vectorClock || {});
+    const plan = coreCall("eventLog.planPeerDelta.v1", {
+      localClock,
+      localCompactedClock,
+      remoteClock: remoteHello.vectorClock || {},
+      remoteCompactedClock: remoteHello.compactedClock || {}
+    });
+    const events = mergedEvents(state).filter((ev) => {
+      const floor = plan.sendAfter?.[ev.deviceId];
+      return floor !== undefined && ev.originSeq > floor;
+    });
+    return {
+      type: "event_log_delta",
+      roomId,
+      deviceId: state.deviceId,
+      snapshot: plan.sendSnapshot ? cloneJson(state.snapshot) : null,
+      events,
+      vectorClock: localClock,
+      compactedClock: localCompactedClock
+    };
+  }
+
+  function applyIrohDelta(coreCall, state, delta, nowMs) {
+    if (delta.snapshot) {
+      state.snapshot = state.snapshot
+        ? coreCall("eventLog.mergeSnapshots.v1", { left: state.snapshot, right: delta.snapshot }).snapshot
+        : cloneJson(delta.snapshot);
+      if (state.snapshot?.compactedAtMs > state.maxAtMs) {
+        state.maxAtMs = state.snapshot.compactedAtMs;
+      }
+      pruneCoveredEvents(state);
+    }
+    for (const ev of delta.events || []) {
+      const compactedSeq = Number(state.snapshot?.vectorClock?.[ev.deviceId] || 0);
+      if (ev.originSeq <= compactedSeq) continue;
+      state.syncedEvents[ev.id] = cloneJson(ev);
+      if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
+    }
+    advanceNextOriginSeq(state);
+    if (delta.deviceId) {
+      state.peerCursors[delta.deviceId] = {
+        vectorClock: cloneJson(delta.vectorClock || {}),
+        lastSeenAtMs: Math.trunc(nowMs)
+      };
+    }
+  }
+
+  function pruneCoveredEvents(state) {
+    const compacted = state.snapshot?.vectorClock || {};
+    for (const [id, ev] of Object.entries(state.syncedEvents)) {
+      if (ev.originSeq <= Number(compacted[ev.deviceId] || 0)) delete state.syncedEvents[id];
+    }
+  }
+
+  function computePeerSafeClock(state, nowMs, policy) {
+    const activeWindow = policy.activeWindowMs ?? DEFAULT_ACTIVE_WINDOW_MS;
+    const activePeers = Object.values(state.peerCursors).filter(
+      (peer) => peer.lastSeenAtMs >= nowMs - activeWindow
+    );
+    const localClock = currentVectorClock(state);
+    const safeClock = {};
+    for (const [dev, seq] of Object.entries(localClock)) {
+      let bound = seq;
+      for (const peer of activePeers) {
+        bound = Math.min(bound, Number(peer.vectorClock?.[dev] || 0));
+      }
+      safeClock[dev] = bound;
+    }
+    return safeClock;
+  }
+
+  function maybeCompactLocalLog(coreCall, state, nowMs, policy = {}) {
+    const trigger = policy.triggerRowCount ?? DEFAULT_COMPACT_TRIGGER;
+    const minTail = policy.minTailEvents ?? DEFAULT_MIN_TAIL;
+    const hardCap = policy.maxUncompactedRows ?? DEFAULT_MAX_UNCOMPACTED;
+    const allSynced = Object.values(state.syncedEvents).sort((a, b) => a.atMs - b.atMs || a.id.localeCompare(b.id));
+    if (allSynced.length < trigger || allSynced.length <= minTail) return false;
+    const tailFloorIndex = allSynced.length - minTail;
+    const forceCompact = allSynced.length >= hardCap;
+    const safeClock = forceCompact ? null : computePeerSafeClock(state, nowMs, policy);
+    const compactable = allSynced.slice(0, tailFloorIndex).filter(
+      (ev) => forceCompact || ev.originSeq <= Number(safeClock?.[ev.deviceId] || 0)
+    );
+    if (compactable.length === 0) return false;
+    const input = { events: compactable, compactedUpToSeq: state.lastSeq, nowMs: Math.trunc(nowMs) };
+    if (state.snapshot) input.snapshot = state.snapshot;
+    state.snapshot = coreCall("eventLog.compact.v1", input).snapshot;
+    pruneCoveredEvents(state);
+    return true;
+  }
+
+  return Object.freeze({
+    createEmptyState,
+    currentVectorClock,
+    recordLocalAction,
+    buildSyncRequest,
+    applySyncResponse,
+    reduceState,
+    buildIrohHello,
+    buildIrohDelta,
+    applyIrohDelta,
+    maybeCompactLocalLog
+  });
+});
