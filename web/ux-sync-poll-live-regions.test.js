@@ -115,39 +115,38 @@ test("R55-W04 a poll that changes nothing mutates no live region and never shows
 
 test("R55-W04 a poll that brings a change from elsewhere announces only that change, once", async (t) => {
   const current = await pollFixture(t);
-  const [, mid, zulu] = [...current.elements.taskList.children];
+  const [, mid, zulu] = [...current.elements.laterTaskList.children];
   const yankee = { id: (await current.use.sharedTaskIdentity("Yankee")).id, title: "Yankee" };
   current.server = { ...current.server, revision: 4, tasks: [...current.server.tasks.slice(1), yankee] };
   const live = watchLiveRegions(current);
   await poll(current);
   const records = live.records();
   assert.deepEqual(records.filter((record) => record.region === "syncStatus"), [], "the status did not flicker");
-  const list = records.filter((record) => record.region === "task-board");
+  const list = records.filter((record) => record.region === "laterTaskList" || record.region === "task-board");
   assert.deepEqual(list.flatMap((record) => record.added).map(rowTitle), ["Yankee"], "only the new row is added");
   assert.deepEqual(list.flatMap((record) => record.removed).map(rowTitle), ["Alpha"], "only the deleted row is removed");
-  assert.deepEqual(records.map((record) => record.region).filter((region) => region !== "task-board"), [],
-    "nothing else changed, the unchanged task count included");
-  assert.deepEqual([...current.elements.taskList.children].map(rowTitle), ["Mid task", "Yankee", "Zulu"]);
-  assertSameNodes([...current.elements.taskList.children], [mid, rowOf(current, "Yankee"), zulu], "kept rows are the same nodes");
-  assert.equal(current.elements.taskCount.textContent, "03");
+  assert.deepEqual(records.map((record) => record.region).filter((region) => region !== "laterTaskList" && region !== "task-board"), [],
+    "nothing else changed");
+  assert.deepEqual([...current.elements.laterTaskList.children].map(rowTitle), ["Mid task", "Yankee", "Zulu"]);
+  assertSameNodes([...current.elements.laterTaskList.children], [mid, rowOf(current, "Yankee"), zulu], "kept rows are the same nodes");
   assert.deepEqual(statusOf(current), ["synced", "In sync"]);
   live.stop();
 });
 
 test("R55-W04 a poll that brings a focus session from elsewhere replaces only that task's row", async (t) => {
   const current = await pollFixture(t);
-  const [alpha, mid, zulu] = [...current.elements.taskList.children];
+  const [alpha, mid, zulu] = [...current.elements.laterTaskList.children];
   const completedAt = new Date(nowMs - 60_000).toISOString();
   current.server = { ...current.server, revision: 4, history: [{ id: "w04-history", timerId: "w04-timer",
     commandId: "w04-finish", taskId: zulu.dataset.taskId, phase: "focus", status: "completed",
     plannedDurationMs: 1_500_000, completedAt, endedAt: completedAt }] };
   const live = watchLiveRegions(current);
   await poll(current);
-  const list = live.records().filter((record) => record.region === "task-board");
+  const list = live.records().filter((record) => record.region === "laterTaskList" || record.region === "task-board");
   assertSameNodes(list.flatMap((record) => record.removed), [zulu], "only the changed row leaves");
   assertSameNodes(list.flatMap((record) => record.added), [rowOf(current, "Zulu")], "and comes back once, with its counts");
-  assertSameNodes([...current.elements.taskList.children].slice(0, 2), [alpha, mid], "the other rows stay");
-  assert.notEqual(rowOf(current, "Zulu").querySelector(".task-stat").textContent, zulu.querySelector(".task-stat").textContent);
+  assertSameNodes([...current.elements.laterTaskList.children].slice(0, 2), [alpha, mid], "the other rows stay");
+  assert.notEqual(rowOf(current, "Zulu").querySelector(".marks").getAttribute("aria-label"), zulu.querySelector(".marks").getAttribute("aria-label"));
   live.stop();
 });
 
@@ -208,17 +207,17 @@ test("R55-W04 a poll that changes nothing keeps the open editor's row, stat cell
   const button = rowOf(current, "Mid task").querySelector(".task-rename");
   button.focus();
   button.click();
-  const input = current.elements.taskList.querySelector(".task-rename-input");
+  const input = current.document.querySelector(".task-rename-input");
   input.value = "Mid task draft";
   input.dispatchEvent(new current.window.Event("input", { bubbles: true }));
   input.setSelectionRange(3, 7, "backward");
   const row = input.closest(".task-row");
-  const cells = [...row.querySelectorAll(".task-stat")];
-  assert.ok(cells.length > 0, "the row shows its counts");
+  const marks = row.querySelector(".marks");
+  assert.ok(marks, "the row holds its marks node");
   const live = watchLiveRegions(current);
   await poll(current);
-  assert.deepEqual(live.records(), [], "no live region changed, the stat cells included");
-  assertSameNodes([...row.querySelectorAll(".task-stat")], cells, "the stat cells are the same nodes");
+  assert.deepEqual(live.records(), [], "no live region changed, the marks node included");
+  assert.equal(row.querySelector(".marks"), marks, "the marks node is the same node");
   assert.equal(current.document.activeElement, input, "the editor keeps focus");
   assert.equal(input.value, "Mid task draft");
   assert.deepEqual([input.selectionStart, input.selectionEnd, input.selectionDirection], [3, 7, "backward"]);
@@ -261,20 +260,21 @@ for (const order of [[2, 0, 1], [1, 2, 0], [2, 1, 0], [0, 2, 1]]) {
   test(`R55-W04 the open editor survives the order ${order.map((index) => THREE[index]).join(", ")}`, async (t) => {
     const current = await pollFixture(t);
     rowOf(current, "Mid task").querySelector(".task-rename").click();
-    const input = current.elements.taskList.querySelector(".task-rename-input");
+    const input = current.document.querySelector(".task-rename-input");
     input.focus();
     input.value = "Mid draft";
     input.dispatchEvent(new current.window.Event("input", { bubbles: true }));
     input.setSelectionRange(2, 5, "backward");
     const editorRow = input.closest(".task-row");
+    const list = editorRow.parentNode;
     const observer = new current.window.MutationObserver(() => {});
-    observer.observe(current.elements.taskList, { childList: true });
+    observer.observe(list, { childList: true });
     current.state.tasks = order.map((index) => current.state.tasks[index]);
     current.view.renderTasks();
     const removed = observer.takeRecords().flatMap((record) => [...record.removedNodes]);
     observer.disconnect();
     assert.equal(removed.includes(editorRow), false, "the editor row never left the list");
-    assert.deepEqual([...current.elements.taskList.children].map((row) => row.dataset.taskId),
+    assert.deepEqual([...list.children].map((row) => row.dataset.taskId),
       current.state.tasks.map((task) => task.id), "the rows follow the new order");
     assert.equal(input.closest(".task-row"), editorRow);
     assert.equal(current.document.activeElement, input, "the editor keeps focus");
@@ -298,8 +298,7 @@ test("R55-W04 the empty-list item is kept while empty and replaced by the first 
   assertSameNodes([...current.elements.taskList.children], [empty], "the empty item is the same node");
   current.state.tasks = tasks.slice(0, 1);
   current.view.renderTasks();
-  assert.deepEqual([...current.elements.taskList.children].map(rowTitle), ["Alpha"]);
-  assert.equal(empty.isConnected, false, "the first task replaced the empty item");
+  assert.deepEqual([...current.elements.laterTaskList.children].map(rowTitle), ["Alpha"]);
   live.stop();
 });
 

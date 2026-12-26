@@ -39,9 +39,8 @@ async function timerScreen(t, { geometry = geometryReports(), ResizeObserver = n
   current.use.stopCompletionAlert ??= () => {};
   current.commands = spy(current.use, "issueCommand", []);
   current.view.setupTimerEvents();
-  current.showScreen = (name) => current.view.activateScreen(
-    current.elements.screenButtons.find((button) => button.dataset.screenButton === name));
-  current.showScreen("timer");
+  current.showScreen = (name) => current.view.activateScreen(name);
+  current.showScreen("today");
   return { ...current, geometry };
 }
 
@@ -93,13 +92,13 @@ test("the dock control issues the same command as the primary control and follow
   assert.equal(timerDockToggle.disabled, timerToggle.disabled);
 });
 
-test("Tasks keeps the active clock and toggle, then returns focus to Timer", async (t) => {
+test("Mountains keeps the active clock and toggle, then returns focus to Today", async (t) => {
   const current = await timerScreen(t);
   const { timerDock, timerToggle, timerDockToggle, timerDockReturn, timerDockClock, timerDisplay } = current.elements;
   timerToggle.click();
   assert.equal(await current.commands[0].result, true);
   current.view.render();
-  current.showScreen("tasks");
+  current.showScreen("mountains");
   assert.equal(timerDock.hidden, false);
   assert.equal(timerDockReturn.hidden, false);
   assert.equal(timerDockClock.textContent, timerDisplay.textContent);
@@ -110,15 +109,15 @@ test("Tasks keeps the active clock and toggle, then returns focus to Timer", asy
   timerDockReturn.click();
   assert.equal(current.document.activeElement, timerToggle);
   assert.equal(timerDockReturn.hidden, true);
-  assert.equal(current.elements.timerScreen.hidden, false);
+  assert.equal(current.elements.todayScreen.hidden, false);
 });
 
-test("Tasks hides the idle dock and Timer measures again", async (t) => {
+test("Mountains hides the idle dock and Today measures again", async (t) => {
   const current = await timerScreen(t);
   onScreen(current, 0);
-  current.showScreen("tasks");
+  current.showScreen("mountains");
   assert.equal(current.elements.timerDock.hidden, true);
-  current.showScreen("timer");
+  current.showScreen("today");
   assert.equal(current.elements.timerDock.hidden, true, "no geometry yet for the screen that just returned");
   onScreen(current, 0);
   assert.equal(current.elements.timerDock.hidden, false);
@@ -134,18 +133,18 @@ test("focus moves to the primary control when the dock leaves", async (t) => {
   assert.equal(current.document.activeElement, current.elements.timerToggle);
 });
 
-test("without geometry reports the dock stays up on the Timer screen", async (t) => {
+test("without geometry reports the dock stays up on the Today screen", async (t) => {
   const current = await timerScreen(t, { geometry: null });
   assert.equal(current.elements.timerDock.hidden, false);
   assert.equal(current.elements.timerDockToggle.textContent, current.elements.timerToggle.textContent);
-  current.showScreen("tasks");
+  current.showScreen("mountains");
   assert.equal(current.elements.timerDock.hidden, true);
 });
 
-// Places the Timer panel and sizes the dock as a browser layout would.
+// Places the Today panel and sizes the dock as a browser layout would.
 function layOut(current, { panelTop, dockHeight = 64, viewportHeight = 375 }) {
   Object.defineProperty(current.document.documentElement, "clientHeight", { configurable: true, value: viewportHeight });
-  current.elements.timerScreen.getBoundingClientRect = () => ({ top: panelTop });
+  current.elements.todayScreen.getBoundingClientRect = () => ({ top: panelTop });
   current.elements.timerDock.getBoundingClientRect = () => ({ height: dockHeight });
   current.window.dispatchEvent(new current.window.Event("scroll"));
 }
@@ -190,18 +189,6 @@ test("a resize measures the dock's room again", async (t) => {
   assert.equal(current.elements.timerDock.classList.contains("timer-dock-waiting"), false);
 });
 
-test("the notice stack follows the Tasks heading and leads the Timer panel", async (t) => {
-  const current = await timerScreen(t);
-  const { noticeStack, tasksScreen, timerScreen: panel } = current.elements;
-  assert.equal(noticeStack.nextElementSibling, panel);
-  current.showScreen("tasks");
-  assert.equal(noticeStack.previousElementSibling, tasksScreen.querySelector(".tasks-heading"));
-  assert.equal(noticeStack.parentElement, tasksScreen);
-  current.showScreen("timer");
-  assert.equal(noticeStack.nextElementSibling, panel);
-  assert.equal(tasksScreen.contains(noticeStack), false);
-});
-
 // Sizes the dock at the bottom edge and the viewport, then reports a resize,
 // which measures the dock's height at the bottom edge again.
 function resizeDock(current, { dockHeight, viewportHeight = 375, panelTop = -400 }) {
@@ -209,28 +196,8 @@ function resizeDock(current, { dockHeight, viewportHeight = 375, panelTop = -400
   current.window.dispatchEvent(new current.window.Event("resize"));
 }
 
-test("fixed phone tabs leave room below the dock until the desktop tabs return", async (t) => {
-  const current = await timerScreen(t);
-  const tabs = current.document.querySelector(".screen-nav");
-  current.host.getComputedStyle = (element) => element.style;
-  tabs.getBoundingClientRect = () => ({ height: 54 });
-  tabs.style.position = "fixed";
-  resizeDock(current, { dockHeight: 64 });
-  onScreen(current, 0);
-  const style = current.document.documentElement.style;
-  assert.equal(current.geometry.observers.at(-1).options.rootMargin, "0px 0px -54px 0px");
-  assert.equal(style.getPropertyValue("--bottom-tabs"), "54px");
-  assert.equal(dockPlace(current).reserve, "118px");
-
-  tabs.style.position = "static";
-  resizeDock(current, { dockHeight: 64 });
-  onScreen(current, 0);
-  assert.equal(style.getPropertyValue("--bottom-tabs"), "0px");
-  assert.equal(dockPlace(current).reserve, "64px");
-});
-
 function dockPlace(current) {
-  const { timerDock, timerScreen: panel } = current.elements;
+  const { timerDock, todayScreen: panel } = current.elements;
   return {
     inline: timerDock.classList.contains("timer-dock-inline"),
     last: timerDock.parentElement.lastElementChild === timerDock,
@@ -295,28 +262,28 @@ test("focus stays on the dock control when the dock moves inline", async (t) => 
   assert.equal(current.document.activeElement, current.elements.timerDockToggle);
 });
 
-test("an oversized active dock follows Tasks and hands focus back on expiry", async (t) => {
+test("an oversized active dock follows Mountains and hands focus back on expiry", async (t) => {
   const current = await timerScreen(t);
-  const { timerToggle, timerDock, timerDockToggle, tasksScreen } = current.elements;
+  const { timerToggle, timerDock, timerDockToggle, mountainsScreen } = current.elements;
   timerToggle.click();
   assert.equal(await current.commands[0].result, true);
   current.view.render();
   resizeDock(current, { dockHeight: 126 });
-  current.showScreen("tasks");
-  assert.equal(timerDock.parentElement, tasksScreen);
+  current.showScreen("mountains");
+  assert.equal(timerDock.parentElement, mountainsScreen);
   assert.equal(timerDock.hidden, false);
   timerDockToggle.focus();
   forceDisplayStatus(current, "completed");
   current.view.render();
   assert.equal(timerDock.hidden, true);
-  assert.equal(current.document.activeElement.id, "tasksTab");
+  assert.equal(current.document.activeElement.id, "backToToday");
 });
 
-test("the Tasks screen hides an idle inline dock and returns it to the bottom edge", async (t) => {
+test("the Mountains screen hides an idle inline dock and returns it to the bottom edge", async (t) => {
   const current = await timerScreen(t);
   onScreen(current, 0);
   resizeDock(current, { dockHeight: 126 });
-  current.showScreen("tasks");
+  current.showScreen("mountains");
   assert.deepEqual(dockPlace(current), { inline: false, last: true, inPanel: false, hidden: true, reserve: "" });
 });
 

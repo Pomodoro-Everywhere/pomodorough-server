@@ -475,8 +475,8 @@ function appMarker(current, taskId = "00000000-0000-7000-8000-000000000000") {
 }
 
 async function addTaskInApp(current, title) {
-  current.element("taskInput").value = title;
-  current.element("taskForm").dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  current.element("typedStartInput").value = `+ ${title}`;
+  current.element("typedStartForm").dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   await waitForApp(() => current.state.tasks.some((task) => task.title === title), `task ${title}`);
   await waitForApp(() => !current.state.actionLocked && !current.state.bootstrapBlocked, "the add to settle");
   return current.state.tasks.find((task) => task.title === title);
@@ -546,7 +546,7 @@ test("sign-out during the undo window completes the delete and counts it before 
   const alpha = await addTaskInApp(current, "Alpha");
   current.element("logoutButton").click();
   await waitForApp(() => asked.length === 1, "the sign-out question before the delete");
-  const waiting = (message) => Number(/^(\d+) changes are waiting to sync\./.exec(message)?.[1]);
+  const waiting = (message) => Number(/^(\d+) changes? (?:is|are) waiting to sync\./.exec(message)?.[1]);
   current.document.querySelector(`.task-row[data-task-id="${alpha.id}"] .task-delete`).click();
   current.element("logoutButton").click();
   await waitForApp(() => asked.length === 2, "the sign-out question during the undo window");

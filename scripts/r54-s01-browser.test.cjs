@@ -70,6 +70,7 @@ async function enterCachedOwnerWithoutCsrf({ fixture, context, page }) {
 }
 
 async function signOutWithoutCsrf({ fixture, page, logoutRequests, deferredWarnings }) {
+  await page.locator("#settingsButton").click();
   await page.locator("#logoutButton").click();
   if (fixture.mode === "transient") await page.waitForURL(loginPath);
   else await page.waitForFunction(() => location.pathname !== "/app"

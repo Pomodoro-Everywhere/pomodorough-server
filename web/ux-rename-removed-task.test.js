@@ -86,7 +86,7 @@ function assertAnnouncedRemoval(current, title, reports) {
 
 // Space or Enter in the task field starts nothing that deletes.
 function assertFocusInTaskField(current) {
-  assert.equal(current.document.activeElement, current.elements.taskInput, `focus is on ${focused(current)}`);
+  assert.equal(current.document.activeElement, current.elements.typedStartInput, `focus is on ${focused(current)}`);
 }
 
 for (const how of Object.keys(ELSEWHERE)) {
@@ -100,7 +100,7 @@ for (const how of Object.keys(ELSEWHERE)) {
       await commitRemovedTask(current, input, commit);
       assertAnnouncedRemoval(current, "Mid task", reports);
       assertFocusInTaskField(current);
-      assert.equal(current.elements.taskList.querySelector(".task-rename-input"), null, "the edit ended");
+      assert.equal(current.document.querySelector(".task-rename-input"), null, "the edit ended");
       assert.equal(rowOf(current, "Alpha").querySelector(".task-rename-input"), null);
     });
   }
@@ -124,7 +124,7 @@ for (const how of Object.keys(ELSEWHERE)) {
       assert.equal(questionOpen(current), false);
       assertAnnouncedRemoval(current, "Mid task", reports);
       assertFocusInTaskField(current);
-      assert.equal(current.elements.taskList.querySelector(".task-rename-input"), null, "no edit is reopened");
+      assert.equal(current.document.querySelector(".task-rename-input"), null, "no edit is reopened");
     });
   }
 }
@@ -353,8 +353,8 @@ test("R55-W12 adding the task again from the task field clears the removed notic
   await commitRemovedTask(current, input, "Enter");
   assertAnnouncedRemoval(current, "Mid task", reports);
   assertFocusInTaskField(current);
-  current.elements.taskInput.value = "Mid draft";
-  current.elements.taskForm.requestSubmit();
+  current.elements.typedStartInput.value = "+ Mid draft";
+  current.elements.typedStartForm.requestSubmit();
   await waitFor(() => titles(current).includes("Mid draft"), "the task added again");
   await settle();
   assert.equal(shownNotice(current), null);
@@ -378,9 +378,9 @@ test("R55-W12 a refused rename leaves another open edit and its focus alone", as
   await Promise.allSettled([current.renames[sent].result]);
   await settle();
   assertAnnouncedRemoval(current, "Mid task", reports);
-  assert.equal(current.elements.taskList.querySelector(".task-rename-input"), zulu, "the other edit stays open");
+  assert.equal(current.document.querySelector(".task-rename-input"), zulu, "the other edit stays open");
   assert.equal(zulu.value, "Zulu draft");
-  assert.notEqual(current.document.activeElement, current.elements.taskInput, "focus does not leave the edit's page state");
+  assert.notEqual(current.document.activeElement, current.elements.typedStartInput, "focus does not leave the edit's page state");
 });
 
 // ---- R55-W11 verifier Lows T2, T3 and T5 ----
@@ -443,13 +443,13 @@ test("R55-W12 a refused rename leaves focus the person moved out of the list aft
   await waitFor(() => typeof core.answer === "function", "the identity request");
   assert.equal(focused(current), "task-rename: Rename Mid task", "the row stayed for the end of the edit");
   await removeElsewhere(current, "Mid task", "deleted");
-  current.elements.timerTab.focus();
+  current.elements.settingsButton.focus();
   core.answer();
   await waitFor(() => current.renames.length === 1, "the rename intent");
   await Promise.allSettled([current.renames[0].result]);
   await settle();
   assertAnnouncedRemoval(current, "Mid task", reports);
-  assert.equal(current.document.activeElement, current.elements.timerTab, `focus is on ${focused(current)}`);
+  assert.equal(current.document.activeElement, current.elements.settingsButton, `focus is on ${focused(current)}`);
 });
 
 // T5 (R55-W10 path): another device deletes the task while Core answers a
@@ -467,7 +467,7 @@ test("R55-W12 a refused title of a task removed while Core answers opens no edit
   await waitFor(() => current.identities.length === 1 && !current.elements.notice.hidden, "the refusal");
   await Promise.allSettled([current.identities[0].result]);
   await settle();
-  assert.equal(current.elements.taskList.querySelector(".task-rename-input"), null, "no edit opens");
+  assert.equal(current.document.querySelector(".task-rename-input"), null, "no edit opens");
   assert.deepEqual(current.renames, [], "nothing is sent");
   assert.deepEqual(reports.reports, [], "nothing is reported to Sentry");
   assert.deepEqual(reports.rejections, []);

@@ -62,7 +62,6 @@ for (const scenario of [
     f.view.renderTasks();
     if (scenario.expected) assert.equal(f.document.activeElement.getAttribute("aria-label"), scenario.expected);
     else assert.equal(f.document.activeElement, f.elements.taskInput);
-    assert.equal(f.elements.taskCount.textContent, String(scenario.remaining.length).padStart(2, "0"));
   });
 }
 
@@ -135,14 +134,10 @@ test("R43-S06 history filters and accessible task summaries survive focus restor
   f.buttons()[1].focus();
   f.view.renderTasks();
   assert.equal(f.document.activeElement, f.buttons()[1]);
-  const stats = [...f.elements.taskList.children[1].querySelectorAll(".task-stat")];
-  assert.deepEqual(stats.map((el) => el.querySelector(".task-stat-value").textContent), ["1", "25 min"]);
-  // PWA-14: a role-less span's aria-label is often skipped, so the sentence
-  // is hidden text and the bare number is hidden from screen readers.
-  assert.deepEqual(stats.map((el) => el.querySelector(".visually-hidden").textContent),
-    ["1 finished pomodoros today", "25 min spent today"]);
-  assert.deepEqual(stats.map((el) => el.getAttribute("aria-label")), [null, null]);
-  assert.deepEqual(stats.map((el) => el.querySelector(".task-stat-value").getAttribute("aria-hidden")), ["true", "true"]);
+  const marks = f.elements.taskList.children[1].querySelector(".marks");
+  assert.equal(marks.getAttribute("role"), "img");
+  assert.equal(marks.getAttribute("aria-label"), "1 session");
+  assert.equal(marks.querySelectorAll("i.done").length, 1);
 });
 
 test("Focus selects the timer task and retains keyboard focus after projection", (t) => {

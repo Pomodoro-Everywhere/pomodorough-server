@@ -90,12 +90,15 @@ test("offline requests from v107 through v110 pages and locale loader survive a 
   const entries = Object.fromEntries(shell.map(key => [key, key]));
   const worker = loadWorker(entries);
   const previous = [
-    "/app-view.js?v=31", "/history-view.js?v=2", "/i18n.js?v=15",
+    "/history-view.js?v=2", "/i18n.js?v=15",
     "/locales/en.json?v=14", "/locales/ar-XB.json?v=14",
-    "/app-view.js?v=32", "/app-view.js?v=33", "/app-view.js?v=34", "/history-view.js?v=3", "/i18n.js?v=16",
+    "/history-view.js?v=3", "/i18n.js?v=16",
     "/locales/en.json?v=15", "/locales/ar-XB.json?v=15"
   ];
-  for (const key of [...previous, "/app-view.js?v=30", "/app-view.js?v=31&other=1"]) {
+  // The v112 view needs dial-face.js, which older pages never load, so no
+  // older view script may be answered with the current one.
+  const retiredViews = ["/app-view.js?v=31", "/app-view.js?v=32", "/app-view.js?v=33", "/app-view.js?v=34"];
+  for (const key of [...previous, ...retiredViews, "/app-view.js?v=30", "/history-view.js?v=2&other=1"]) {
     const request = { method: "GET", url: origin + key };
     let response;
     worker.listeners.fetch({ request, respondWith(result) { response = result; } });
@@ -112,9 +115,9 @@ test("offline requests from v107 through v110 pages and locale loader survive a 
 test("compatible assets survive HTTP errors and cache misses preserve the response", async () => {
   const unavailable = { status: 503 };
   const cached = { status: 200 };
-  const request = { method: "GET", url: origin + "/app-view.js?v=31" };
+  const request = { method: "GET", url: origin + "/history-view.js?v=2" };
   for (const entry of [cached, undefined]) {
-    const worker = loadWorker({ "/app-view.js?v=35": entry }, async () => unavailable);
+    const worker = loadWorker({ "/history-view.js?v=5": entry }, async () => unavailable);
     let response;
     worker.listeners.fetch({ request, respondWith(result) { response = result; } });
     assert.equal(await response, entry ?? unavailable);

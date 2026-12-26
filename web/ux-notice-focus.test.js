@@ -15,11 +15,11 @@ async function noticeView(t) {
   return current;
 }
 
-function selectedTab(current) {
-  return current.elements.screenButtons.find((button) => button.getAttribute("aria-selected") === "true");
+function handBackTarget(current) {
+  return current.elements.settingsButton;
 }
 
-test("Try again hands the focus to the selected screen tab", async (t) => {
+test("Try again hands the focus to the header control", async (t) => {
   const current = await noticeView(t);
   const attempts = [];
   current.view.showNotice("Task change could not be saved. Try again.", { retry: () => attempts.push("retry") });
@@ -27,23 +27,23 @@ test("Try again hands the focus to the selected screen tab", async (t) => {
   current.elements.noticeRetry.click();
   assert.deepEqual(attempts, ["retry"]);
   assert.equal(current.elements.notice.hidden, true);
-  assert.equal(current.document.activeElement, selectedTab(current));
+  assert.equal(current.document.activeElement, handBackTarget(current));
 });
 
-test("Dismiss hands the focus to the selected screen tab", async (t) => {
+test("Dismiss hands the focus to the header control", async (t) => {
   const current = await noticeView(t);
   current.view.showNotice("Task change could not be saved. Try again.");
   current.elements.noticeDismiss.focus();
   current.elements.noticeDismiss.click();
   assert.equal(current.elements.notice.hidden, true);
-  assert.equal(current.document.activeElement, selectedTab(current));
+  assert.equal(current.document.activeElement, handBackTarget(current));
 });
 
 test("a notice hidden while the focus is elsewhere leaves the focus alone", async (t) => {
   const current = await noticeView(t);
   current.view.showNotice("Task change could not be saved. Try again.", { kind: "task" });
-  current.elements.taskInput.focus();
+  current.elements.typedStartInput.focus();
   current.view.clearNotice("task");
   assert.equal(current.elements.notice.hidden, true);
-  assert.equal(current.document.activeElement, current.elements.taskInput);
+  assert.equal(current.document.activeElement, current.elements.typedStartInput);
 });

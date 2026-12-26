@@ -294,7 +294,7 @@ test("view timer instructions and controls distinguish active and terminal state
   fixture.view.renderTimerControls(timer, { status: "completed", remaining: 0 });
   assert.equal(fixture.elements.finishButton.disabled, true);
   assert.equal(fixture.elements.clearButton.disabled, false);
-  assert.deepEqual(updates.at(-1), [fixture.state.timer, "completed", 0, false]);
+  assert.deepEqual(updates.at(-1), [fixture.state.timer, "completed", 0, false, 60000]);
 
   fixture.view.renderTimerInstruction(timer, "cancelled");
   assert.equal(fixture.elements.timerInstruction.textContent, "Run cancelled. Start another.");
@@ -516,7 +516,8 @@ test("view timer projection clamps elapsed time and formats accessible clock tex
   });
   assert.deepEqual(view.timerDisplayView({ plannedDurationMs: 125_000 }, "running"), {
     remaining: 63_999, progress: 61_001 / 125_000, totalSeconds: 64,
-    minutes: 1, seconds: 4, timeText: "01:04", status: "running"
+    minutes: 1, seconds: 4, timeText: "01:04", status: "running",
+    elapsedMs: 61_001, inFlow: false, overtimeMs: 0
   });
   state.readModel = null;
   state.timer = { phase: "focus", status: "paused", id: "paused", plannedDurationMs: 60000, elapsedAtAnchorMs: 500 };
@@ -843,7 +844,9 @@ test("view detail line names the next phase length after a completed run", () =>
 function skyFixture(reducedMotion = false) {
   const { JSDOM } = require("jsdom");
   const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, "app.html"), "utf8")).window;
-  const sky = Object.fromEntries([".sun", ".moon", ".daylight", ".stars"].map((name) => [name, document.querySelector(name)]));
+  // The view draws the face itself, so the stars below come from the dial spec.
+  const parts = [".dial-face", ".sun", ".moon", ".daylight", ".stars"];
+  const sky = Object.fromEntries(parts.map((name) => [name, document.querySelector(name)]));
   const fixture = dialFixture(sky, reducedMotion);
   const animations = [];
   for (const symbol of [sky[".sun"], sky[".moon"]]) {
@@ -858,12 +861,13 @@ function skyFixture(reducedMotion = false) {
 
 test("sunlight stays visible during focus, both breaks show stars and pauses hold the sky still", () => {
   const { render, sun, stars, daylight, moon, animations } = skyFixture();
+  // Dial spec arc: x = reachX * p, y = sideDrop * p * p - topRise, p = 2 * progress - 1.
   for (const [status, progress, transform] of [
-    ["running", 0, "translate(-16.00 -30.00)"],
+    ["running", 0, "translate(-16.00 -31.00)"],
     ["running", 0.5, "translate(0.00 -34.00)"],
     ["paused", 0.5, "translate(0.00 -34.00)"],
-    ["running", 0.8, "translate(9.60 -32.56)"],
-    ["running", 1, "translate(16.00 -30.00)"],
+    ["running", 0.8, "translate(9.60 -32.92)"],
+    ["running", 1, "translate(16.00 -31.00)"],
     ["idle", 0, "translate(0.00 -34.00)"]
   ]) {
     render(status, progress);
@@ -901,7 +905,7 @@ test("the old light leaves its last position and the next light lands on its own
         assert.equal(name, [from, to][index] === "focus" ? "sun" : "moon");
         assert.equal(timing.direction, index === 0 ? "normal" : "reverse");
         assert.equal(timing.duration, 1200);
-        assert.ok(frames[0].transform.startsWith(`rotate(${Math.atan2(sign * 16, 30)}rad)`));
+        assert.ok(frames[0].transform.startsWith(`rotate(${Math.atan2(sign * 16, 31)}rad)`));
         assert.ok(frames.at(-1).transform.startsWith(`rotate(${sign * 70 * Math.PI / 180}rad)`));
         assert.equal(frames[0].opacity, 1);
         assert.equal(frames.at(-1).opacity, 0);
@@ -910,7 +914,7 @@ test("the old light leaves its last position and the next light lands on its own
   }
 });
 
-test("duration settings fold once per run and respect manual changes and active edits", () => {
+test("duration settings preview reflects saved durations and respects native summary toggle", () => {
   const { JSDOM } = require("jsdom");
   const { document } = new JSDOM(fs.readFileSync(path.join(__dirname, "app.html"), "utf8")).window;
   const panel = document.querySelector(".durations");
@@ -928,21 +932,13 @@ test("duration settings fold once per run and respect manual changes and active 
     view.renderDurations();
     return panel.open;
   }
-  assert.equal(render("idle"), false);
-  panel.querySelector("summary").click();
-  assert.equal(panel.open, true);
-  assert.equal(render("running"), false);
+  assert.equal(render("idle"), true);
   assert.equal(panel.querySelector(".duration-preview").textContent, "25 · 5 · 15");
-  assert.equal(render("paused"), true);
+  panel.querySelector("summary").click();
+  assert.equal(panel.open, false);
   assert.equal(render("running"), false);
   elements.dial.click();
   assert.equal(render("running"), false);
   panel.querySelector("summary").click();
-  assert.equal(render("running"), true);
-  panel.querySelector("summary").click();
-  assert.equal(render("paused"), false);
-  panel.querySelector("summary").click();
-  render("idle");
-  elements.durationInputs[0].focus();
-  assert.equal(render("running"), true);
+  assert.equal(render("paused"), true);
 });

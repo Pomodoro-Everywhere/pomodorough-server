@@ -7,7 +7,7 @@
   "scope": "/app",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#dceaf1",
+  "background_color": "#d7efff",
   "theme_color": "#142c5c",
   "categories": ["productivity", "utilities"],
   "icons": [

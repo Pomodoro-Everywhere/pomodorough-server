@@ -195,8 +195,8 @@ async function prepareReplacement(current) {
   stale.use.setCompletionQueuedForTest("replacement-completion");
   stale.use.scheduleCompletionRetry(stale.state.timer.id, { reason: "not_owner", retryAtMs: nowMs + 47000 });
   elements.durationInputs.find((input) => input.name === "focus").value = "47";
-  elements.taskInput.value = "Replacement draft";
-  elements.taskInput.focus();
+  elements.typedStartInput.value = "Replacement draft";
+  elements.typedStartInput.focus();
 }
 
 function abortReleaseWrite(t, current) {

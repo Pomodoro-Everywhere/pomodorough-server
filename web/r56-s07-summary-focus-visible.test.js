@@ -11,6 +11,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const appCss = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+// The brand tokens (--porcelain, --muted, --sky) live in the generated dial-spec.css.
+const dialSpecCss = fs.readFileSync(path.join(__dirname, "dial-spec.css"), "utf8");
 const appHtml = fs.readFileSync(path.join(__dirname, "app.html"), "utf8");
 
 function relativeLuminance(hex) {
@@ -82,7 +84,7 @@ test("R56-S07 global :focus-visible rule includes summary:focus-visible with 3px
 });
 
 test("R56-S07 summary:focus-visible meets >= 3:1 non-text contrast in light and dark modes", () => {
-  const lightRoot = extractBlock(appCss, ":root");
+  const lightRoot = (extractBlock(dialSpecCss, ":root") + extractBlock(appCss, ":root"));
   const darkBlock = extractBlock(appCss, "@media (prefers-color-scheme: dark)");
   const darkRoot = extractBlock(darkBlock, ":root");
 

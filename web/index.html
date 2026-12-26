@@ -11,11 +11,16 @@
   <meta name="sentry-environment" content="%POMODOROUGH_SENTRY_ENVIRONMENT%">
   <title data-i18n="landing.documentTitle">Pomodorough | Choose your platform</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/landing.css?v=6">
-  <script src="/sentry-client.js?v=5" defer></script>
+  <link rel="stylesheet" href="/dial-spec.css?v=1">
+  <link rel="stylesheet" href="/dial.css?v=2">
+  <link rel="stylesheet" href="/landing.css?v=7">
+  <script src="/sentry-client.js?v=6" defer></script>
   <script src="/platform-selector.js?v=1" defer></script>
-  <script src="/i18n.js?v=17" defer></script>
-  <script src="/landing.js?v=2" defer></script>
+  <script src="/i18n.js?v=26" defer></script>
+  <script src="/dial-spec.js?v=1" defer></script>
+  <script src="/dial-face.js?v=2" defer></script>
+  <script src="/landing-dial.js?v=1" defer></script>
+  <script src="/landing.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#departure" data-i18n="landing.skip">Skip to downloads</a>
@@ -29,11 +34,74 @@
         <strong>Pomodorough</strong>
       </span>
     </a>
-    <span class="station-code" aria-hidden="true">PMD / 25</span>
   </header>
 
   <main>
     <section class="hero" aria-labelledby="hero-title">
+      <section class="landing-timer" aria-label="Try a focus" data-i18n-aria-label="landing.dial.label">
+        <div class="dial" data-landing-dial data-status="idle" data-dial-theme="focus">
+          <svg class="dial-face" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="skyFocus" x2="0" y2="1"></linearGradient>
+              <linearGradient id="skyShortBreak" x2="0" y2="1"></linearGradient>
+              <linearGradient id="skyLongBreak" x2="0" y2="1"></linearGradient>
+              <linearGradient id="skyTwilight" x2="0" y2="1"></linearGradient>
+              <linearGradient id="sunlight" x2="0" y2="1"></linearGradient>
+              <radialGradient id="radiance">
+                <stop stop-color="currentColor"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="halo">
+                <stop class="halo-core" stop-color="currentColor"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+              </radialGradient>
+              <clipPath id="horizon"><circle class="dial-disc"/></clipPath>
+            </defs>
+            <g clip-path="url(#horizon)">
+              <rect class="dial-sky sky-short-break" fill="url(#skyShortBreak)"/>
+              <rect class="dial-sky sky-long-break" fill="url(#skyLongBreak)"/>
+              <g class="daylight">
+                <rect class="dial-sky sky-focus" fill="url(#skyFocus)"/>
+                <path class="cloud west"/>
+                <path class="cloud east"/>
+              </g>
+              <rect class="blue-hour" fill="url(#skyTwilight)"/>
+              <g class="stars"></g>
+              <g class="phase-sky">
+                <g class="sun">
+                  <circle class="radiance" fill="url(#radiance)"/>
+                  <circle class="halo" fill="url(#halo)"/>
+                  <circle class="sun-disc" fill="url(#sunlight)"/>
+                </g>
+                <g class="moon">
+                  <circle class="radiance" fill="url(#radiance)"/>
+                  <circle class="halo" fill="url(#halo)"/>
+                  <path class="moon-face"/>
+                </g>
+              </g>
+              <polygon class="peaks"/>
+              <polygon class="snow ice-field"/>
+              <polygon class="snow summit"/>
+              <polygon class="valley"/>
+              <polygon class="foothills"/>
+            </g>
+            <circle class="dial-rim"></circle>
+            <g class="dial-ticks"></g>
+            <circle class="dial-track"></circle>
+            <circle class="dial-progress"></circle>
+          </svg>
+          <div class="dial-center">
+            <span class="dial-phase" aria-hidden="true" data-i18n="phase.focus">Focus</span>
+            <time class="timer-display" role="timer" datetime="PT25M">25:00</time>
+          </div>
+          <span class="dial-pointer" aria-hidden="true"></span>
+        </div>
+        <div class="landing-actions">
+          <button class="button button-start" type="button" data-landing-toggle data-i18n="landing.dial.start">Start</button>
+          <a class="button button-keep" href="/app?local=1#keep=focus" data-landing-keep data-i18n="landing.dial.keep" hidden>Keep this timer</a>
+        </div>
+        <p class="landing-timer-note" data-i18n="landing.dial.note">A real 25-minute focus, right here. No account needed.</p>
+      </section>
       <div class="hero-copy">
         <h1 id="hero-title" data-i18n="landing.title">Keep focus moving.</h1>
         <p class="hero-summary" data-i18n="landing.summary">Pomodorough is a local-first focus timer with account sync across the Web and native apps.</p>
@@ -61,7 +129,6 @@
 
       <div class="route-grid">
         <a class="route-card route-apple" href="https://github.com/Pomodoro-Everywhere/pomodorough-apple/releases/latest">
-          <span class="route-code">APL</span>
           <span class="route-copy">
             <strong>Apple</strong>
             <small data-i18n="landing.route.apple">iPhone / iPad / Mac</small>
@@ -69,7 +136,6 @@
           <span class="route-arrow" aria-hidden="true">&#8599;</span>
         </a>
         <a class="route-card route-desktop" href="https://github.com/Pomodoro-Everywhere/pomodorough-desktop/releases/latest">
-          <span class="route-code">DSK</span>
           <span class="route-copy">
             <strong data-i18n="landing.route.desktopName">Desktop</strong>
             <small data-i18n="landing.route.desktop">Windows / Linux</small>
@@ -77,7 +143,6 @@
           <span class="route-arrow" aria-hidden="true">&#8599;</span>
         </a>
         <a class="route-card route-android" href="https://github.com/Pomodoro-Everywhere/pomodorough-android/releases/latest">
-          <span class="route-code">AND</span>
           <span class="route-copy">
             <strong>Android</strong>
             <small data-i18n="landing.route.android">Phones / tablets</small>
@@ -87,7 +152,6 @@
       </div>
 
       <aside class="release-note" aria-labelledby="release-note-title">
-        <span class="notice-mark" aria-hidden="true">!</span>
         <div>
           <h3 id="release-note-title" data-i18n="landing.releaseNoteTitle">Before opening a native build</h3>
           <p data-i18n="landing.releaseNote">Downloads come from GitHub Releases. Some builds may be unsigned, so your system may ask you to confirm before opening them. Apple and Android release pages may not contain a published build yet.</p>

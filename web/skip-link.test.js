@@ -14,7 +14,7 @@ function fixture(t) {
   const { document } = dom.window;
   const elements = Object.fromEntries([...document.querySelectorAll("[id]")].map((el) => [el.id, el]));
   elements.screenButtons = [...document.querySelectorAll("[data-screen-button]")];
-  const state = { activeScreen: "timer" };
+  const state = { activeScreen: "today" };
   const view = viewModule.create({ state, external: { host: dom.window, elements }, use: {} });
   view.setupScreenNavigation();
   view.renderScreens();
@@ -23,15 +23,9 @@ function fixture(t) {
 
 function assertScreen(f, screen) {
   assert.equal(f.state.activeScreen, screen);
-  for (const tab of f.elements.screenButtons) {
-    const selected = tab.dataset.screenButton === screen;
-    assert.equal(tab.getAttribute("aria-selected"), String(selected));
-    assert.equal(tab.tabIndex, selected ? 0 : -1);
-    const panel = f.document.getElementById(tab.getAttribute("aria-controls"));
-    assert.equal(panel.hidden, !selected);
-    assert.equal(panel.getAttribute("role"), "tabpanel");
-    assert.ok(panel.getAttribute("aria-labelledby").split(" ").includes(tab.id));
-  }
+  assert.equal(f.elements.todayScreen.hidden, screen !== "today");
+  assert.equal(f.elements.mountainsScreen.hidden, screen !== "mountains");
+  assert.equal(f.elements.settingsScreen.hidden, screen !== "settings");
 }
 
 function activateLink(f, activation) {
@@ -46,12 +40,12 @@ function activateLink(f, activation) {
   f.link.click();
 }
 
-for (const screen of ["timer", "tasks"]) {
+for (const screen of ["today", "mountains", "settings"]) {
   for (const activation of ["click", "Enter"]) {
   test(`R43-S07 skip from ${screen} via ${activation} focuses visible timer and preserves native fragment navigation`, async (t) => {
     const f = fixture(t);
     for (let repeat = 0; repeat < 3; repeat += 1) {
-      f.elements[`${screen}Tab`].click();
+      f.view.activateScreen(screen);
       assertScreen(f, screen);
       f.link.focus();
       assert.equal(f.document.activeElement, f.link);
@@ -64,7 +58,7 @@ for (const screen of ["timer", "tasks"]) {
       assert.equal(target.tabIndex, -1);
       assert.equal(target.getAttribute("aria-labelledby"), "workbench-title");
       assert.equal(f.link.getAttribute("data-i18n"), "nav.skipTimer");
-      assertScreen(f, "timer");
+      assertScreen(f, "today");
       await navigation;
       assert.equal(f.dom.window.location.hash, "#timer-workbench");
       assert.equal(f.dom.window.location.search, "?source=skip");
@@ -73,21 +67,18 @@ for (const screen of ["timer", "tasks"]) {
   }
 }
 
-test("R43-S07 skip preserves arrow, Home, End and click tab navigation after repeated focus transfers", (t) => {
+test("R43-S07 skip preserves Today/Mountains/Settings navigation after repeated focus transfers", (t) => {
   const f = fixture(t);
-  for (const [key, screen] of [["End", "history"], ["Home", "timer"], ["ArrowRight", "tasks"], ["ArrowLeft", "history"]]) {
-    f.elements.timerTab.focus();
-    f.elements.timerTab.dispatchEvent(new f.dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  for (const screen of ["mountains", "settings", "today"]) {
+    f.view.activateScreen(screen);
     assertScreen(f, screen);
-    assert.equal(f.document.activeElement, f.elements[`${screen}Tab`]);
     f.link.focus();
     f.link.click();
-    assertScreen(f, "timer");
+    assertScreen(f, "today");
     assert.equal(f.document.activeElement, f.elements["timer-workbench"]);
     f.view.renderScreens();
     assert.equal(f.document.activeElement, f.elements["timer-workbench"]);
   }
-  f.elements.tasksTab.click();
-  assertScreen(f, "tasks");
-  assert.equal(f.document.activeElement, f.elements.tasksTab);
+  f.elements.todayMountainsStrip.click();
+  assertScreen(f, "mountains");
 });

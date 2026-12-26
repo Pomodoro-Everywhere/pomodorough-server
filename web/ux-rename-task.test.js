@@ -95,8 +95,8 @@ function todayOn(current, taskId) {
   return current.use.getWorkspaceReadModel().tasks.completedFocusTodayByTask[taskId];
 }
 
-function statsOn(current, taskId) {
-  return [...rowFor(current.elements, taskId).querySelectorAll(".task-stat-value")].map((cell) => cell.textContent);
+function marksOn(current, taskId) {
+  return rowFor(current.elements, taskId).querySelector(".marks")?.getAttribute("aria-label") || "";
 }
 
 // C04: Core 0.56.0 carries finished history to the new task identity, so a
@@ -119,7 +119,7 @@ test("a rename keeps today's runs and minutes from a local finished focus run", 
   assert.deepEqual(todayOn(current, beta.id), { count: 1, elapsedMs: SEVEN_MINUTES_MS });
   assert.equal(todayOn(current, alpha.id), undefined);
   assert.deepEqual(current.state.history.filter((row) => row.phase === "focus").map((row) => row.taskId), [beta.id]);
-  assert.deepEqual(statsOn(current, beta.id), ["1", "7 min"]);
+  assert.equal(marksOn(current, beta.id), "1 session");
 });
 
 // The PWA keeps the server's history as received. A pending rename edge moves
@@ -139,7 +139,7 @@ test("a rename keeps today's runs and minutes from a synced base history row", a
   const beta = current.core.taskIdentity({ title: "Beta" });
   assert.deepEqual(current.state.tasks.map((task) => task.id), [beta.id]);
   assert.deepEqual(todayOn(current, beta.id), { count: 1, elapsedMs: NINE_MINUTES_MS });
-  assert.deepEqual(statsOn(current, beta.id), ["1", "9 min"]);
+  assert.equal(marksOn(current, beta.id), "1 session");
   const stored = (await dump(current.use.database())).meta.find((record) => record.key === "snapshot").value;
   assert.equal(stored.history[0].taskId, alpha.id, "the stored base stays as the server sent it");
 });
@@ -236,13 +236,6 @@ test("a blank rename draft is refused with the composer's notice", async (t) => 
   }
   assert.equal(current.renames.length, 0);
   assert.equal(current.requests.length, 0);
-
-  current.elements.taskInput.value = "   ";
-  current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
-  await settle();
-  // dismissNotice keeps the text, so the region must be shown again too.
-  assert.equal(current.elements.notice.hidden, false, "the composer shows its notice");
-  assert.equal(current.elements.noticeText.textContent, "Enter a printable task name.", "the composer shows the same notice");
 });
 
 test("a rename draft with edge spaces is sent as typed", async (t) => {

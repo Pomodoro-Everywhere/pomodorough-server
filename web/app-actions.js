@@ -8,7 +8,14 @@
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
 
+  function flowPreferenceEnabled(host) {
+    const prefs = typeof module === "object" && module.exports
+      ? require("./timer-preferences.js") : globalThis.PomodoroughTimerPreferences;
+    return Boolean(prefs?.readFlow?.(host));
+  }
+
   const COMPLETION_SOUND_INTERVAL_MS = 1_200;
+  const OPEN_ENDED_MAX_MS = 14_400_000;
   // Westminster first quarter (G#4 F#4 E4 B3): one bell per repeat tick so the
   // full phrase emerges over successive alerts without overlapping playback.
   const COMPLETION_CHIME_FREQUENCIES = [415.30, 369.99, 329.63, 246.94];
@@ -180,11 +187,12 @@
       "issueDurationOperation", "issueAutoStartOperation", "issueSelectedTaskOperation",
       "issueTaskOperation", "addTask", "deleteTask", "renameTask", "issueCommand", "cancelAndClearTimer", "issuePhaseSelection", "issueSkip", "executeWorkspaceEffects",
       "completedFocusCountForDay", "longBreakProgress", "nextBreakPhase", "nextPhaseAfterCompletion",
+      "breakLengthMs",
       "selectedPhaseAfterRejectedFinish", "selectedPhaseAfterCommandAcknowledgements", "finishTimer",
       "completionRetryDelay", "completionAlertTitle", "primeCompletionAlerts", "startCompletionAlert",
       "stopCompletionAlert", "scheduleCompletionRetry", "releaseCompletionRetry",
       "updateTimerCompletion", "activeCompletionAlertTimerId", "completionSoundIntervalMs",
-      "completionAlertTimerIDTest", "completionAlertDismissedTimerIDTest",
+      "completionAlertTimerIDTest", "completionAlertDismissedTimerIDTest", "flowAlertTimerIDTest",
       "setCompletionQueuedForTest", "completionQueuedForTest", "historyDateMs",
       "heartbeatTimerOwnership", "timerOwnerHeartbeatMs"
     ],
@@ -200,6 +208,7 @@
     actions() {
       const actions = bindActions(this, [
         "completedFocusCountForDay", "longBreakProgress", "phaseAfterFocus", "nextPhaseAfterCompletion",
+        "breakLengthMs",
         "selectedPhaseAfterRejectedFinish", "selectedPhaseAfterCommandAcknowledgements", "historyDateMs"
       ]);
       actions.nextBreakPhase = actions.phaseAfterFocus;
@@ -238,6 +247,12 @@
 
     nextPhaseAfterCompletion(timer, history = this.state.history, referenceDate = new Date()) {
       return this.finishPlan(timer, history, referenceDate).selectedPhase;
+    }
+
+    breakLengthMs(breakPhase, history = this.state.history) {
+      return this.syncStorage.breakLength({
+        breakPhase, durationsMs: this.state.durationsMs, history
+      }).durationMs;
     }
 
     selectedPhaseAfterRejectedFinish(selectedPhase, finishCommand, history = this.state.history) {
@@ -354,7 +369,21 @@
     async issueCommand(type, options = {}) {
       const stillApplies = () => this.commandStillOffered(type) && (!Object.hasOwn(options, "focusTaskId")
         || (this.state.selectedPhase === "focus" && this.state.selectedTaskId === options.focusTaskId));
-      return this.issueWorkspaceIntent({ kind: type }, {}, "actions.timer.save-failed", stillApplies);
+      const intent = this.commandIntent(type, options);
+      return this.issueWorkspaceIntent(intent, {}, "actions.timer.save-failed", stillApplies);
+    }
+
+    // DESIGN 7: openEnded is written only as true and only on a focus start.
+    // Never write false, null, or set it on breaks or other commands.
+    commandIntent(type, options = {}) {
+      const intent = { kind: type };
+      if (type !== "start") return intent;
+      if (Number.isInteger(options.plannedDurationMs)) intent.plannedDurationMs = options.plannedDurationMs;
+      if (this.state.selectedPhase === "focus") {
+        const flow = options.openEnded === true || flowPreferenceEnabled(this.host);
+        if (flow) intent.openEnded = true;
+      }
+      return intent;
     }
 
     // Reads the offered intents fresh, because the lock holder may have changed
@@ -497,6 +526,7 @@
       this.completionAlertTimerID = null;
       this.completionAlertDismissedTimerID = null;
       this.completionAlertSnapshot = null;
+      this.flowAlertTimerID = null;
       this.heartbeatRenewal = null;
       this.appBadgeShown = false;
       this.appBadgeWarned = false;
@@ -509,6 +539,7 @@
         "startCompletionAlert", "stopCompletionAlert", "scheduleCompletionRetry",
         "releaseCompletionRetry", "updateTimerCompletion", "activeCompletionAlertTimerId",
         "completionSoundIntervalMs", "completionAlertTimerIDTest", "completionAlertDismissedTimerIDTest",
+        "flowAlertTimerIDTest",
         "setCompletionQueuedForTest", "completionQueuedForTest", "heartbeatTimerOwnership",
         "timerOwnerHeartbeatMs"
       ]);
@@ -720,14 +751,60 @@
       return true;
     }
 
-    updateTimerCompletion(timer, status, remaining, blocked) {
-      if (!blocked && status === "running" && remaining <= 0 && this.completionQueuedFor !== timer.id) {
+    playSoftFlowTone() {
+      if (!this.completionAlertContext || this.completionAlertContext.state !== "running") return false;
+      const now = this.completionAlertContext.currentTime;
+      const oscillator = this.completionAlertContext.createOscillator();
+      const gain = this.completionAlertContext.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = COMPLETION_CHIME_FREQUENCIES[0];
+      if (typeof gain.gain.setTargetAtTime === "function") {
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.setTargetAtTime(0.07, now, 0.04);
+        gain.gain.setTargetAtTime(0, now + 0.5, 0.12);
+      } else {
+        gain.gain.value = 0.07;
+      }
+      oscillator.connect(gain);
+      gain.connect(this.completionAlertContext.destination);
+      oscillator.start();
+      oscillator.stop(now + 0.9);
+      return true;
+    }
+
+    triggerFlowZeroAlert(timer) {
+      if (!timer?.id || this.flowAlertTimerID === timer.id) return false;
+      this.flowAlertTimerID = timer.id;
+      this.playSoftFlowTone();
+      const NotificationType = this.host.Notification;
+      if (NotificationType?.permission !== "granted") return true;
+      try {
+        new NotificationType(this.use.tr("flow.label", {}, "Flow"), {
+          body: this.use.tr("flow.reached", {}, "Planned time reached. Still counting."),
+          tag: `pomodorough-flow-${timer.id}`, requireInteraction: false
+        });
+      } catch (error) {
+        this.host.console.warn("Pomodorough flow alert notification unavailable:", error);
+        reportFrontendError(error, "actions.flow.notification-failed");
+      }
+      return true;
+    }
+
+    updateTimerCompletion(timer, status, remaining, blocked, elapsedMs = null) {
+      const openEnded = timer?.openEnded === true && timer?.phase === "focus";
+      const elapsed = elapsedMs ?? this.state.readModel?.canonical?.elapsedMs ?? 0;
+      const expired = openEnded ? elapsed >= OPEN_ENDED_MAX_MS : remaining <= 0;
+      if (!blocked && status === "running" && openEnded && remaining <= 0 && !expired) {
+        this.triggerFlowZeroAlert(timer);
+      }
+      if (!blocked && status === "running" && expired && this.completionQueuedFor !== timer.id) {
         this.completionQueuedFor = timer.id;
         this.finishTimer(true).then((saved) => { if (!saved) this.completionQueuedFor = null; });
       } else if (status !== "running") {
         this.host.clearTimeout(this.completionRetryTimer);
         this.completionRetryTimer = null;
         this.completionQueuedFor = null;
+        if (status !== "paused" && timer?.id !== this.flowAlertTimerID) this.flowAlertTimerID = null;
       }
       if (status === "completed") this.startCompletionAlert(timer);
     }
@@ -768,6 +845,7 @@
     completionSoundIntervalMs() { return COMPLETION_SOUND_INTERVAL_MS; }
     completionAlertTimerIDTest() { return this.completionAlertTimerID; }
     completionAlertDismissedTimerIDTest() { return this.completionAlertDismissedTimerID; }
+    flowAlertTimerIDTest() { return this.flowAlertTimerID; }
     setCompletionQueuedForTest(value) { this.completionQueuedFor = value; }
     completionQueuedForTest() { return this.completionQueuedFor; }
     timerOwnerHeartbeatMs() { return TIMER_OWNER_HEARTBEAT_MS; }

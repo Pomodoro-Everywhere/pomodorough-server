@@ -204,11 +204,17 @@ async function openSession(browser) {
 }
 
 async function keptWorkspace(page) {
-  await page.locator("#tasksTab").click();
-  await page.locator("#taskInput").fill(keptTask);
-  await page.locator("#taskInput").press("Enter");
-  await page.waitForFunction((title) => PomodoroughAppTest.state.tasks.some((task) => task.title === title)
-    && PomodoroughAppTest.state.pendingTaskOperations.length === 0 && !PomodoroughAppTest.state.syncing, keptTask);
+  await page.locator("#typedStartInput").fill(`+ ${keptTask}`);
+  await page.locator("#typedStartInput").press("Enter");
+  await page.waitForFunction((title) => {
+    const task = PomodoroughAppTest.state.tasks.find((item) => item.title === title);
+    const planning = PomodoroughAppTest.state.taskPlanning;
+    return Boolean(task) && PomodoroughAppTest.state.pendingTaskOperations.length === 0
+      && !PomodoroughAppTest.state.syncing
+      && PomodoroughAppTest.state.revision >= 2
+      && Boolean(planning?.plans?.[task.id])
+      && Object.keys(planning.pendingPlans || {}).length === 0;
+  }, keptTask);
   const before = await workspaceDump(page);
   assert.ok(before.includes(keptTask));
   return before;
@@ -327,6 +333,7 @@ async function failingReadScenario(session, mode) {
   const { page } = session;
   const before = await keptWorkspace(page);
   await page.evaluate((value) => { PomodoroughR54S02.mode = value; }, mode);
+  await page.locator("#settingsButton").click();
   await page.locator("#logoutButton").click();
   const first = await assertRefused(session, before, 1);
   log("reads", { refresh: first.refreshReads, guarded: first.guardedReads, forced: first.forcedFailures });
@@ -468,9 +475,8 @@ async function cancelScenario(session) {
   await context.route("**/api/v1/sync*", () => {});
   const posted = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/sync"
     && request.postData()?.includes(keptTask), refusalTimeout);
-  await page.locator("#tasksTab").click();
-  await page.locator("#taskInput").fill(keptTask);
-  await page.locator("#taskInput").press("Enter");
+  await page.locator("#typedStartInput").fill(`+ ${keptTask}`);
+  await page.locator("#typedStartInput").press("Enter");
   await page.waitForFunction((title) => PomodoroughAppTest.state.tasks.some((task) => task.title === title)
     && PomodoroughAppTest.state.pendingTaskOperations.length > 0, keptTask);
   await posted;
@@ -513,6 +519,7 @@ async function recoveryRetryScenario(session) {
   const { page } = session;
   const before = await keptWorkspace(page);
   await page.evaluate(() => Object.assign(PomodoroughR54S02, { failMarker: true, failClear: true }));
+  await page.locator("#settingsButton").click();
   await page.locator("#logoutButton").click();
   await waitForSessionEvent(session, (event) => event.kind === "report"
     && event.operation === "session.logout.cleanup-incomplete", "cleanup failure was never reported");
@@ -553,6 +560,7 @@ async function crossTabScenario(session) {
   const { page, logoutRequests } = session;
   await keptWorkspace(page);
   await page.evaluate(() => { PomodoroughR54S02.mode = "refresh"; PomodoroughR54S02.hold = true; });
+  await page.locator("#settingsButton").click();
   await page.locator("#logoutButton").click();
   await page.waitForFunction(() => PomodoroughR54S02.forcedFailures >= 1);
   const start = session.events.length;

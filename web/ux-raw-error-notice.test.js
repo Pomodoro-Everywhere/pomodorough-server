@@ -151,33 +151,27 @@ test("a failed save of an in-range duration keeps its own sentence", async (t) =
   assert.equal(input.hasAttribute("aria-invalid"), false);
 });
 
-async function submitTask(current, title) {
-  const notices = current.elements.noticeText.textContent;
-  const count = current.state.tasks.length;
-  current.elements.taskInput.value = title;
-  current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
-  await waitFor(() => current.state.tasks.length !== count || current.elements.noticeText.textContent !== notices,
-    `task ${JSON.stringify(title.slice(0, 12))} to settle`);
-  await new Promise((resolve) => setImmediate(resolve));
-}
-
-test("a task that cannot be added shows a localized sentence, and the next added task answers it", async (t) => {
+test("a task that cannot be added via typed start shows a localized sentence without raw error text", async (t) => {
   const current = await presentingView(t);
-  const addTask = current.use.addTask;
-  current.use.addTask = async () => { throw new Error(RAW); };
-  await submitTask(current, "Alpha");
-  assert.deepEqual(shownNotice(current), { text: "Task could not be added. Try again.", retry: false });
-  assert.equal(current.elements.taskInput.value, "Alpha", "the draft stays for the retry");
-  current.use.addTask = addTask;
-  await submitTask(current, "Alpha");
+  current.use.clearNotice = current.view.clearNotice;
+  const persist = current.use.persistWorkspaceIntent;
+  current.use.persistWorkspaceIntent = async () => { throw new Error(RAW); };
+  current.elements.typedStartInput.value = "+ Alpha";
+  current.elements.typedStartForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  await waitFor(() => shownNotice(current) !== null, "failure notice");
+  assert.deepEqual(shownNotice(current), { text: "Task change could not be saved. Try again.", retry: false });
+  assert.equal(current.elements.typedStartInput.value, "+ Alpha");
+  current.use.persistWorkspaceIntent = persist;
+  current.elements.typedStartForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  await waitFor(() => current.state.tasks.some((task) => task.title === "Alpha")
+    && current.elements.typedStartInput.value === "", "task added");
   assert.deepEqual(current.state.tasks.map((task) => task.title), ["Alpha"]);
   assert.equal(shownNotice(current), null);
 });
 
 test("a task title the core refuses keeps its own localized sentence", async (t) => {
   const current = await presentingView(t);
-  await submitTask(current, "x".repeat(2000));
-  assert.deepEqual(shownNotice(current), { text: "Task name is too long.", retry: false });
+  await assert.rejects(() => current.use.addTask("x".repeat(2000)), { name: "TaskTitleError", message: "Task name is too long." });
 });
 
 test("a notice carries its own retry, answers only its own kind, and leaves when stale", async (t) => {

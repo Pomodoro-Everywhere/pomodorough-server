@@ -287,7 +287,7 @@ for (const use of Object.keys(SECOND_TAB_USES)) {
 const FLUSH_CALLERS = Object.freeze({
   pagehide: (current) => current.window.dispatchEvent(new current.window.Event("pagehide")),
   hidden: (current) => setVisibility(current.document, "hidden"),
-  screenChange: (current) => current.document.querySelector("[data-screen-button='timer']").click(),
+  screenChange: (current) => current.elements.settingsButton.click(),
   dismiss: (current) => current.elements.undoToastDismiss.click()
 });
 

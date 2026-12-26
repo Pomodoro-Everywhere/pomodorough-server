@@ -49,8 +49,9 @@
     const blocks = [];
     for (const row of rows) {
       const end = endTime(row);
-      const started = Date.parse(row.startedAt || row.timer?.startedAt);
-      const approximate = !Number.isFinite(started) || started > end;
+      const estimated = row.startEstimated === true || !(row.startedAt || row.timer?.startedAt);
+      const started = estimated ? Number.NaN : Date.parse(row.startedAt || row.timer?.startedAt);
+      const approximate = estimated || !Number.isFinite(started) || started > end;
       const start = approximate ? end - elapsed(row) : started;
       if (!Number.isFinite(end) || start >= range.end || end < range.start
         || (end === range.start && start < end)) continue;
@@ -129,9 +130,10 @@
   function blockButton(view, titles, block, detail) {
     const { use, document } = view;
     const { row, start, end, left, right } = block;
-    const label = [use.phaseLabel(row.phase), view.historyTaskContext(row, titles),
-      (block.approximate ? "≈ " : "") + view.formatHistoryDate(new Date(start).toISOString())
-        + " – " + view.formatHistoryDate(new Date(end).toISOString()),
+    const when = block.approximate
+      ? view.formatHistoryDate(new Date(end).toISOString())
+      : view.formatHistoryDate(new Date(start).toISOString()) + " – " + view.formatHistoryDate(new Date(end).toISOString());
+    const label = [use.phaseLabel(row.phase), view.historyTaskContext(row, titles), when,
       view.historyStatusLabel(row)].join(" · ");
     const button = document.createElement("button");
     button.type = "button";

@@ -23,7 +23,7 @@ test("delete hides the row, shows the undo toast, and sends nothing while the wi
   const scheduledBefore = current.callbacks.length;
   deleteRow(current, alpha);
   assert.equal(rowFor(current.elements, alpha.id), null);
-  assert.equal(current.elements.taskCount.textContent, "00");
+  assert.equal(taskRows(current.elements).length, 0);
   assert.equal(current.elements.undoToast.hidden, false);
   assert.equal(current.elements.undoToastText.textContent, "Deleted “Alpha”");
   assert.equal(current.elements.undoToast.getAttribute("role"), "status");
@@ -62,20 +62,19 @@ test("Dismiss completes the delete with the record the timeout used to send", as
   assert.deepEqual(current.state.tasks, []);
   assert.equal(current.elements.undoToast.hidden, true);
   assert.equal(current.elements.undoToastHint.textContent, "");
-  assert.equal(current.document.activeElement, current.elements.taskInput);
+  assert.equal(current.document.activeElement, current.elements.typedStartInput);
   assert.equal(await current.view.dismissTaskDeletion(), false, "a second Dismiss sends nothing");
   assert.equal(current.deletes.length, 1);
 });
 
-test("leaving the Tasks screen completes the delete; staying on it does not", async (t) => {
+test("leaving the Today screen completes the delete; staying on it does not", async (t) => {
   const current = await withTasks(t, ["Alpha"]);
   const [alpha] = current.state.tasks;
-  const screenButton = (name) => current.elements.screenButtons.find((button) => button.dataset.screenButton === name);
   deleteRow(current, alpha);
-  current.view.activateScreen(screenButton("tasks"));
+  current.view.activateScreen("today");
   assert.equal(current.deletes.length, 0);
   assert.equal(current.elements.undoToast.hidden, false);
-  current.view.activateScreen(screenButton("timer"));
+  current.view.activateScreen("mountains");
   assert.equal(current.deletes.length, 1);
   assert.deepEqual(current.deletes[0].args, [{ id: alpha.id, title: "Alpha" }]);
   assert.equal(await current.deletes[0].result, true);
@@ -91,7 +90,7 @@ test("undo restores the row, hides the toast, focuses its delete button, and nev
   const restored = rowFor(current.elements, alpha.id);
   assert.ok(restored);
   assert.equal(current.document.activeElement, restored.querySelector(".task-delete"));
-  assert.equal(current.elements.taskCount.textContent, "02");
+  assert.equal(taskRows(current.elements).length, 2);
   assert.equal(await current.view.flushTaskDeletion(), false);
   assert.equal(await current.view.dismissTaskDeletion(), false, "Dismiss is inert after undo");
   assert.equal(current.deletes.length, 0);
@@ -118,15 +117,14 @@ test("adding a task flushes the pending delete first", async (t) => {
   const current = await withTasks(t, ["Alpha"]);
   const [alpha] = current.state.tasks;
   rowFor(current.elements, alpha.id).querySelector(".task-delete").click();
-  current.elements.taskInput.value = "Beta";
-  const adds = spy(current.use, "addTask", []);
-  current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
-  await waitFor(() => adds.length === 1, "addTask after flush");
+  current.elements.typedStartInput.value = "+ Beta";
+  current.elements.typedStartForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  await waitFor(() => current.state.tasks.some((task) => task.title === "Beta")
+    && current.elements.typedStartInput.value === "", "task added after flush");
   assert.equal(current.deletes.length, 1);
   assert.equal(await current.deletes[0].result, true);
-  assert.equal(await adds[0].result, true);
   assert.deepEqual(current.state.tasks.map((task) => task.title), ["Beta"]);
-  assert.equal(current.elements.taskInput.value, "");
+  assert.equal(current.elements.typedStartInput.value, "");
   assert.equal(current.elements.undoToast.hidden, true);
 });
 

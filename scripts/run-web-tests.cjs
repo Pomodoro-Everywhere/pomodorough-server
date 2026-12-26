@@ -18,7 +18,8 @@ const BROWSER_LEGS = Object.freeze([
   "web/r54-s01-real-server-signout.test.js",
   "web/r54-s02-real-server-signout.test.js",
   "web/r54-s03-real-server-resignin.test.js",
-  "web/sentry-sdk-transport.test.js"
+  "web/sentry-sdk-transport.test.js",
+  "web/today-screen.test.js"
 ]);
 
 // Stop signals the runner relays to the running phase. Without the relay a

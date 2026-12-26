@@ -140,13 +140,13 @@ test("R55-W03 a rename failure notice stays after an add and clears when that re
   await failedRename(current, reports, "Mid task two");
   assertReportedOnce(current, reports, rejections, failure);
   current.use.sharedTaskIdentity = lookup;
-  current.elements.taskInput.value = "Bravo";
-  current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
-  await waitFor(() => titles(current).includes("Bravo"), "the added task");
+  current.elements.typedStartInput.value = "+ Bravo";
+  current.elements.typedStartForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  await waitFor(() => titles(current).includes("Bravo") && current.elements.typedStartInput.value === "", "the added task");
   await settle();
   assert.equal(current.elements.noticeText.textContent, SAVE_FAILED, "an add of another task keeps the notice");
   assert.equal(current.elements.notice.hidden, false);
-  assert.equal(current.elements.taskInput.value, "");
+  assert.equal(current.elements.typedStartInput.value, "");
   pressEnter(current, beginRename(current, "Mid task", "Mid task two"));
   await waitFor(() => current.renames.length === 1, "the retried rename");
   assert.equal(await current.renames[0].result, true);
@@ -196,7 +196,7 @@ for (const [commitName, commit] of [["Enter", pressEnter], ["Save", clickSave]])
     remove.focus();
     remove.click();
     await settle();
-    const shownRows = [...current.elements.taskList.querySelectorAll(".task-row .task-name")].map((row) => row.textContent);
+    const shownRows = [...current.document.querySelectorAll(".task-row .task-name")].map((row) => row.textContent);
     assert.deepEqual(shownRows, ["Alpha", "Zulu"], "the deleted row is gone");
     assert.equal(focused(current), "task-delete: Delete Zulu", "focus moves to the next task, not to the rename's target");
   });

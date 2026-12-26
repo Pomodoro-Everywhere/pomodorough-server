@@ -50,12 +50,14 @@ test("R50-S04 main never masks overflowing controls", () => {
   const main = ruleBlock(/^main\s*\{/m);
   assert.doesNotMatch(main, /overflow/);
   assert.doesNotMatch(css, /(?<![-\w])overflow\s*:\s*(hidden|clip|scroll|auto)/);
-  assert.match(css, /\.hero::before\s*\{[^}]*right:\s*0/);
+  // DESIGN §3: the decorative hero stripe is gone with the station look.
+  assert.doesNotMatch(css, /\.hero::before/);
 });
 
 test("R50-S04 hero and departure tracks shrink at enlarged text", () => {
   assert.doesNotMatch(css, /minmax\(32rem/);
-  assert.match(css, /\.hero\s*\{[^}]*minmax\(0,\s*0\.8fr\)\s*minmax\(0,\s*1\.2fr\)/);
+  // DESIGN §3: the live dial and the copy share the hero in two equal tracks.
+  assert.match(css, /\.hero\s*\{[^}]*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /\.hero-copy,\s*\.departure\s*\{[^}]*min-width:\s*0/);
   assert.match(css, /\.departure-board\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(css, /\.departure-board > \*\s*\{[^}]*min-width:\s*0/);
@@ -72,7 +74,8 @@ test("R50-S04 route grids and cards shrink with wrapping copy", () => {
   assert.match(css, /\.route-card\s*\{[^}]*min-width:\s*0/);
   assert.match(css, /\.route-card > \*\s*\{[^}]*min-width:\s*0/);
   assert.match(css, /\.route-copy (strong|small)[\s\S]{0,80}overflow-wrap:\s*break-word/);
-  assert.match(css, /\.route-code\s*\{[^}]*grid-column:\s*1 \/ -1/);
+  // DESIGN §3: route codes (APL/DSK/AND) are gone; cards show the plain name.
+  assert.doesNotMatch(html, /route-code/);
   assert.match(css, /\.section-heading\s*\{[^}]*minmax\(0,\s*0\.65fr\)\s*minmax\(0,\s*1fr\)/);
 });
 
@@ -98,10 +101,12 @@ test("R50-S04 narrow 200% tracks shrink from parsed zero minima", () => {
 
 test("R50-S04 text scale is preserved, never shrunk", () => {
   assert.match(css, /\.wordmark strong\s*\{[^}]*font-size:\s*clamp\(1\.7rem,\s*4vw,\s*3\.1rem\)/);
-  assert.match(css, /\.departure-board h2\s*\{[^}]*font-size:\s*clamp\(2\.7rem,\s*7vw,\s*5\.5rem\)/);
-  assert.match(css, /\.route-copy strong\s*\{[^}]*font-size:\s*clamp\(2rem,\s*4vw,\s*3\.4rem\)/);
-  assert.match(css, /h1\s*\{[^}]*font-size:\s*clamp\(4rem,\s*9vw,\s*8\.6rem\)/);
-  assert.match(css, /h1\s*\{[^}]*max-width:\s*min\(7ch,\s*100%\)/);
+  // DESIGN §3: the app's calmer type scale; each heading still grows with the
+  // viewport from a rem floor, so enlarged text is never shrunk.
+  assert.match(css, /\.departure-board h2\s*\{[^}]*font-size:\s*clamp\(1\.6rem,\s*3\.2vw,\s*2\.4rem\)/);
+  assert.match(css, /\.route-copy strong\s*\{[^}]*font-size:\s*clamp\(1\.4rem,\s*2\.6vw,\s*2rem\)/);
+  assert.match(css, /h1\s*\{[^}]*font-size:\s*clamp\(2\.4rem,\s*5vw,\s*4\.2rem\)/);
+  assert.match(css, /h1\s*\{[^}]*max-width:\s*min\(14ch,\s*100%\)/);
   assert.doesNotMatch(css, /font-size:\s*clamp\(1rem/);
 });
 
@@ -149,7 +154,8 @@ test("R50-S04 keyboard path is preserved", () => {
 test("R50-S04 desktop tracks and narrow fallbacks are preserved", () => {
   assert.match(css, /@media \(max-width:\s*900px\)[\s\S]{0,2000}?\.route-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /@media \(max-width:\s*900px\)[\s\S]{0,2000}?\.hero\s*\{\s*min-height:\s*auto/);
-  assert.match(css, /@media \(max-width:\s*600px\)[\s\S]{0,400}?\.station-code\s*\{\s*display:\s*none/);
+  // DESIGN §3: the station code is gone, so there is nothing to hide when narrow.
+  assert.doesNotMatch(html, /station-code/);
   assert.match(css, /@media \(max-width:\s*600px\)[\s\S]{0,1200}?footer\s*\{\s*flex-direction:\s*column/);
   assert.match(css, /@media \(prefers-color-scheme:\s*dark\)/);
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)/);

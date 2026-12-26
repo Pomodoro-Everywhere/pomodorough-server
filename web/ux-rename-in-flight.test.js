@@ -63,7 +63,7 @@ function press(current, title, name) {
   button.click();
 }
 
-const openEditor = (current) => current.elements.taskList.querySelector(".task-rename-input");
+const openEditor = (current) => current.document.querySelector(".task-rename-input");
 
 async function release(current, result, expected = true) {
   current.state.actionLocked = false;
@@ -128,7 +128,7 @@ test("R55-W11 Delete on a task or its merge target while the merge waits deletes
   press(current, "Alpha", "delete");
   await settle();
   assert.equal(current.elements.undoToast.hidden, false, "Delete works once the rename landed");
-  assert.equal(current.elements.taskList.textContent.includes("Alpha"), false);
+  assert.equal(rowOf(current, "Alpha"), null);
 });
 
 // The fixture's actions show their notices through a recording stand-in.

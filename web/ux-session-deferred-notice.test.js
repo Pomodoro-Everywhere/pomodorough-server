@@ -118,13 +118,21 @@ test("an account deletion the server refuses keeps its localized status sentence
   assert.deepEqual(shownNotice(current), { text: "Account deletion failed (503).", retry: false });
 });
 
+// Quiet sync (DESIGN 4): storage failure is one of the six cases that reach
+// the page, now as the in-flow sync message with one Reload action instead
+// of the floating notice.
 test("storage that cannot open at launch is told in one localized sentence", async (t) => {
   const failure = new Error("UnknownError: Internal error opening backing store for indexedDB.open.");
   const current = await openApp(t, { indexedDB: { open() { throw failure; } } });
-  assert.deepEqual(shownNotice(current), {
-    text: "Storage on this device is unavailable, so changes cannot be saved. Check browser storage, then reload the page.",
-    retry: false
-  });
+  const [syncAttention, syncAttentionText, syncAttentionAction, settingsDot] =
+    ["syncAttention", "syncAttentionText", "syncAttentionAction", "settingsDot"].map(current.element);
+  assert.equal(syncAttention.hidden, false);
+  assert.equal(syncAttention.dataset.kind, "storageFailed");
+  assert.equal(syncAttentionText.textContent,
+    "Storage on this device is unavailable, so changes cannot be saved. Check browser storage, then reload the page.");
+  assert.equal(syncAttentionAction.textContent, "Reload");
+  assert.equal(settingsDot.hidden, false);
+  assert.equal(shownNotice(current), null, "the message is not repeated as a floating notice");
   assert.equal(current.control.reports.some(([error, operation]) =>
     error === failure && operation === "startup.storage.unavailable"), true);
 });

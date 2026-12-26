@@ -1,0 +1,71 @@
+/* The dial face shared by the app and the landing page. Every colour is a
+   dial-spec.css variable, so both pages draw the same sky from one spec.
+   Load dial-spec.css first. Motion and the labels on the face stay with each
+   page. */
+
+.dial:not([data-dial-theme="short_break"]) .sky-short-break,
+.dial:not([data-dial-theme="long_break"]) .sky-long-break,
+.dial:not([data-dial-theme="dusk"]) .sky-dusk,
+.blue-hour {
+  opacity: 0;
+}
+
+.cloud { fill: white; }
+.stars { fill: var(--porcelain); }
+.moon-face { fill: currentColor; }
+.peaks { fill: var(--dial-peaks); }
+.snow { fill: var(--dial-snow); opacity: var(--dial-snow-opacity); }
+.valley { fill: var(--dial-valley); }
+.foothills { fill: var(--dial-foothills); }
+
+.dial:not([data-dial-theme="focus"], :not([data-dial-theme])) .sun,
+.dial:is([data-dial-theme="focus"], [data-dial-theme="dusk"], :not([data-dial-theme])) .moon {
+  opacity: 0;
+}
+
+.dial-face {
+  color: var(--dial-light);
+  filter: drop-shadow(0 0 4cqi color-mix(in srgb, var(--dial-halo) var(--dial-halo-opacity), transparent));
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dial-rim,
+.dial-track,
+.dial-progress {
+  fill: none;
+}
+
+.dial-rim {
+  stroke: var(--dial-rim);
+}
+
+.dial-ticks line {
+  stroke: var(--dial-tick);
+  stroke-linecap: round;
+}
+
+.dial-ticks line.land {
+  stroke: var(--dial-tick-on-land);
+}
+
+.dial-track {
+  stroke: var(--dial-ring-track);
+}
+
+.dial-progress {
+  stroke: var(--dial-ring);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.dial[data-status="paused"] .dial-progress {
+  stroke: var(--ticket);
+}
+
+.dial[data-status="completed"] .dial-progress {
+  stroke: var(--mint);
+}

@@ -119,7 +119,9 @@ async function secondTab(t, current, tabId = "tab-second") {
 }
 
 function taskRows(elements) {
-  return [...elements.taskList.querySelectorAll(".task-row")];
+  return [elements.taskList, elements.laterTaskList, elements.doneTaskList]
+    .filter(Boolean)
+    .flatMap((list) => [...list.querySelectorAll(".task-row")]);
 }
 
 function rowFor(elements, taskId) {

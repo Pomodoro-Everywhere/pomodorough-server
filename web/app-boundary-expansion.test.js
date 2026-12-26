@@ -356,7 +356,6 @@ test("view renders empty collections, sync failures, conflicts, and a recoverabl
   fixture.view.renderSyncStatus();
   fixture.view.renderConflict();
   fixture.view.renderBootstrapDialog();
-  assert.equal(fixture.elements.historyList.children[0].className, "history-empty");
   assert.equal(fixture.elements.taskList.children[0].className, "task-empty");
   assert.equal(fixture.elements.profile.hidden, true);
   assert.equal(fixture.elements.syncStatus.dataset.state, "offline");
@@ -382,8 +381,6 @@ test("view event installation routes user intent and releases only this tab's ti
   step.listeners.get("click")();
   fixture.elements.autoStartBreaks.checked = true;
   fixture.elements.autoStartBreaks.listeners.get("change")();
-  fixture.elements.taskInput.value = "Deep work";
-  await fixture.elements.taskForm.listeners.get("submit")({ preventDefault() {} });
   fixture.elements.timerToggle.listeners.get("click")();
   fixture.elements.finishButton.listeners.get("click")();
   fixture.elements.clearButton.listeners.get("click")();
@@ -393,7 +390,6 @@ test("view event installation routes user intent and releases only this tab's ti
   await Promise.resolve();
   assert.equal(fixture.state.selectedPhase, "short_break");
   assert.equal(duration.value, "30");
-  assert.equal(fixture.elements.taskInput.value, "");
   assert.ok(fixture.calls.some((entry) => Array.isArray(entry) && entry[0] === "release"));
 });
 
@@ -487,7 +483,6 @@ test("view branch matrix renders queue states, rich activity, dialogs, and guard
   } });
   fixture.view.renderHistory();
   fixture.view.renderTasks();
-  assert.equal(fixture.elements.historyList.children.length, 2);
   assert.equal(fixture.elements.taskList.children.length, 2);
   assert.equal(fixture.view.formatTaskDuration(0), "0 min");
   assert.equal(fixture.view.formatTaskDuration(3_600_000), "1 hr");
@@ -541,9 +536,6 @@ test("view event failures and timer states fail safely while the full renderer s
   fixture.view.render();
   fixture.view.setupEvents();
   phase.listeners.get("click")();
-  fixture.elements.taskInput.value = "Task";
-  await fixture.elements.taskForm.listeners.get("submit")({ preventDefault() {} });
-  assert.match(fixture.elements.notice.textContent, /Task could not be added/);
 
   for (const [status, command] of [["running", "pause"], ["paused", "resume"], ["idle", "start"],
     ["completed", "start"], ["cancelled", "start"], ["superseded", "start"]]) {

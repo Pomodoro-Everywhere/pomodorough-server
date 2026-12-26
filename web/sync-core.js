@@ -286,6 +286,9 @@
       result.taskId = command.taskId === null ? null : command.taskId;
       return result;
     }
+    if (command.type === "start" && command.phase === "focus" && command.openEnded === true) {
+      result.openEnded = true;
+    }
     if (command.taskId) result.taskId = command.taskId;
     return result;
   }
@@ -497,6 +500,9 @@
       || !validDateTime(timer.anchorAt)
       || timer.startedByDeviceId !== undefined && (typeof timer.startedByDeviceId !== "string"
         || !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(timer.startedByDeviceId))
+      || timer.openEnded !== undefined && (timer.openEnded !== true || timer.phase !== "focus")
+      || timer.startedAt !== undefined && !validDateTime(timer.startedAt)
+      || timer.startEstimated !== undefined && typeof timer.startEstimated !== "boolean"
       || timer.taskId !== undefined && typeof timer.taskId !== "string") {
       throw new Error("Bootstrap response returned an invalid canonicalTimer.");
     }
@@ -535,6 +541,9 @@
         || item.commandId !== undefined && typeof item.commandId !== "string"
         || item.completedAt !== undefined && !validDateTime(item.completedAt)
         || item.endedAt !== undefined && !validDateTime(item.endedAt)
+        || item.startedAt !== undefined && !validDateTime(item.startedAt)
+        || item.startEstimated !== undefined && typeof item.startEstimated !== "boolean"
+        || item.openEnded !== undefined && (item.openEnded !== true || item.phase !== "focus")
         || !validHistoryElapsed(item)) {
         throw new Error("Bootstrap response returned invalid history.");
       }

@@ -1276,7 +1276,8 @@
       return this.state.pending.length + this.state.pendingTaskOperations.length
         + this.state.pendingDurationOperations.length + this.state.pendingAutoStartOperations.length
         + this.state.pendingSelectedTaskOperations.length
-        + Object.keys(this.state.taskPlanning?.pending || {}).length;
+        + Object.keys(this.state.taskPlanning?.pending || {}).length
+        + Object.keys(this.state.taskPlanning?.pendingPlans || {}).length;
     }
 
     async readPendingQueuesBeforeLogout(context) {

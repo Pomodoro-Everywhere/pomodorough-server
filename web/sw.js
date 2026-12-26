@@ -7,43 +7,53 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v113-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v128-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
   "/index.html",
   "/privacy",
-  "/landing.css?v=6",
+  "/landing.css?v=7",
   "/platform-selector.js?v=1",
-  "/landing.js?v=2",
-  "/sentry-client.js?v=5",
+  "/landing-dial.js?v=1",
+  "/landing.js?v=3",
+  "/sentry-client.js?v=6",
   "/app?local=1",
-  "/app.css?v=46",
+  "/dial-spec.css?v=1",
+  "/dial.css?v=2",
+  "/app.css?v=58",
   "/shared-core-metadata.js?v=13",
-  "/shared-core.js?v=7",
+  "/shared-core.js?v=11",
   CORE_METADATA.wasmURL,
-  "/sync-core.js?v=32",
+  "/sync-core.js?v=33",
   "/sync-authority.js?v=1",
   "/sync-storage-uuid.js?v=1",
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=4",
-  "/sync-storage.js?v=38",
-  "/i18n.js?v=17",
-  "/locales/en.json?v=16",
-  "/locales/ar-XB.json?v=16",
+  "/sync-storage.js?v=42",
+  "/i18n.js?v=26",
+  "/locales/en.json?v=25",
+  "/locales/ar-XB.json?v=25",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
-  "/app-state.js?v=14",
+  "/app-state.js?v=16",
   "/app-storage.js?v=17",
-  "/app-actions.js?v=16",
-  "/task-planning.js?v=1",
-  "/app-sync.js?v=13",
+  "/app-actions.js?v=17",
+  "/task-planning.js?v=4",
+  "/app-sync.js?v=14",
   "/app-bootstrap.js?v=9",
-  "/app-session.js?v=14",
-  "/history-view.js?v=4",
-  "/timer-preferences.js?v=2",
-  "/app-view.js?v=35",
-  "/app.js?v=52",
+  "/app-session.js?v=15",
+  "/history-view.js?v=5",
+  "/timer-preferences.js?v=3",
+  "/dial-spec.js?v=1",
+  "/dial-face.js?v=2",
+  "/sync-attention.js?v=1",
+  "/device-role.js?v=1",
+  "/typed-start.js?v=4",
+  "/today-view.js?v=1",
+  "/mountains-view.js?v=3",
+  "/app-view.js?v=47",
+  "/app.js?v=57",
   "/manifest.webmanifest",
   "/icon.svg"
 ];
@@ -93,13 +103,14 @@ self.addEventListener("fetch", (event) => {
   }
 
   // During a rolling deploy, v107 through v109 HTML or its locale loader can land in
-  // this shell. Only these copy-only changes are interchangeable offline.
+  // this shell. Only these copy-only changes are interchangeable offline. The
+  // v112 view draws the dial from dial-face.js, which older pages do not load,
+  // so older view scripts are no longer interchangeable.
   const firstVersion = {
-    "/app-view.js": 31, "/history-view.js": 2, "/i18n.js": 15,
+    "/history-view.js": 2, "/i18n.js": 15,
     "/locales/en.json": 14, "/locales/ar-XB.json": 14
   }[url.pathname];
-  if ((firstVersion && [firstVersion, firstVersion + 1].some(version => url.search === `?v=${version}`)) ||
-      (url.pathname === "/app-view.js" && ["?v=33", "?v=34"].includes(url.search))) {
+  if (firstVersion && [firstVersion, firstVersion + 1].some(version => url.search === `?v=${version}`)) {
     const current = SHELL.find(asset => asset.startsWith(`${url.pathname}?v=`));
     event.respondWith(caches.match(current).then(cached => cached || fetch(request)));
     return;

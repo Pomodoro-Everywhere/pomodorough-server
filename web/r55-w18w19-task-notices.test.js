@@ -49,7 +49,7 @@ async function noticeFixture(t) {
   assert.equal(await current.use.addTask("Beta"), true);
   steerPersistence(current);
   countAnnouncements(current);
-  current.adds = spy(current.use, "addTask", []);
+  current.adds = spy(current.use, "issueTaskOperation", []);
   return current;
 }
 
@@ -71,7 +71,7 @@ function holdNextAdd(current) {
   const held = new Promise((resolve) => { release = resolve; });
   let pending = true;
   current.steer = (intent) => {
-    if (!pending || intent.kind !== "addAndSelectTask") return null;
+    if (!pending || !["addAndSelectTask", "upsertTask"].includes(intent.kind)) return null;
     pending = false;
     return held;
   };
@@ -80,8 +80,8 @@ function holdNextAdd(current) {
 
 function submitComposer(current, title) {
   const before = current.adds.length;
-  current.elements.taskInput.value = title;
-  current.elements.taskForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  current.elements.typedStartInput.value = `+ ${title}`;
+  current.elements.typedStartForm.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
   return before;
 }
 
@@ -217,24 +217,19 @@ test("a refused delete is answered by a saved delete of the same task", async (t
   assert.equal(current.flushAnnouncements(), 1);
 });
 
-for (const [name, blankEdit] of [
-  ["a blank rename", (current) => blankRename(current, taskNamed(current, "Alpha"))],
-  ["a blank composer entry", async (current) => { submitComposer(current, "   "); await settle(); }]
-]) {
-  test(`add submitted, ${name}, add resolves: the newer blank-name notice stays`, async (t) => {
-    const current = await noticeFixture(t);
-    const release = holdNextAdd(current);
-    const before = submitComposer(current, "Gamma");
-    await waitFor(() => current.adds.length > before, "the add to start");
-    await blankEdit(current);
-    assert.equal(shownNotice(current), PRINTABLE);
-    release();
-    await composerSettled(current, before);
-    assert.equal(taskNamed(current, "Gamma")?.title, "Gamma", "the add saved");
-    assert.equal(shownNotice(current), PRINTABLE, "the notice came after the add was submitted");
-    assert.equal(current.flushAnnouncements(), 1);
-  });
-}
+test("add submitted, a blank rename, add resolves: the newer blank-name notice stays", async (t) => {
+  const current = await noticeFixture(t);
+  const release = holdNextAdd(current);
+  const before = submitComposer(current, "Gamma");
+  await waitFor(() => current.adds.length > before, "the add to start");
+  await blankRename(current, taskNamed(current, "Alpha"));
+  assert.equal(shownNotice(current), PRINTABLE);
+  release();
+  await composerSettled(current, before);
+  assert.equal(taskNamed(current, "Gamma")?.title, "Gamma", "the add saved");
+  assert.equal(shownNotice(current), PRINTABLE, "the notice came after the add was submitted");
+  assert.equal(current.flushAnnouncements(), 1);
+});
 
 test("a saved add clears a blank-name notice shown before it was submitted", async (t) => {
   const current = await noticeFixture(t);
@@ -301,7 +296,7 @@ function realHostTimers(t, current) {
 function holdAdds(current, count) {
   const releases = [];
   const held = Array.from({ length: count }, () => new Promise((resolve) => { releases.push(resolve); }));
-  current.steer = (intent) => (intent.kind === "addAndSelectTask" ? held.shift() ?? null : null);
+  current.steer = (intent) => (["addAndSelectTask", "upsertTask"].includes(intent.kind) ? held.shift() ?? null : null);
   return releases;
 }
 

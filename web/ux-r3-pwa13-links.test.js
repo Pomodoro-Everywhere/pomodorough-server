@@ -15,9 +15,7 @@ function page(name) {
   return new JSDOM(fs.readFileSync(path.join(__dirname, name), "utf8")).window.document;
 }
 
-test("PWA-13 app wordmark links inside the service worker scope", () => {
-  const wordmark = page("app.html").querySelector(".wordmark");
-  assert.equal(wordmark.getAttribute("href"), "/app");
+test("PWA-13 service worker registers inside the /app scope", () => {
   const worker = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
   assert.match(worker, /serviceWorker\.register\("\/sw\.js", \{ scope: "\/app" \}\)/);
 });
@@ -36,11 +34,9 @@ test("PWA-13 the footer privacy link opens the local page in a new tab", () => {
 });
 
 test("PWA-14 wordmarks are named by their visible text", () => {
-  for (const name of ["app.html", "index.html"]) {
-    const wordmark = page(name).querySelector(".wordmark");
-    assert.equal(wordmark.getAttribute("aria-label"), null, name);
-    assert.equal(wordmark.textContent.trim(), "Pomodorough", name);
-  }
+  const wordmark = page("index.html").querySelector(".wordmark");
+  assert.equal(wordmark.getAttribute("aria-label"), null, "index.html");
+  assert.equal(wordmark.textContent.trim(), "Pomodorough", "index.html");
   const departure = page("index.html").getElementById("departure");
   assert.equal(departure.tagName, "SECTION");
   assert.equal(departure.getAttribute("aria-labelledby"), "departure-title");

@@ -13,7 +13,17 @@
   }
 
   const SINGLE_ELEMENT_IDS = Object.freeze([
-    "installButton", "syncStatus", "syncStatusText", "profile", "profileAvatar",
+    "todayBar", "todayTitle", "todayDate", "subScreenBar", "backToToday", "subScreenTitle",
+    "todayScreen", "mountainsScreen", "settingsScreen", "todayMountainsStrip", "todayMountainsSvg",
+    "finishedSection", "showEarlierSessions", "finishedList", "nowLine", "todayTasks",
+    "todayPlanSection", "laterPlanSection", "laterTaskList", "donePlanSection", "doneTaskList",
+    "mountainsSubtitle", "mountainsPrev", "mountainsNext", "mountainsRange", "mountainsRidge",
+    "mountainsPeakCard", "mountainsList", "timerTaskPickerRow",
+    "installButton", "syncStatus", "syncStatusText", "syncLastSync", "syncQueue", "syncSettings",
+    "syncAttention", "syncAttentionText", "syncAttentionAction", "settingsButton", "settingsDot",
+    "breakSuggestion", "backToIt", "backToItContinue", "backToItSwitch", "backToItStop",
+    "showAsClock", "roleExit", "deviceRoleStatus",
+    "profile", "profileAvatar",
     "logoutButton", "deleteAccountButton", "accountSection", "conflictPanel", "conflictReason",
     "conflictDismiss", "savedClaimRecovery", "savedClaimRecoveryText", "savedClaimDiscard",
     "savedClaimCancel", "noticeStack", "notice", "noticeText", "noticeRetry", "noticeDismiss",
@@ -22,11 +32,10 @@
     "bootstrapDialog", "bootstrapTitle", "bootstrapSummary",
     "bootstrapChoices", "bootstrapConfirmation", "bootstrapConfirmationTitle",
     "bootstrapConfirmationMessage", "bootstrapConfirm", "bootstrapCancel", "bootstrapError",
-    "bootstrapSignOutError", "bootstrapRetry", "bootstrapSignOut", "timerScreen", "tasksScreen", "historyScreen", "durationForm",
+    "bootstrapSignOutError", "bootstrapRetry", "bootstrapSignOut", "durationForm",
     "autoStartBreaks", "appVersion", "taskSelector", "dial", "dialTicks", "dialProgress", "phaseLabel",
     "timerDisplay", "timerDetail", "longBreakProgress", "timerInstruction", "completionLimit", "timerToggle",
-    "skipButton", "finishButton", "cancelButton", "clearButton", "historyList", "historyCount", "taskForm",
-    "taskInput", "taskList", "taskCount", "deviceMark", "logoutRecovery",
+    "skipButton", "finishButton", "cancelButton", "clearButton", "taskList", "deviceMark", "logoutRecovery",
     "logoutRecoveryRetry", "logoutRecoverySignIn", "logoutRecoveryStatus"
   ]);
   const MODULE_GLOBALS = Object.freeze([
@@ -46,7 +55,7 @@
     "setDatabaseForTest", "completionRetryDelay", "completedFocusCountForDay", "longBreakProgress",
     "nextBreakPhase", "nextPhaseAfterCompletion", "selectedPhaseAfterRejectedFinish",
     "selectedPhaseAfterCommandAcknowledgements", "rejectedSyncAcknowledgements", "arrivalHistoryItems",
-    "historyTaskContext", "historyStatusLabel", "renderScreens", "setupScreenNavigation",
+    "historyTaskContext", "historyStatusLabel", "renderScreens", "activateScreen", "setupScreenNavigation",
     "releaseCompletionRetry", "scheduleCompletionRetry", "setCompletionQueuedForTest",
     "completionQueuedForTest", "closeRevisionStreamForIdentityChange", "openRevisionStream",
     "closeRevisionStream", "pollRemoteState", "remoteSyncIntervalMs", "completionAlertTitle",
@@ -78,7 +87,8 @@
       fetch: (...args) => root.fetch(...args),
       setTimeout: (...args) => page.setTimeout(...args), clearTimeout: (...args) => page.clearTimeout(...args),
       setInterval: (...args) => page.setInterval(...args), clearInterval: (...args) => page.clearInterval(...args),
-      addEventListener: (...args) => page.addEventListener(...args)
+      addEventListener: (...args) => page.addEventListener?.(...args),
+      replaceUrl: (url) => page.history?.replaceState?.(null, "", url)
     };
   }
 
@@ -139,8 +149,8 @@
   function reportStorageUnavailable(application, error) {
     application.host.console.warn("Pomodorough durable storage unavailable:", error);
     reportFrontendError(error, "startup.storage.unavailable");
-    call(application, "showNotice", call(application, "tr", "notice.storageUnavailable", {},
-      "Storage on this device is unavailable, so changes cannot be saved. Check browser storage, then reload the page."));
+    application.state.storageFailure = call(application, "tr", "notice.storageUnavailable", {},
+      "Storage on this device is unavailable, so changes cannot be saved. Check browser storage, then reload the page.");
     call(application, "renderSyncStatus");
     return false;
   }
@@ -207,6 +217,31 @@
     }
   }
 
+  // The landing page hands its running focus to the app as /app?local=1#keep=focus.
+  // Core cannot back-date a start, so the app starts a fresh focus through the
+  // same Start intent the button sends, and only when nothing runs yet. The
+  // hash is cleared first, so a reload never starts a second focus.
+  const KEEP_LANDING_TIMER = "#keep=focus";
+  async function keepLandingTimer(application) {
+    const { host, state } = application;
+    if (host.location?.hash !== KEEP_LANDING_TIMER) return false;
+    host.replaceUrl?.(host.location.pathname + host.location.search);
+    if (!state.localOnly) return false;
+    if (!call(application, "getWorkspaceReadModel").availableIntents.includes("start")) return false;
+    // A phase selection that changes nothing resolves false, so read the phase back.
+    if (state.selectedPhase !== "focus") await call(application, "issuePhaseSelection", "focus");
+    if (state.selectedPhase !== "focus") return false;
+    call(application, "primeCompletionAlerts", { requestPermission: false });
+    return call(application, "issueCommand", "start");
+  }
+
+  function startKeptLandingTimer(application) {
+    keepLandingTimer(application).catch((error) => {
+      application.host.console.warn("Pomodorough could not keep the landing timer:", error);
+      reportFrontendError(error, "actions.timer.save-failed");
+    });
+  }
+
   async function resumeStorageAndSession(application, context) {
     if (!accountOperation.isCurrent(context)) return { result: false, context };
     if (call(application, "pendingLocalLogout")) {
@@ -230,6 +265,7 @@
     // A task delete whose undo window ended with the page is issued now that
     // the workspace and its owner are loaded. Startup does not wait for it.
     if (result) call(application, "replayPendingTaskDeletions");
+    if (result) startKeptLandingTimer(application);
     return { result, context };
   }
 

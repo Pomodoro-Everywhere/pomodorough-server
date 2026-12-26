@@ -424,11 +424,17 @@
       await this.reconciler.acceptSyncResponse(payload, sent, expectedUserId, timing, context, claim);
       context.assertCurrent();
       const submitted = Object.values(sent).some((queue) => Array.isArray(queue) && queue.length)
-        || Object.keys(this.state.taskPlanning?.pending || {}).length > 0;
+        || Object.keys(this.state.taskPlanning?.pending || {}).length > 0
+        || Object.keys(this.state.taskPlanning?.pendingPlans || {}).length > 0;
       if (response.headers?.get?.("X-Pomodorough-Task-Completions") === "1") {
         const more = await taskPlanning.synchronize(this, context);
         context.assertCurrent();
         if (more) this.syncAgain = this.syncAgainForce = true;
+      }
+      if (response.headers?.get?.("X-Pomodorough-Task-Plans") === "1") {
+        const morePlans = await taskPlanning.synchronizePlans(this, context);
+        context.assertCurrent();
+        if (morePlans) this.syncAgain = this.syncAgainForce = true;
       }
       if (submitted) this.state.lastSyncAt = Date.now();
       if (this.hasPendingOperations()) this.syncAgain = true;
