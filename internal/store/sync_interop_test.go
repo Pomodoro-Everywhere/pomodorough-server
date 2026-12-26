@@ -8,6 +8,38 @@ import (
 	"time"
 )
 
+func TestCutoverRenameWithoutDestinationUpsert(t *testing.T) {
+	ctx := context.Background()
+	db := openVersionTenDatabase(t)
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	oldID := mustTaskID(t, ctx, "Draft")
+	newID := mustTaskID(t, ctx, "Final")
+	for i, kind := range []string{"upsert", "rename"} {
+		insertTaskOperationRow(t, db, storedTaskOperationRow{
+			id: "operation-" + kind, deviceID: "legacy-device", taskID: oldID,
+			operationType: kind, title: []string{"Draft", "Final"}[i],
+			occurredAt: "2026-12-26T10:00:00Z", occurredAtMs: 1798279200000,
+			hlcWallMs: 1798279200000, hlcCounter: int64(i),
+		})
+	}
+	rows, err := collectTaskBackfill(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		var action struct{ Type, NewTaskID string }
+		if err := json.Unmarshal([]byte(row.actionJSON), &action); err != nil {
+			t.Fatal(err)
+		}
+		if action.Type == "task.rename" && action.NewTaskID == newID {
+			return
+		}
+	}
+	t.Fatalf("rename missing: %+v", rows)
+}
+
 func TestCoordinatedCutoverAfterMigration(t *testing.T) {
 	ctx := context.Background()
 	s, err := New(t.TempDir())
