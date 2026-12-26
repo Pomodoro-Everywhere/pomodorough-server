@@ -51,7 +51,7 @@ var readinessAssets = []readinessAsset{
 	{"landing.js", "7c830868b98815a58d9c3aee09257f57a0dd267aa1bf7134ea0dc65c9eae2960", false},
 	{"landing-dial.js", "c98429d9d994bb4b8873f1cb82ea4d29636506d89ccd17fb11fb217273d784fb", false},
 	{"sentry-client.js", "236759321bf8525140e846b56f52fa2a7be54c1c7298874cb0719fca48df5e78", false},
-	{"app.html", "6a08d869dc6b0a4634712b5d89e47f36867d14157ed4067434d731925eebf10e", false},
+	{"app.html", "542ecffc758cf09689920d351dead083202c7a8896d949469323970d62906c04", false},
 	{"dial-spec.css", "1fe8fca1dba26080a8a36be7efd94058eaf3f89e1bd027cc7dfa6b9e44fc3042", false},
 	{"dial.css", "fe66a9e7ca6e665fc14a25cad7549a5c09f919e3a035f0772421cf97214f8d15", false},
 	{"app.css", "08472f38ad3ab6a912ab9c215c656229d545ba644784ad4390bf6a7b35747c2d", false},
@@ -77,7 +77,7 @@ var readinessAssets = []readinessAsset{
 	{"dial-face.js", "c64d2dce5f56135a90cedb7bb6caba729d361179b7dfb87ff87662ab4bbb21e1", false},
 	{"sync-attention.js", "3d5364a4b1d5bb673cbd72a42394d2d9860518046a29a26eabd151d8f4ced6cc", false},
 	{"device-role.js", "ffd84a0c24080a44b32027a1df79d1fdbaa9592384d23289554fba249267d089", false},
-	{"typed-start.js", "85ce60759af0ac9ff153488a2053f1bc4ae8050fe9e1a69f1589592d32300ecb", false},
+	{"typed-start.js", "7b51759ff3bfac3239abcf9e634026e6611e74557c03a823d068f5726ada04e7", false},
 	{"today-view.js", "cce2bab3753f2a55392165237d7fecd6c9561fc729d2925260bc128816974430", false},
 	{"mountains-view.js", "a5de8118c161d1302eeece987f7619ff4234fd75fe90747fea86f9280370dfe5", false},
 	{"history-view.js", "fad632417c506165b828d507ab534cb255ac43ca6572c393b0e303229c66f776", false},
@@ -89,8 +89,8 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "5c7380cbae8ad3c53674d2f3e7801813d760936ac77113c88b8765e8790268e7", false},
 	{"manifest.webmanifest", "83a332ee832b3d2a5e993b8fddf2c9348f17c1a57838c71f91a2653a4fe170cf", false},
 	{"icon.svg", "f4d3a9573b419a4cf75567f787da865a9bfcaa4dcc8f31e205df80b9991e8270", false},
-	{"sw.js", "0e0dbd4696a20e674304e1b311214f3b0cedcfca65a6a9313cd9224fbdf19558", false},
-	{"openapi.yaml", "83f323be8f089285b434691817bd05eeea2f4caf20bacc31183ae37e3833897a", false},
+	{"sw.js", "3d14cea0ed64c3039e093e062a77477378e48627f153aa74d57a8bd4a76ba0dd", false},
+	{"openapi.yaml", "ad3339c0646d99310f5772ff5cf5a76c58e2e1ae749bfa630c13f86e2e68a490", false},
 }
 
 func readinessKeyDigest(secret []byte) [sha256.Size]byte {

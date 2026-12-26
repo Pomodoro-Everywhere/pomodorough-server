@@ -25,6 +25,9 @@ func validAccountIncarnation(w http.ResponseWriter, r *http.Request, identity pr
 }
 
 func writeAccountSnapshot(w http.ResponseWriter, r *http.Request, identity principal, result store.SyncResult) {
+	w.Header().Set("X-Pomodorough-Task-Completions", "1")
+	w.Header().Set("X-Pomodorough-Task-Plans", "1")
+	w.Header().Set("X-Pomodorough-Open-Ended", "1")
 	writeJSON(w, r, http.StatusOK, struct {
 		store.SyncResult
 		AccountIncarnation string `json:"accountIncarnation"`

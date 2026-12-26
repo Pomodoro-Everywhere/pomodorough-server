@@ -73,9 +73,28 @@ func TestSyncReturnsAnOpenFocus(t *testing.T) {
 		DeviceID: fixture.deviceID, LastRevision: int64Pointer(0),
 		Commands: []syncCommandJSON{openEndedCommand(t, "start", "focus", "true")},
 	}
-	snapshot := p221Decode(t, p221Request(t, fixture, http.MethodPost, "/api/v1/sync", payload, ""))
+	response := p221Request(t, fixture, http.MethodPost, "/api/v1/sync", payload, "")
+	if response.Header().Get("X-Pomodorough-Open-Ended") != "1" {
+		t.Fatalf("missing X-Pomodorough-Open-Ended header: %v", response.Header())
+	}
+	snapshot := p221Decode(t, response)
 	timer, ok := snapshot["canonicalTimer"].(map[string]any)
 	if !ok || timer["openEnded"] != true || timer["startedAt"] == nil {
 		t.Fatalf("canonical timer %v", snapshot["canonicalTimer"])
+	}
+}
+
+func TestBootstrapAdvertisesCapabilityHeaders(t *testing.T) {
+	t.Parallel()
+	fixture := newServerFixture(t)
+	response := p221Request(t, fixture, http.MethodGet, "/api/v1/bootstrap", nil, "")
+	for _, header := range []string{
+		"X-Pomodorough-Task-Completions",
+		"X-Pomodorough-Task-Plans",
+		"X-Pomodorough-Open-Ended",
+	} {
+		if response.Header().Get(header) != "1" {
+			t.Fatalf("bootstrap missing %s=1", header)
+		}
 	}
 }

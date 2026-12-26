@@ -187,8 +187,6 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request, identity pri
 		"auto_start_operations", len(request.AutoStartOperations),
 		"selected_task_operations", len(request.SelectedTaskOperations),
 	)
-	w.Header().Set("X-Pomodorough-Task-Completions", "1")
-	w.Header().Set("X-Pomodorough-Task-Plans", "1")
 	writeAccountSnapshot(w, r, identity, result)
 	if result.Changed {
 		s.hub.publish(identity.UserID, identity.Generation, result.Revision)

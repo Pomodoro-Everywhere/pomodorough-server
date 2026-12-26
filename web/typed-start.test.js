@@ -34,6 +34,7 @@ test("typed start previews and executes duration, flow, and Core-cleaned task ti
   assert.equal(current.state.timer.openEnded, true);
   const task = current.state.tasks.find((item) => item.id === current.state.timer.taskId);
   assert.equal(task.title, "Taxes", "uses Core-cleaned title");
+  assert.equal(current.state.taskPlanning?.plans?.[task.id]?.day, require("./history-view.js").dayKey(), "started task is planned for Today");
   await waitFor(() => input.value === "", "input cleared after submit");
 });
 
