@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -10,6 +11,47 @@ import (
 
 	"pomodorough/internal/store"
 )
+
+func TestSyncV2StreamFollowsWritesAndEmptyReset(t *testing.T) {
+	f := newServerFixture(t)
+	server := httptest.NewServer(f.handler)
+	defer server.Close()
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/v2/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+f.accessToken)
+	client := &http.Client{Timeout: 5 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("stream status %d", res.StatusCode)
+	}
+	scanner := bufio.NewScanner(res.Body)
+	check := func(want string) {
+		t.Helper()
+		for _, line := range []string{"event: head", "data: " + want, ""} {
+			if !scanner.Scan() || scanner.Text() != line {
+				t.Fatalf("want %q, got %q: %v", line, scanner.Text(), scanner.Err())
+			}
+		}
+	}
+	check(`{"logEpoch":1,"headSeq":0}`)
+	postSyncV2Bearer(t, f.handler, f.accessToken, "/api/v2/sync", store.SyncV2Request{
+		DeviceID: f.deviceID, ExpectedLogEpoch: 1, Push: []store.SyncV2Event{{
+			ID: "stream-event", DeviceID: f.deviceID, OriginSeq: 1, AtMs: time.Now().UnixMilli(),
+			Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`),
+		}},
+	})
+	check(`{"logEpoch":1,"headSeq":1}`)
+	postSyncV2Bearer(t, f.handler, f.accessToken, "/api/v2/sync/reset", store.SyncV2ResetRequest{
+		DeviceID: f.deviceID, ExpectedLogEpoch: 1,
+	})
+	check(`{"logEpoch":2,"headSeq":0}`)
+}
 
 func TestSyncV2HTTPDeltaAndResetEndpoints(t *testing.T) {
 	fixture := newServerFixture(t)
