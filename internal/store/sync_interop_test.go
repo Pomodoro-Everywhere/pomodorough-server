@@ -137,3 +137,25 @@ func TestCutoverTimerBoundsAndClockSkew(t *testing.T) {
 		t.Errorf("unrepresentable elapsed: %+v", action)
 	}
 }
+
+func TestCutoverReplaysOnlyCommittedBootstrapReceipts(t *testing.T) {
+	ctx := context.Background()
+	s, db, account, now := openTestUser(t, "cutover-bootstrap-receipt")
+	defer db.Close()
+	request := BootstrapResolutionRequest{RequestID: "bootstrap-receipt-01", DeviceID: "device-0001", Strategy: BootstrapKeepRemote}
+	first, err := s.ResolveBootstrap(ctx, db, account, request, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE sync_log_state SET protocol=2"); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := s.ResolveBootstrap(ctx, db, account, request, now.Add(time.Minute))
+	if err != nil || retry.Revision != first.Revision {
+		t.Fatalf("lost bootstrap response: %v, revision %d", err, retry.Revision)
+	}
+	request.RequestID = "bootstrap-receipt-02"
+	if _, err := s.ResolveBootstrap(ctx, db, account, request, now); !errors.Is(err, ErrUpgradeRequired) {
+		t.Fatalf("new request after cutover: %v", err)
+	}
+}
