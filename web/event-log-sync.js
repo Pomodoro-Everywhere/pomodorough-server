@@ -105,8 +105,22 @@
     }
   }
 
+  function replaceEpoch(state, response) {
+    const accepted = new Set((response.acks || []).filter(ack => ack.status === "accepted").map(ack => ack.id));
+    const displaced = [];
+    for (const event of orderedPending(state)) {
+      if (accepted.has(event.id)) continue;
+      displaced.push({ id: event.id, status: "rejected", reason: "log epoch mismatch", event });
+      delete state.pendingEvents[event.id];
+    }
+    state.peerCursors = {};
+    state.nextOriginSeq = 1;
+    return displaced;
+  }
+
   function applySyncResponse(state, response, coreCall = null) {
-    const rejected = [];
+    const replaced = response.reset && response.logEpoch > state.logEpoch;
+    const displaced = replaced ? replaceEpoch(state, response) : [];
     if (response.reset) {
       if (!response.hasMore) state.nextOriginSeq = 1;
       state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
@@ -136,6 +150,13 @@
       if (ev.seq > state.lastSeq) state.lastSeq = ev.seq;
       if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
     }
+    const rejected = applyReceipts(state, response, displaced);
+    advanceNextOriginSeq(state);
+    return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
+  }
+
+  function applyReceipts(state, response, displaced) {
+    const rejected = new Map(displaced.map(ack => [ack.id, ack]));
     const compacted = state.snapshot?.vectorClock || {};
     for (const ack of response.acks || []) {
       const pending = state.pendingEvents[ack.id];
@@ -146,11 +167,10 @@
       }
       if (ack.status === "rejected") {
         delete state.pendingEvents[ack.id];
-        rejected.push(ack);
+        rejected.set(ack.id, { ...rejected.get(ack.id), ...ack });
       }
     }
-    advanceNextOriginSeq(state);
-    return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
+    return [...rejected.values()];
   }
 
   function reduceState(coreCall, state, nowMs) {
