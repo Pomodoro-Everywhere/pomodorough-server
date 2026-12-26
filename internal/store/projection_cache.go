@@ -221,7 +221,7 @@ func timerResultValidAt(result timer.Result, checkpoint *timerReplayCheckpoint, 
 	if result.Canonical == nil || result.Canonical.Status != "running" {
 		return true
 	}
-	remainingMs := result.Canonical.PlannedDurationMs - result.Canonical.ElapsedAtAnchorMs
+	remainingMs := elapsedLimitMs(result.Canonical.PlannedDurationMs, result.Canonical.OpenEnded) - result.Canonical.ElapsedAtAnchorMs
 	if remainingMs <= 0 {
 		return false
 	}

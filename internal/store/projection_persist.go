@@ -197,7 +197,7 @@ func sameTimerSession(stored, session timer.Session) bool {
 		stored.ElapsedAtAnchorMs == session.ElapsedAtAnchorMs && sameProjectedTime(stored.AnchorAt, session.AnchorAt) &&
 		sameProjectedTime(stored.StartedAt, session.StartedAt) && sameProjectedTime(stored.EndedAt, session.EndedAt) &&
 		stored.LastCommandID == session.LastCommandID && stored.TerminalCommandID == session.TerminalCommandID &&
-		stored.SupersededByTimerID == session.SupersededByTimerID
+		stored.SupersededByTimerID == session.SupersededByTimerID && stored.OpenEnded == session.OpenEnded
 }
 
 func deleteTimerSessionIDs(ctx context.Context, tx *sql.Tx, timerIDs []string) error {
@@ -223,14 +223,15 @@ func upsertTimerSessions(ctx context.Context, tx *sql.Tx, sessions []timer.Sessi
 	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO timer_sessions(
 		timer_id, task_id, phase, status, planned_duration_ms, elapsed_at_anchor_ms, anchor_at_ms, started_at_ms,
-		ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id, open_ended
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(timer_id) DO UPDATE SET
 		task_id = excluded.task_id, phase = excluded.phase, status = excluded.status,
 		planned_duration_ms = excluded.planned_duration_ms, elapsed_at_anchor_ms = excluded.elapsed_at_anchor_ms,
 		anchor_at_ms = excluded.anchor_at_ms, started_at_ms = excluded.started_at_ms,
 		ended_at_ms = excluded.ended_at_ms, last_command_id = excluded.last_command_id,
-		terminal_command_id = excluded.terminal_command_id, superseded_by_timer_id = excluded.superseded_by_timer_id`)
+		terminal_command_id = excluded.terminal_command_id, superseded_by_timer_id = excluded.superseded_by_timer_id,
+		open_ended = excluded.open_ended`)
 	if err != nil {
 		return fmt.Errorf("prepare timer projection save: %w", err)
 	}
@@ -240,6 +241,7 @@ func upsertTimerSessions(ctx context.Context, tx *sql.Tx, sessions []timer.Sessi
 			session.TimerID, nullString(session.TaskID), session.Phase, session.Status, session.PlannedDurationMs, session.ElapsedAtAnchorMs,
 			session.AnchorAt.UnixMilli(), session.StartedAt.UnixMilli(), unixMilli(session.EndedAt), session.LastCommandID,
 			nullString(session.TerminalCommandID), nullString(session.SupersededByTimerID),
+			session.OpenEnded,
 		); err != nil {
 			return fmt.Errorf("save timer projection: %w", err)
 		}

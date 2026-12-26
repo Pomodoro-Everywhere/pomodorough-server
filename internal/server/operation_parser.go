@@ -104,6 +104,9 @@ func parseCommand(deviceID string, input syncCommandJSON, now time.Time) (timer.
 	if _, valid := validPhases[input.Phase]; !valid {
 		return timer.Command{}, fmt.Errorf("invalid command phase")
 	}
+	if err := validateOpenEnded(input); err != nil {
+		return timer.Command{}, err
+	}
 	// S59: retarget lifecycle fields are echo-only; Core ignores them.
 	// Accept omission with deterministic defaults so clients never fabricate
 	// values. Present values still validate like other commands.
@@ -137,8 +140,20 @@ func parseCommand(deviceID string, input syncCommandJSON, now time.Time) (timer.
 		ID: input.ID, DeviceID: deviceID, DeviceSequence: *input.DeviceSequence, TimerID: input.TimerID,
 		TaskID: input.TaskID, Type: input.Type, Phase: input.Phase, PlannedDurationMs: *plannedDurationMs,
 		OccurredAt: occurredAt, HLCWallMs: *input.HLCWallMs, HLCCounter: *input.HLCCounter,
-		ObservedElapsedMs: *observedElapsedMs,
+		ObservedElapsedMs: *observedElapsedMs, OpenEnded: input.OpenEnded != nil,
 	}, nil
+}
+
+// validateOpenEnded pins the wire form of a focus that keeps counting past its
+// plan: the field is written only as true, and only on a focus start.
+func validateOpenEnded(input syncCommandJSON) error {
+	if input.OpenEnded == nil {
+		return nil
+	}
+	if string(input.OpenEnded) != "true" || input.Type != "start" || input.Phase != "focus" {
+		return fmt.Errorf("invalid open-ended timer")
+	}
+	return nil
 }
 
 // validateCommandTaskAssociation pins the wire task contract: task IDs only

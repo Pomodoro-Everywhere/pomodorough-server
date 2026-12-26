@@ -213,6 +213,7 @@ type coreTimerCommand struct {
 	HLCWallMs         int64   `json:"hlcWallMs"`
 	HLCCounter        int64   `json:"hlcCounter"`
 	ObservedElapsedMs int64   `json:"observedElapsedMs"`
+	OpenEnded         bool    `json:"openEnded,omitempty"`
 }
 
 type coreTimerCommandWithoutTask struct {
@@ -227,6 +228,7 @@ type coreTimerCommandWithoutTask struct {
 	HLCWallMs         int64  `json:"hlcWallMs"`
 	HLCCounter        int64  `json:"hlcCounter"`
 	ObservedElapsedMs int64  `json:"observedElapsedMs"`
+	OpenEnded         bool   `json:"openEnded,omitempty"`
 }
 
 // S62: explicit null is significant only for retarget unassign
@@ -243,7 +245,7 @@ func (command coreTimerCommand) MarshalJSON() ([]byte, error) {
 		TimerID: command.TimerID, Type: command.Type, Phase: command.Phase,
 		PlannedDurationMs: command.PlannedDurationMs, OccurredAt: command.OccurredAt,
 		HLCWallMs: command.HLCWallMs, HLCCounter: command.HLCCounter,
-		ObservedElapsedMs: command.ObservedElapsedMs,
+		ObservedElapsedMs: command.ObservedElapsedMs, OpenEnded: command.OpenEnded,
 	})
 }
 
@@ -262,6 +264,8 @@ type coreTimerSession struct {
 	TerminalCommandID   string        `json:"terminalCommandId,omitempty"`
 	SupersededByTimerID string        `json:"supersededByTimerId,omitempty"`
 	LastIntent          *timer.Intent `json:"lastIntent,omitempty"`
+	OpenEnded           bool          `json:"openEnded,omitempty"`
+	StartEstimated      bool          `json:"startEstimated,omitempty"`
 }
 
 type coreTimerResult struct {
@@ -318,6 +322,7 @@ func coreTimerCommands(commands []timer.Command) []coreTimerCommand {
 			TimerID: command.TimerID, TaskID: taskID, Type: command.Type, Phase: command.Phase,
 			PlannedDurationMs: command.PlannedDurationMs, OccurredAt: command.OccurredAt.UTC().Format(time.RFC3339Nano),
 			HLCWallMs: command.HLCWallMs, HLCCounter: command.HLCCounter, ObservedElapsedMs: command.ObservedElapsedMs,
+			OpenEnded: command.OpenEnded,
 		})
 	}
 	return wireCommands
@@ -379,6 +384,7 @@ func timerSessionFromCore(session coreTimerSession) (timer.Session, error) {
 		AnchorAt: anchorAt, StartedAt: startedAt, StartedByDeviceID: session.StartedByDeviceID, EndedAt: endedAt,
 		LastCommandID: session.LastCommandID, TerminalCommandID: session.TerminalCommandID,
 		SupersededByTimerID: session.SupersededByTimerID, LastIntent: session.LastIntent,
+		OpenEnded: session.OpenEnded, StartEstimated: session.StartEstimated,
 	}, nil
 }
 

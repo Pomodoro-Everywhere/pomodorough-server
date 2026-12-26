@@ -206,6 +206,7 @@ func coreTimerSessions(sessions []timer.Session) []coreTimerSession {
 			StartedByDeviceID: session.StartedByDeviceID, EndedAt: endedAt,
 			LastCommandID: session.LastCommandID, TerminalCommandID: session.TerminalCommandID,
 			SupersededByTimerID: session.SupersededByTimerID, LastIntent: session.LastIntent,
+			OpenEnded: session.OpenEnded, StartEstimated: session.StartEstimated,
 		})
 	}
 	return wire

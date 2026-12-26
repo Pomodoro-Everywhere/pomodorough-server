@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/account/deletion-receipt", s.rateLimitByIP(http.HandlerFunc(s.handleAccountDeletionReceipt)))
 	mux.Handle("POST /api/v1/auth/revoke-device", s.requireMutation(s.handleRevokeDevice))
 	mux.Handle("POST /api/v1/task-completions", s.requireMutation(s.handleTaskCompletions))
+	mux.Handle("POST /api/v1/task-plans", s.requireMutation(s.handleTaskPlans))
 	mux.Handle("POST /api/v1/sync", s.requireMutation(s.handleSync))
 	mux.Handle("GET /api/v1/bootstrap", s.requireAuth(s.handleBootstrap))
 	mux.Handle("POST /api/v1/bootstrap/resolve", s.requireMutation(s.handleBootstrapResolve))

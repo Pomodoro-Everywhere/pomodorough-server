@@ -286,8 +286,8 @@ func validateDeltaSession(session coreTimerSession, all map[string]coreTimerSess
 	if !validTimerPhase(session.Phase) || !validTimerStatus(session.Status) {
 		return fmt.Errorf("timer session %q has invalid phase or status", session.TimerID)
 	}
-	if session.PlannedDurationMs < minimumDurationMs || session.PlannedDurationMs > maximumTimerDurationMs ||
-		session.ElapsedAtAnchorMs < 0 || session.ElapsedAtAnchorMs > session.PlannedDurationMs {
+	if !validTimerSpan(session.PlannedDurationMs, session.ElapsedAtAnchorMs, session.OpenEnded) ||
+		session.OpenEnded && session.Phase != "focus" {
 		return fmt.Errorf("timer session %q has invalid duration", session.TimerID)
 	}
 	if _, err := parseRequiredCoreTime("timer anchor", session.AnchorAt); err != nil {

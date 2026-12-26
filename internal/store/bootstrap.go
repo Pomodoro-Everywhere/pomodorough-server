@@ -238,7 +238,7 @@ func persistBootstrapApplication(ctx context.Context, tx *sql.Tx, strategy strin
 	if err != nil {
 		return 0, false, err
 	}
-	changed, err := application.persistCompletionScope(ctx, tx, strategy)
+	changed, err := application.persistTaskEditScope(ctx, tx, strategy)
 	if err != nil {
 		return 0, false, err
 	}
@@ -255,16 +255,16 @@ func persistBootstrapApplication(ctx context.Context, tx *sql.Tx, strategy strin
 	return revision, true, nil
 }
 
-// Completion flags belong to the chosen history. Even an identical operation
-// replacement can discard flags and must then advance the account revision.
-func (a bootstrapStrategyApplication) persistCompletionScope(ctx context.Context, tx *sql.Tx, strategy string) (bool, error) {
+// Completion flags and plans belong to the chosen history. Even an identical
+// operation replacement can discard them and must then advance the account revision.
+func (a bootstrapStrategyApplication) persistTaskEditScope(ctx context.Context, tx *sql.Tx, strategy string) (bool, error) {
 	switch strategy {
 	case BootstrapReplaceRemote:
-		cleared, err := pruneTaskCompletions(ctx, tx, nil)
+		cleared, err := pruneTaskEdits(ctx, tx, nil)
 		return cleared || !a.sameOperations(), err
 	case BootstrapMerge:
 		if a.operations.changed {
-			_, err := pruneTaskCompletions(ctx, tx, a.reduction.tasks)
+			_, err := pruneTaskEdits(ctx, tx, a.reduction.tasks)
 			return true, err
 		}
 	}

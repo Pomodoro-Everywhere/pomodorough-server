@@ -39,7 +39,7 @@ function workerFixture(initialCacheNames, cachedApp = null, cachedLanding = null
     Promise,
     fetch: () => Promise.reject(new Error("Unexpected fetch.")),
     importScripts(url) {
-      assert.equal(url, "/shared-core-metadata.js?v=12");
+      assert.equal(url, "/shared-core-metadata.js?v=13");
       context.self.PomodoroughSharedCoreMetadata = sharedCoreMetadata;
     },
     caches: {
@@ -108,9 +108,9 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   assert.match(appSource, /\/app\.js\?v=52/);
   assert.match(workerSource, /\/app\.js\?v=52/);
-  assert.match(appSource, /\/shared-core-metadata\.js\?v=12/);
+  assert.match(appSource, /\/shared-core-metadata\.js\?v=13/);
   assert.match(appSource, /\/shared-core\.js\?v=7/);
-  assert.match(workerSource, /\/shared-core-metadata\.js\?v=12/);
+  assert.match(workerSource, /\/shared-core-metadata\.js\?v=13/);
   assert.match(workerSource, /\/shared-core\.js\?v=7/);
   assert.doesNotMatch(workerSource, /aec9688661f39b92f21de8a26231419f0a2839ab7629bd158af5a46d49632ddf/);
   assert.match(appScriptSource, /sharedCoreHost\.SharedCore\.load/);
@@ -121,8 +121,8 @@ test("shell entry assets use cache-busting version URLs", () => {
       < appCompositionSource.indexOf('await call(application, "loadLocalState", context)')
   );
   assert.match(appScriptSource, /\.taskIdentity\(/);
-  assert.match(appSource, /\/sync-core\.js\?v=31/);
-  assert.match(workerSource, /\/sync-core\.js\?v=31/);
+  assert.match(appSource, /\/sync-core\.js\?v=32/);
+  assert.match(workerSource, /\/sync-core\.js\?v=32/);
   assert.match(appSource, /\/sync-storage\.js\?v=38/);
   assert.match(workerSource, /\/sync-storage\.js\?v=38/);
   assert.match(appSource, /\/i18n\.js\?v=17/);
@@ -138,7 +138,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v111-/);
+  assert.match(workerSource, /pomodorough-shell-v113-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

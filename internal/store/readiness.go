@@ -13,7 +13,12 @@ import (
 	"strings"
 )
 
-const readinessInventoryLimit = 4096
+const (
+	readinessInventoryLimit = 4096
+	// oldestReadySchemaVersion is the first schema that stores the account
+	// generation, which readiness compares with the deletion ledger.
+	oldestReadySchemaVersion = 7
+)
 
 type readinessFailure struct {
 	code string
@@ -345,7 +350,9 @@ func validateReadinessDatabase(ctx context.Context, db *sql.DB) (int64, error) {
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return 0, fmt.Errorf("read account schema version: %w", err)
 	}
-	if version != schemaVersion {
+	// An older account upgrades when it is next opened. Readiness must admit the
+	// traffic that opens it, or the first start after an upgrade never gets ready.
+	if version < oldestReadySchemaVersion || version > schemaVersion {
 		return 0, fmt.Errorf("account schema version %d is unsupported", version)
 	}
 	var integrity string

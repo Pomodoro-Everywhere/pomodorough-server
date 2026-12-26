@@ -654,6 +654,11 @@ paths:
               schema:
                 type: string
                 enum: ["1"]
+            X-Pomodorough-Task-Plans:
+              description: Present when a separate day plan exchange is available.
+              schema:
+                type: string
+                enum: ["1"]
           content:
             application/json:
               schema:
@@ -729,6 +734,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskCompletionResponse"
+        "400":
+          description: Invalid batch. No changes were committed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing or invalid browser CSRF proof.
+        "409":
+          description: Missing or changed account incarnation, or exhausted revision.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/v1/task-plans:
+    post:
+      tags: [Timer]
+      operationId: syncTaskPlans
+      summary: Merge offline day plan edits and read the current plans
+      description: |
+        Send after sync advertises X-Pomodorough-Task-Plans. Send an empty
+        array to read. Submit one edit per task, preserving edit IDs on retries.
+        The latest timestamp wins, with the lowercase edit UUID breaking ties.
+        Only active tasks participate. Cleared plans remain in the response.
+        An accepted change advances the account revision and notifies subscribers.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+        - $ref: "#/components/parameters/CSRFToken"
+        - in: header
+          name: X-Pomodorough-Account-Incarnation
+          required: true
+          schema:
+            $ref: "#/components/schemas/AccountIncarnation"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskPlanRequest"
+      responses:
+        "200":
+          description: Current plans ordered by task ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskPlanResponse"
         "400":
           description: Invalid batch. No changes were committed.
         "401":
@@ -1097,6 +1150,64 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskCompletion"
+    TaskPlan:
+      type: object
+      additionalProperties: false
+      required: [taskId, day, rank, estimate, editId, updatedAtMs]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+          description: Task identity from the shared core (UUIDv8).
+        day:
+          type: string
+          format: date
+          nullable: true
+          description: The user's calendar date, or null when the task is not planned.
+        rank:
+          type: integer
+          format: int64
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+          description: Place in the day, lowest first. Zero without a day.
+        estimate:
+          type: integer
+          minimum: 1
+          maximum: 12
+          nullable: true
+          description: Focus sessions the task should take.
+        editId:
+          type: string
+          format: uuid
+          description: UUIDv4 generated once per edit.
+        updatedAtMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9007199254740991
+          description: |
+            Unix milliseconds up to five minutes ahead of server time. Zero is
+            reserved for importing a plan that a device kept for itself, which
+            must have a day or an estimate.
+    TaskPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/TaskPlan"
+    TaskPlanResponse:
+      type: object
+      additionalProperties: false
+      required: [plans]
+      properties:
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskPlan"
     AccountIncarnation:
       type: string
       pattern: "^[a-f0-9]{64}$"
@@ -1321,6 +1432,14 @@ components:
             Required for all types except `retarget`. For `retarget` it is
             echo-only (Core ignores it) and may be omitted; the server
             defaults omitted retarget values to 0.
+        openEnded:
+          type: boolean
+          enum: [true]
+          description: |
+            Keeps a focus counting past `plannedDurationMs` until the user
+            finishes it or four hours pass. Valid only for a `start` with phase
+            `focus`. Omit it for every other command; `false` and `null` are
+            rejected.
       example:
         id: command-01J2YKCP7G5A3F9D8S6H4J2K1L
         deviceSequence: 12
@@ -1779,10 +1898,21 @@ components:
           minimum: 0
           description: |
             Elapsed time at `anchorAt`. While status is `running`, add positive
-            wall-clock time since `anchorAt`, capped at `plannedDurationMs`.
+            wall-clock time since `anchorAt`, capped at `plannedDurationMs`, or
+            at four hours (14400000) when `openEnded` is true.
         anchorAt:
           type: string
           format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          description: |
+            When the user started the timer. Pauses do not move it. Missing when
+            the stored history does not include the start.
+        openEnded:
+          type: boolean
+          enum: [true]
+          description: Present when the focus keeps counting past its plan.
         startedByDeviceId:
           $ref: "#/components/schemas/DeviceID"
         lastIntent:
@@ -1818,6 +1948,24 @@ components:
         endedAt:
           type: string
           format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          description: |
+            When the user started the timer. Missing when the stored history
+            does not include the start.
+        elapsedMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 14400000
+          description: Time the session really ran. Missing on records from before it was kept.
+        openEnded:
+          type: boolean
+          enum: [true]
+          description: |
+            Present when the focus could count past its plan. `elapsedMs` can
+            then exceed `plannedDurationMs`, up to four hours.
 
     SyncResponse:
       type: object

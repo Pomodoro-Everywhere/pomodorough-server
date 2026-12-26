@@ -191,7 +191,7 @@ func (s *Store) syncLocked(ctx context.Context, db *sql.DB, userID string, reque
 		return SyncResult{}, err
 	}
 	if applied.changed && len(request.TaskOperations) > 0 {
-		if _, err := pruneTaskCompletions(ctx, tx, reduced.reduction.tasks); err != nil {
+		if _, err := pruneTaskEdits(ctx, tx, reduced.reduction.tasks); err != nil {
 			return SyncResult{}, err
 		}
 	}
@@ -385,7 +385,7 @@ type timerOperationStatements struct {
 
 func prepareTimerOperationStatements(ctx context.Context, tx *sql.Tx) (*timerOperationStatements, error) {
 	selectByID, err := tx.PrepareContext(ctx, `SELECT id, device_id, device_sequence, timer_id, task_id, command_type, phase,
-		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms
+		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms, open_ended
 		FROM timer_commands WHERE id = ?`)
 	if err != nil {
 		return nil, fmt.Errorf("prepare command id lookup: %w", err)
@@ -397,8 +397,8 @@ func prepareTimerOperationStatements(ctx context.Context, tx *sql.Tx) (*timerOpe
 	}
 	insert, err := tx.PrepareContext(ctx, `INSERT INTO timer_commands(
 		id, device_id, device_sequence, timer_id, task_id, command_type, phase, planned_duration_ms,
-		occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter, observed_elapsed_ms
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter, observed_elapsed_ms, open_ended
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		_ = selectBySequence.Close()
 		_ = selectByID.Close()
@@ -447,7 +447,7 @@ func applyTimerOperations(ctx context.Context, tx *sql.Tx, deviceID string, comm
 		if _, err := stmts.insert.ExecContext(ctx,
 			command.ID, deviceID, command.DeviceSequence, command.TimerID, nullString(command.TaskID), command.Type, command.Phase,
 			command.PlannedDurationMs, command.OccurredAt.UTC().Format(time.RFC3339Nano), command.OccurredAt.UnixMilli(),
-			command.HLCWallMs, command.HLCCounter, command.ObservedElapsedMs,
+			command.HLCWallMs, command.HLCCounter, command.ObservedElapsedMs, command.OpenEnded,
 		); err != nil {
 			return fmt.Errorf("insert timer command: %w", err)
 		}
@@ -755,8 +755,8 @@ func persistTimerSessions(ctx context.Context, tx *sql.Tx, sessions []timer.Sess
 	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO timer_sessions(
 		timer_id, task_id, phase, status, planned_duration_ms, elapsed_at_anchor_ms, anchor_at_ms, started_at_ms,
-		ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id, open_ended
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare timer projection save: %w", err)
 	}
@@ -766,6 +766,7 @@ func persistTimerSessions(ctx context.Context, tx *sql.Tx, sessions []timer.Sess
 			session.TimerID, nullString(session.TaskID), session.Phase, session.Status, session.PlannedDurationMs, session.ElapsedAtAnchorMs,
 			session.AnchorAt.UnixMilli(), session.StartedAt.UnixMilli(), unixMilli(session.EndedAt), session.LastCommandID,
 			nullString(session.TerminalCommandID), nullString(session.SupersededByTimerID),
+			session.OpenEnded,
 		); err != nil {
 			return fmt.Errorf("save timer projection: %w", err)
 		}
@@ -802,7 +803,8 @@ func loadCurrentTimerProjectionID(ctx context.Context, source databaseQueryer) (
 
 func loadTimerSessionProjection(ctx context.Context, source databaseQueryer, capacity int) ([]timer.Session, error) {
 	rows, err := source.QueryContext(ctx, `SELECT timer_id, task_id, phase, status, planned_duration_ms, elapsed_at_anchor_ms,
-		anchor_at_ms, started_at_ms, ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id
+		anchor_at_ms, started_at_ms, ended_at_ms, last_command_id, terminal_command_id, superseded_by_timer_id,
+		open_ended
 	FROM timer_sessions ORDER BY timer_id`)
 	if err != nil {
 		return nil, fmt.Errorf("read timer projection: %w", err)
@@ -816,7 +818,7 @@ func loadTimerSessionProjection(ctx context.Context, source databaseQueryer, cap
 		var endedAtMs sql.NullInt64
 		if err := rows.Scan(&session.TimerID, &taskID, &session.Phase, &session.Status, &session.PlannedDurationMs,
 			&session.ElapsedAtAnchorMs, &anchorAtMs, &startedAtMs, &endedAtMs, &session.LastCommandID,
-			&terminalCommandID, &supersededByTimerID); err != nil {
+			&terminalCommandID, &supersededByTimerID, &session.OpenEnded); err != nil {
 			return nil, fmt.Errorf("scan timer projection: %w", err)
 		}
 		session.TaskID = taskID.String
@@ -846,7 +848,7 @@ func sameTimerSessionProjection(persisted, reduced []timer.Session) bool {
 			stored.ElapsedAtAnchorMs != session.ElapsedAtAnchorMs || !sameProjectedTime(stored.AnchorAt, session.AnchorAt) ||
 			!sameProjectedTime(stored.StartedAt, session.StartedAt) || !sameProjectedTime(stored.EndedAt, session.EndedAt) ||
 			stored.LastCommandID != session.LastCommandID || stored.TerminalCommandID != session.TerminalCommandID ||
-			stored.SupersededByTimerID != session.SupersededByTimerID {
+			stored.SupersededByTimerID != session.SupersededByTimerID || stored.OpenEnded != session.OpenEnded {
 			return false
 		}
 	}
@@ -1014,6 +1016,7 @@ func loadCommand(ctx context.Context, stmt *sql.Stmt, id string) (timer.Command,
 	err := stmt.QueryRowContext(ctx, id).Scan(
 		&command.ID, &command.DeviceID, &command.DeviceSequence, &command.TimerID, &taskID, &command.Type, &command.Phase,
 		&command.PlannedDurationMs, &occurredAt, &command.HLCWallMs, &command.HLCCounter, &command.ObservedElapsedMs,
+		&command.OpenEnded,
 	)
 	if err != nil {
 		return timer.Command{}, err
@@ -1092,7 +1095,8 @@ func sameCommand(stored, submitted timer.Command, deviceID string) bool {
 	return stored.DeviceID == deviceID && stored.DeviceSequence == submitted.DeviceSequence && stored.TimerID == submitted.TimerID &&
 		stored.TaskID == submitted.TaskID && stored.Type == submitted.Type && stored.Phase == submitted.Phase &&
 		stored.PlannedDurationMs == submitted.PlannedDurationMs && stored.OccurredAt.Equal(submitted.OccurredAt) &&
-		stored.HLCWallMs == submitted.HLCWallMs && stored.HLCCounter == submitted.HLCCounter && stored.ObservedElapsedMs == submitted.ObservedElapsedMs
+		stored.HLCWallMs == submitted.HLCWallMs && stored.HLCCounter == submitted.HLCCounter && stored.ObservedElapsedMs == submitted.ObservedElapsedMs &&
+		stored.OpenEnded == submitted.OpenEnded
 }
 
 func sameTaskOperation(stored, submitted task.Operation, deviceID string) bool {
@@ -1145,7 +1149,7 @@ type databaseQueryer interface {
 
 func loadCommands(ctx context.Context, source queryer) ([]timer.Command, error) {
 	rows, err := source.QueryContext(ctx, `SELECT id, device_id, device_sequence, timer_id, task_id, command_type, phase,
-		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms
+		planned_duration_ms, occurred_at, hlc_wall_ms, hlc_counter, observed_elapsed_ms, open_ended
 	FROM timer_commands ORDER BY hlc_wall_ms, hlc_counter, device_id, id`)
 	if err != nil {
 		return nil, fmt.Errorf("read timer commands: %w", err)
@@ -1162,7 +1166,7 @@ func scanTimerCommands(rows *sql.Rows) ([]timer.Command, error) {
 		var taskID sql.NullString
 		if err := rows.Scan(&command.ID, &command.DeviceID, &command.DeviceSequence, &command.TimerID, &taskID,
 			&command.Type, &command.Phase, &command.PlannedDurationMs, &occurredAt, &command.HLCWallMs, &command.HLCCounter,
-			&command.ObservedElapsedMs); err != nil {
+			&command.ObservedElapsedMs, &command.OpenEnded); err != nil {
 			return nil, fmt.Errorf("scan timer command: %w", err)
 		}
 		command.TaskID = taskID.String

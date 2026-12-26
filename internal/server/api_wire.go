@@ -47,6 +47,9 @@ type syncCommandJSON struct {
 	HLCWallMs          *int64 `json:"hlcWallMs"`
 	HLCCounter         *int64 `json:"hlcCounter"`
 	ObservedElapsedMs  *int64 `json:"observedElapsedMs"`
+	// OpenEnded keeps the raw value: only true is valid, and an explicit null
+	// or false is neither omission nor consent.
+	OpenEnded json.RawMessage `json:"openEnded,omitempty"`
 }
 
 type syncTaskOperationJSON struct {

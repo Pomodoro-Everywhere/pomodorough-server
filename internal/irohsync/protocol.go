@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	ALPN           = "me.egigoka.pomodorough/sync/1"
+	ALPN           = "me.egigoka.pomodorough/sync/2"
 	InvitePrefix   = "pomodorough1."
-	Version        = 1
+	Version        = 2
 	MaxFrameBytes  = 16 << 20
 	MaxTicketBytes = 16 << 10
 )

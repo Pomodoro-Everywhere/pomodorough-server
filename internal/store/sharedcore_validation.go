@@ -16,6 +16,20 @@ const (
 	maximumDurationMs      = int64(10_800_000)
 )
 
+// elapsedLimitMs is the longest time a session may run: its planned time, or
+// the four-hour cap when the session is open-ended.
+func elapsedLimitMs(plannedDurationMs int64, openEnded bool) int64 {
+	if openEnded {
+		return maximumTimerDurationMs
+	}
+	return plannedDurationMs
+}
+
+func validTimerSpan(plannedDurationMs, elapsedMs int64, openEnded bool) bool {
+	return plannedDurationMs >= minimumDurationMs && plannedDurationMs <= maximumTimerDurationMs &&
+		elapsedMs >= 0 && elapsedMs <= elapsedLimitMs(plannedDurationMs, openEnded)
+}
+
 func validateCoreTimerResult(output coreTimerResult, commands []timer.Command) error {
 	if !output.Canonical.present || output.History == nil || output.Sessions == nil || output.Outcomes == nil {
 		return errors.New("missing required timer output field")
@@ -121,8 +135,8 @@ func validateCoreTimerSession(
 	if !validTimerPhase(session.Phase) || !validTimerStatus(session.Status) {
 		return fmt.Errorf("timer session %q has invalid phase or status", session.TimerID)
 	}
-	if session.PlannedDurationMs < minimumDurationMs || session.PlannedDurationMs > maximumTimerDurationMs ||
-		session.ElapsedAtAnchorMs < 0 || session.ElapsedAtAnchorMs > session.PlannedDurationMs {
+	if !validTimerSpan(session.PlannedDurationMs, session.ElapsedAtAnchorMs, session.OpenEnded) ||
+		session.OpenEnded && session.Phase != "focus" {
 		return fmt.Errorf("timer session %q has invalid duration", session.TimerID)
 	}
 	if _, err := parseRequiredCoreTime("timer anchor", session.AnchorAt); err != nil {
@@ -207,8 +221,7 @@ func validateCoreCanonical(
 	if !validTimerPhase(canonical.Phase) || !validTimerStatus(canonical.Status) {
 		return errors.New("canonical timer has invalid phase or status")
 	}
-	if canonical.PlannedDurationMs < minimumDurationMs || canonical.PlannedDurationMs > maximumTimerDurationMs ||
-		canonical.ElapsedAtAnchorMs < 0 || canonical.ElapsedAtAnchorMs > canonical.PlannedDurationMs {
+	if !validTimerSpan(canonical.PlannedDurationMs, canonical.ElapsedAtAnchorMs, canonical.OpenEnded) {
 		return errors.New("canonical timer has invalid duration")
 	}
 	if _, err := parseRequiredCoreTime("canonical timer anchor", canonical.AnchorAt); err != nil {
@@ -228,7 +241,8 @@ func canonicalMatchesSession(canonical timer.CanonicalTimer, session coreTimerSe
 		canonical.Phase == session.Phase && canonical.Status == session.Status &&
 		canonical.PlannedDurationMs == session.PlannedDurationMs &&
 		canonical.ElapsedAtAnchorMs == session.ElapsedAtAnchorMs && coreTimesEqual(canonical.AnchorAt, session.AnchorAt) &&
-		canonical.StartedByDeviceID == session.StartedByDeviceID && intentsEqual(canonical.LastIntent, session.LastIntent)
+		canonical.StartedByDeviceID == session.StartedByDeviceID && intentsEqual(canonical.LastIntent, session.LastIntent) &&
+		canonical.OpenEnded == session.OpenEnded && startMatchesSession(canonical.StartedAt, session)
 }
 
 func validateCoreHistory(
@@ -287,13 +301,13 @@ func validateCoreHistoryItem(
 }
 
 // A row without elapsedMs was written before the field existed and stays as
-// it is. A recorded value outside 0..plannedDurationMs fails closed.
+// it is. A recorded value outside the time the session may run fails closed.
 func validateHistoryElapsed(item timer.HistoryItem) error {
 	if item.ElapsedMs == nil {
 		return nil
 	}
-	if *item.ElapsedMs < 0 || *item.ElapsedMs > item.PlannedDurationMs {
-		return errors.New("timer history elapsed time is outside its planned duration")
+	if *item.ElapsedMs < 0 || *item.ElapsedMs > elapsedLimitMs(item.PlannedDurationMs, item.OpenEnded) {
+		return errors.New("timer history elapsed time is outside the time its session may run")
 	}
 	return nil
 }
@@ -318,7 +332,17 @@ func historyMatchesSession(item timer.HistoryItem, session coreTimerSession) boo
 	return item.TimerID == session.TimerID && item.TaskID == session.TaskID && item.CommandID == session.TerminalCommandID &&
 		item.Phase == session.Phase && item.Status == session.Status &&
 		item.PlannedDurationMs == session.PlannedDurationMs && coreTimesEqual(item.EndedAt, session.EndedAt) &&
-		(item.ElapsedMs == nil || *item.ElapsedMs == session.ElapsedAtAnchorMs)
+		(item.ElapsedMs == nil || *item.ElapsedMs == session.ElapsedAtAnchorMs) &&
+		item.OpenEnded == session.OpenEnded && startMatchesSession(item.StartedAt, session)
+}
+
+// startMatchesSession checks the reported start. Core leaves it out exactly
+// when the session start is an estimate.
+func startMatchesSession(startedAt string, session coreTimerSession) bool {
+	if session.StartEstimated {
+		return startedAt == ""
+	}
+	return coreTimesEqual(startedAt, session.StartedAt)
 }
 
 func intentsEqual(left, right *timer.Intent) bool {

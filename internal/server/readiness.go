@@ -50,12 +50,12 @@ var readinessAssets = []readinessAsset{
 	{"platform-selector.js", "e53063090e5bbcdb8aa771c251c8226a023414154e1f4b22c2d4f510188e3e7d", false},
 	{"landing.js", "ab72f95f879d25b6a45dc6c1f4e8fe1d9091ce3bd42ff272b233fa12a41ab3dc", false},
 	{"sentry-client.js", "6c204bf4a57a5b35941d07e6dce05b326c0f7b1f2c2bdc82f391c092890f2be5", false},
-	{"app.html", "f2c1fc91432203d617594e7e01ba28e39587003830f3b8d62e9db6d4c04acf52", false},
+	{"app.html", "4bdc90936ef7d416224adeecc70f0f598747edc59aebe0382b22b77b9e84ecca", false},
 	{"app.css", "5e1ed4a70aa2a375610cf5f03a77cf8a98008a63074537394737c8d6efccedac", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "1217749ded7521a9be4a3e635d6b10fab32fca48dd5a033ffc0b5e255ece7e50", false},
-	{"pomodorough_core.wasm", "4335c5002e2371e6ce7ccd459dc64382240a95157cf69a08fbe7bf9aa55cdf2a", true},
-	{"sync-core.js", "cccad7bd197472019d9c62d8d6c3bb7b25f30ad2aa9f8205c7324cd029baaa89", false},
+	{"pomodorough_core.wasm", "b748f96fd0c8c8b30f9494321776bff95ec11315b939678c9791ede95f82829e", true},
+	{"sync-core.js", "e9c9c668654440bb4ff80ac69e43a7e5741d06a9421df8647168f8f5002b3a29", false},
 	{"sync-authority.js", "56c505663ec47ad1980976b65164da73c7d127be0272dc55bb4d35127af515d4", false},
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},
 	{"workspace-core.js", "a3e0281f194b3f761ac0b2726352902a80f36c7a2b3e4ac63a011a5603d040bb", false},
@@ -79,8 +79,8 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "21a857f435e35ab092bdb6de8e87c6a90c58a6bcda16485e685ca42798f0d13a", false},
 	{"manifest.webmanifest", "56212a7cac1484e2bf9f48cfef67113577290a15dcb3ad082c7eedec6993cef2", false},
 	{"icon.svg", "d04344ef9affa400fb6bbf287599dc479d14bdd6dfc907a80342d9b29be0333a", false},
-	{"sw.js", "92c5ad796ebe8a359e3df84c0d1824a63146c504479a9d1fa88a9ceaecbe0910", false},
-	{"openapi.yaml", "c06f51c8511cbfda1acb91455567c4f785f7b2a7732b47e8415f0d6fbcb08f30", false},
+	{"sw.js", "601bd591a9c1b86455c7cdc3eb69a1f7e6020584b8d366f7393ddd6da8fa4afa", false},
+	{"openapi.yaml", "83f323be8f089285b434691817bd05eeea2f4caf20bacc31183ae37e3833897a", false},
 }
 
 func readinessKeyDigest(secret []byte) [sha256.Size]byte {

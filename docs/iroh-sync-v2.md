@@ -1,10 +1,10 @@
-# Pomodorough Iroh Sync Protocol v1
+# Pomodorough Iroh Sync Protocol v2
 
 Status: implementation contract for native clients
 
 Iroh version: `iroh-ffi` 1.1.x over the stabilized Iroh 1.x endpoint API
 
-ALPN: `me.egigoka.pomodorough/sync/1`
+ALPN: `me.egigoka.pomodorough/sync/2`
 
 ## Goals
 
@@ -36,7 +36,7 @@ loop at a time. Central outboxes and Iroh room logs are independent.
 An Iroh room has a fixed genesis projection. Creating a room seeds genesis from the
 creator's current local projection. Joining an existing room stores the device's previous
 projection before activating the room projection; leaving the room restores that local
-projection. This avoids silently replacing offline or centralized history. v1 does not merge
+projection. This avoids silently replacing offline or centralized history. v2 does not merge
 two independently established genesis projections.
 
 ## Iroh transport
@@ -73,7 +73,7 @@ Invite JSON has exactly these fields:
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "roomId": "base64url SHA-256 digest",
   "roomName": "Design desk",
   "endpointTicket": "endpoint...",
@@ -84,11 +84,14 @@ Invite JSON has exactly these fields:
 `roomName` is optional, contains 1 through 64 Unicode scalar values when present, and is
 display-only. `endpointTicket` is at most 16 KiB. Decoders reject unknown fields, malformed
 base64url, duplicate object keys at any nesting depth, malformed Unicode scalar sequences,
-wrong secret length, a room ID mismatch, or any version other than 1. Optional fields are
+wrong secret length, a room ID mismatch, or any version other than 2. Optional fields are
 omitted rather than encoded as `null`. The Iroh binding must parse the endpoint ticket and
 confirm its endpoint ID before dialing.
 
-An invite grants full room read/write access. v1 has no member revocation. To remove a member,
+A version 1 invite comes from an app that is too old. Clients say that the other device needs
+an update instead of calling the invite damaged.
+
+An invite grants full room read/write access. v2 has no member revocation. To remove a member,
 create a new room with a new secret and invite only retained members.
 
 ## Framing and authentication
@@ -122,7 +125,7 @@ hello exchange, both peers reject every other request on that connection.
 
 ```json
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "roomId": "...",
   "requestId": "UUIDv7",
   "kind": "hello",
@@ -136,7 +139,7 @@ hello exchange, both peers reject every other request on that connection.
 The receiver verifies:
 
 1. Frame MAC and room ID.
-2. `protocolVersion == 1` and `kind == "hello"`.
+2. `protocolVersion == 2` and `kind == "hello"`.
 3. ID syntax and field limits.
 4. Parsed `endpointTicket` ID equals the authenticated Iroh connection remote ID.
 
@@ -155,7 +158,7 @@ Request:
 
 ```json
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "roomId": "...",
   "requestId": "UUIDv7",
   "kind": "inventory",
@@ -168,7 +171,7 @@ Response:
 
 ```json
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "roomId": "...",
   "requestId": "UUIDv7",
   "kind": "inventoryResult",
@@ -196,7 +199,7 @@ maximum-size records plus the response envelope:
 
 ```json
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "roomId": "...",
   "requestId": "UUIDv7",
   "kind": "operations",
@@ -208,7 +211,7 @@ Response:
 
 ```json
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "roomId": "...",
   "requestId": "UUIDv7",
   "kind": "operationsResult",
@@ -244,11 +247,16 @@ Timer, task, duration, and auto-start operation objects use the existing central
 fields documented in `web/openapi.yaml`. The Iroh wrapper adds origin `deviceId`; it is not
 inferred from the current connection because peers forward records created by other peers.
 
+A `start` operation for a focus may carry `"openEnded": true`. That focus counts on after
+`plannedDurationMs` until someone finishes or cancels it, or until the four-hour limit. The
+field is absent in every other case; `false` and `null` are invalid. Its presence changes the
+record digest.
+
 Validation retains existing ID, safe-integer, duration, phase, task-title, occurrence/HLC
 agreement, and immutable-payload rules. Peer validation does not compare `hlcWallMs` with the
 receiver's current wall clock because different receivers must accept the same immutable set.
 Room members therefore share write authority and can introduce a far-future clock; rotating
-the room is the v1 recovery mechanism for a malicious member.
+the room is the recovery mechanism for a malicious member.
 
 All domains reduce in total order:
 
@@ -264,8 +272,10 @@ does not create a shared revision.
 Genesis is one immutable record with ID `genesis` and contains the creator's validated
 canonical timer, history, tasks, durations, automatic-break preference, and maximum HLC. Its
 digest is part of every inventory. A room with a missing or conflicting genesis is invalid.
+The canonical timer and history rows may carry `"openEnded": true` and `startedAt` with the same
+meaning as in centralized sync. Absent `startedAt` means that the exact start is unknown.
 The canonical timer retains its explicit starter when present. Genesis history has no starter
-field in v1, so a later resume attributes those seeded sessions to the genesis origin device;
+field, so a later resume attributes those seeded sessions to the genesis origin device;
 all replicas use this deterministic fallback.
 
 ## Limits and errors
@@ -291,7 +301,7 @@ failures never reveal whether a room exists.
 
 - Local mutations persist first, project immediately, then signal peer sync.
 - Desktop peers listen while Iroh mode and app process are active.
-- Mobile peers listen and dial while foreground-active. v1 does not require a foreground
+- Mobile peers listen and dial while foreground-active. v2 does not require a foreground
   service or background execution entitlement.
 - Retry uses exponential backoff with jitter, capped at 60 seconds.
 - No online peer is not an error: writes remain durable and sync when another member is online.
@@ -300,8 +310,16 @@ failures never reveal whether a room exists.
 
 Iroh 1.x endpoint compatibility and this ALPN version are separate. A client may update its
 Iroh 1.x dependency without changing this protocol. Breaking application changes require a
-new ALPN suffix and invite version. Readers ignore no unknown fields in v1; additions require
-a protocol version change.
+new ALPN suffix and invite version. Readers ignore no unknown fields; additions require a
+protocol version change.
+
+Version 2 adds open-ended focus and `startedAt`. A version 1 reader rejects both fields, so
+the versions do not share a room: v2 clients do not offer or accept the version 1 ALPN, and
+every device in a room must run a v2 client. The invite prefix `pomodorough1.` and the
+`pomodorough-room-v1` and `pomodorough-iroh-frame-v1` domain strings are unchanged, so room
+IDs, stored rooms, and frame authentication stay valid.
+
+The day plan is not part of rooms. It syncs only through an account.
 
 ## Interoperability vectors
 
