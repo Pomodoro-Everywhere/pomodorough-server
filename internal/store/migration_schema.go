@@ -193,6 +193,12 @@ var incrementalMigrations = []schemaMigration{
 	}},
 	{version: 11, statements: dayStatements()},
 	{version: 12, statements: syncEventLogStatements()},
+	{version: 13, statements: []string{
+		`ALTER TABLE sync_log_state ADD COLUMN protocol INTEGER NOT NULL DEFAULT 1 CHECK(protocol IN (0, 1, 2))`,
+		// Existing v2 traffic alongside legacy writes needs reconciliation before either side can advance.
+		`UPDATE sync_log_state SET protocol = CASE WHEN (SELECT revision FROM account_state WHERE singleton=1) > 0 THEN 0 ELSE 2 END
+		 WHERE EXISTS (SELECT 1 FROM sync_device_cursors) OR log_epoch > 1 OR compacted_seq > 0`,
+	}},
 }
 
 // canonicalHLCHeadStatements add the persisted canonical HLC head. Bootstrap

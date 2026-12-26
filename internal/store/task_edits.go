@@ -37,7 +37,7 @@ type taskEditsResult[E any] struct {
 func syncTaskEdits[E any](ctx context.Context, s *Store, userID string, generation int64, edits taskEdits[E], changes []json.RawMessage, now time.Time) (taskEditsResult[E], error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (taskEditsResult[E], error) {
 		var none taskEditsResult[E]
-		tx, err := db.BeginTx(ctx, nil)
+		tx, err := beginLegacySync(ctx, db)
 		if err != nil {
 			return none, err
 		}

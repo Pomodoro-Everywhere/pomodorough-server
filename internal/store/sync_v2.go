@@ -40,6 +40,7 @@ type SyncV2Ack struct {
 }
 
 type SyncV2Request struct {
+	CutoverRevision  *int64        `json:"cutoverRevision,omitempty"`
 	DeviceID         string        `json:"deviceId"`
 	AfterSeq         int64         `json:"afterSeq"`
 	ExpectedLogEpoch int64         `json:"expectedLogEpoch,omitempty"`
@@ -116,6 +117,9 @@ func (s *Store) syncV2Locked(
 		return SyncV2Result{}, fmt.Errorf("begin sync v2: %w", err)
 	}
 	defer tx.Rollback()
+	if err := enterEventLog(ctx, tx, request.CutoverRevision, false); err != nil {
+		return SyncV2Result{}, err
+	}
 	nowMs := max(now.UTC().UnixMilli(), int64(1))
 	if err := upsertSyncV2Device(ctx, tx, request.DeviceID, nowMs); err != nil {
 		return SyncV2Result{}, err
@@ -162,6 +166,9 @@ func (s *Store) resetSyncV2Locked(
 		return SyncV2Result{}, fmt.Errorf("begin sync v2 reset: %w", err)
 	}
 	defer tx.Rollback()
+	if err := enterEventLog(ctx, tx, nil, true); err != nil {
+		return SyncV2Result{}, err
+	}
 	nowMs := max(now.UTC().UnixMilli(), int64(1))
 	result, err := executeSyncV2ResetTx(ctx, tx, request, nowMs)
 	if err != nil {

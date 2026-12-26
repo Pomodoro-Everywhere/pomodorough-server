@@ -172,7 +172,7 @@ func (s *Store) SyncForGeneration(ctx context.Context, userID string, generation
 }
 
 func (s *Store) syncLocked(ctx context.Context, db *sql.DB, userID string, request SyncRequest, now time.Time) (SyncResult, error) {
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := beginLegacySync(ctx, db)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("begin sync: %w", err)
 	}
@@ -246,7 +246,7 @@ func (s *Store) materializeProjectionForGeneration(ctx context.Context, userID s
 }
 
 func (s *Store) materializeProjectionLocked(ctx context.Context, db *sql.DB, userID string, now time.Time) (SyncResult, error) {
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := beginLegacySync(ctx, db)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("begin projection materialization: %w", err)
 	}

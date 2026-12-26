@@ -3,11 +3,12 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
 
-func TestMixedProtocolWritesAfterMigration(t *testing.T) {
+func TestCoordinatedCutoverAfterMigration(t *testing.T) {
 	ctx := context.Background()
 	s, err := New(t.TempDir())
 	if err != nil {
@@ -29,20 +30,36 @@ func TestMixedProtocolWritesAfterMigration(t *testing.T) {
 		t.Fatalf("legacy write: %v %+v", err, first.AutoStartAcknowledgements)
 	}
 	next := now.Add(time.Second)
-	result, err := s.SyncV2ForGeneration(ctx, account, 1, SyncV2Request{
+	request := SyncV2Request{
 		DeviceID: "modern-device", Push: []SyncV2Event{{
 			ID: "modern-operation", DeviceID: "modern-device", OriginSeq: 1, AtMs: next.UnixMilli(),
 			Action: json.RawMessage(`{"type":"pref.autoStart","enabled":false}`),
 		}},
-	}, next)
+	}
+	if _, err := s.SyncV2ForGeneration(ctx, account, 1, request, next); !errors.Is(err, ErrCutoverRequired) {
+		t.Fatalf("uncoordinated push: %v", err)
+	}
+	stale := first.Revision - 1
+	request.CutoverRevision = &stale
+	if _, err := s.SyncV2ForGeneration(ctx, account, 1, request, next); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale drain: %v", err)
+	}
+	request.CutoverRevision = &first.Revision
+	result, err := s.SyncV2ForGeneration(ctx, account, 1, request, next)
 	if err != nil || len(result.Acks) != 1 || result.Acks[0].Status != "accepted" {
 		t.Fatalf("modern write: %v %+v", err, result.Acks)
 	}
 	if len(result.Events) != 2 || result.Events[0].ID != "legacy-operation" {
 		t.Errorf("modern reader missing legacy write: %+v", result.Events)
 	}
-	read, err := s.Sync(ctx, db, account, SyncRequest{DeviceID: legacy.DeviceID}, next)
-	if err != nil || read.AutoStartBreaks {
-		t.Errorf("legacy reader missing modern write: enabled=%t err=%v", read.AutoStartBreaks, err)
+	if _, err := s.Sync(ctx, db, account, legacy, next); !errors.Is(err, ErrUpgradeRequired) {
+		t.Errorf("legacy retry after cutover: %v", err)
+	}
+	if _, err := s.BootstrapForGeneration(ctx, account, 1, next); !errors.Is(err, ErrUpgradeRequired) {
+		t.Errorf("cached bootstrap after cutover: %v", err)
+	}
+	retry, err := s.SyncV2ForGeneration(ctx, account, 1, request, next)
+	if err != nil || retry.HeadSeq != result.HeadSeq || len(retry.Events) != 2 || retry.Changed {
+		t.Fatalf("lost response retry: %+v %v", retry, err)
 	}
 }

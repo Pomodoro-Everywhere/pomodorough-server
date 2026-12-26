@@ -18,9 +18,14 @@ type backfillRow struct {
 	actionJSON string
 }
 
-func backfillSyncEvents(ctx context.Context, conn *sql.Conn) error {
+type backfillWriter interface {
+	queryer
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func backfillSyncEvents(ctx context.Context, conn backfillWriter) error {
 	var rows []backfillRow
-	collectors := []func(context.Context, *sql.Conn) ([]backfillRow, error){
+	collectors := []func(context.Context, queryer) ([]backfillRow, error){
 		collectTimerBackfill,
 		collectTaskBackfill,
 		collectDurationBackfill,
@@ -75,14 +80,14 @@ func preserveNonTimerHLCOrder(rows []backfillRow) {
 	}
 }
 
-func insertBackfillRows(ctx context.Context, conn *sql.Conn, rows []backfillRow) error {
+func insertBackfillRows(ctx context.Context, conn backfillWriter, rows []backfillRow) error {
 	deviceSeq := make(map[string]int64)
 	for _, row := range rows {
 		deviceSeq[row.deviceID]++
 		atMs := max(row.atMs, int64(1))
 		if _, err := conn.ExecContext(
 			ctx,
-			`INSERT OR IGNORE INTO sync_events(id, device_id, origin_seq, at_ms, action_json)
+			`INSERT INTO sync_events(id, device_id, origin_seq, at_ms, action_json)
 			 VALUES (?, ?, ?, ?, ?)`,
 			row.id, row.deviceID, deviceSeq[row.deviceID], atMs, row.actionJSON,
 		); err != nil {
@@ -92,7 +97,7 @@ func insertBackfillRows(ctx context.Context, conn *sql.Conn, rows []backfillRow)
 	return nil
 }
 
-func tableHasColumns(ctx context.Context, conn *sql.Conn, table string, required ...string) (bool, error) {
+func tableHasColumns(ctx context.Context, conn queryer, table string, required ...string) (bool, error) {
 	rows, err := conn.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
 		return false, err
@@ -120,7 +125,7 @@ func tableHasColumns(ctx context.Context, conn *sql.Conn, table string, required
 	return true, nil
 }
 
-func collectTimerBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectTimerBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "timer_commands", "id", "device_id", "timer_id", "command_type", "open_ended")
 	if err != nil || !ok {
 		return nil, err
@@ -199,7 +204,7 @@ type rawTaskBackfillOp struct {
 	atMs, hlcWallMs, hlcCounter         int64
 }
 
-func collectTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectTaskBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "task_operations", "id", "device_id", "task_id", "operation_type", "title", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -267,7 +272,7 @@ func encodeTaskBackfill(raw []rawTaskBackfillOp, titleToID map[string]string) ([
 	return out, nil
 }
 
-func collectDurationBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectDurationBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "duration_operations", "id", "device_id", "phase", "duration_ms", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -306,7 +311,7 @@ func collectDurationBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow
 	return out, rows.Err()
 }
 
-func collectAutoStartBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectAutoStartBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "auto_start_operations", "id", "device_id", "enabled", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -346,7 +351,7 @@ func collectAutoStartBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRo
 	return out, rows.Err()
 }
 
-func collectSelectedTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectSelectedTaskBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "selected_task_operations", "id", "device_id", "task_id", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -390,7 +395,7 @@ func collectSelectedTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfil
 	return out, rows.Err()
 }
 
-func collectCompletionBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectCompletionBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "task_completions", "task_id", "done", "edit_id", "updated_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -423,7 +428,7 @@ func collectCompletionBackfill(ctx context.Context, conn *sql.Conn) ([]backfillR
 	return out, rows.Err()
 }
 
-func collectPlanBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectPlanBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "task_plans", "task_id", "day", "rank", "estimate", "edit_id", "updated_at_ms")
 	if err != nil || !ok {
 		return nil, err

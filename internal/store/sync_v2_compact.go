@@ -39,6 +39,9 @@ func (s *Store) CompactSyncV2ForGeneration(
 				return 0, err
 			}
 			defer tx.Rollback()
+			if err := requireLegacy(sessionCtx, tx); err != ErrUpgradeRequired {
+				return 0, err
+			}
 			state, err := readSyncLogState(sessionCtx, tx)
 			if err != nil {
 				return 0, err

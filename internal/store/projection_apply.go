@@ -450,6 +450,9 @@ func (s *Store) bootstrapReadOnlyFast(ctx context.Context, userID string, genera
 	var matched bool
 	var fp accountFingerprint
 	_, err := withReadOnlyAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (struct{}, error) {
+		if err := requireLegacy(ctx, db); err != nil {
+			return struct{}{}, err
+		}
 		var readErr error
 		fp, readErr = readAccountFingerprint(ctx, db, s.replaceEpoch.Load())
 		if readErr != nil {
@@ -504,6 +507,9 @@ func (s *Store) historyReadOnlyFast(ctx context.Context, userID string, generati
 	var matched bool
 	var revision int64
 	_, err := withReadOnlyAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (struct{}, error) {
+		if err := requireLegacy(ctx, db); err != nil {
+			return struct{}{}, err
+		}
 		fp, readErr := readAccountFingerprint(ctx, db, s.replaceEpoch.Load())
 		if readErr != nil {
 			return struct{}{}, readErr
@@ -540,6 +546,9 @@ func (s *Store) streamRevisionReadOnlyFast(ctx context.Context, userID string, g
 	var revision int64
 	var ready bool
 	_, err := withReadOnlyAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (struct{}, error) {
+		if err := requireLegacy(ctx, db); err != nil {
+			return struct{}{}, err
+		}
 		var readErr error
 		revision, ready, readErr = checkStreamRevisionStable(ctx, db, now)
 		return struct{}{}, readErr

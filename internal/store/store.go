@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	schemaVersion   = 12
+	schemaVersion   = 13
 	MaxSafeRevision = int64(9_007_199_254_740_991)
 )
 

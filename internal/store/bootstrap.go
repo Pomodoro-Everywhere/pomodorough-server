@@ -67,7 +67,7 @@ func (s *Store) resolveBootstrapLocked(ctx context.Context, db *sql.DB, userID s
 	if err != nil {
 		return SyncResult{}, err
 	}
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := beginLegacySync(ctx, db)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("begin bootstrap resolution: %w", err)
 	}
