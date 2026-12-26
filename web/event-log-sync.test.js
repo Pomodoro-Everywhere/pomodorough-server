@@ -22,6 +22,20 @@ test("web sync v2: partial reset preserves origin and waits for delivery evidenc
   assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
 });
 
+test("epoch replacement rejects unsent writes and restarts the origin across pages", () => {
+  const state = eventLogSync.createEmptyState("web");
+  const record = () => eventLogSync.recordLocalAction(state, { type: "pref.autoStart", enabled: true }, 1_766_728_800_000);
+  const first = record();
+  const inflight = record();
+  const result = eventLogSync.applySyncResponse(state, {
+    reset: true, logEpoch: 2, hasMore: true, headSeq: 2, acks: [{ id: first.id, status: "rejected" }],
+  });
+  assert.deepEqual(result.rejected.map(ack => ack.id), [first.id, inflight.id]);
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
+  eventLogSync.applySyncResponse(state, { logEpoch: 2, hasMore: false });
+  assert.equal(record().originSeq, 1);
+});
+
 function loadWasmCore() {
   const wasmPath = path.resolve(__dirname, "./pomodorough_core.wasm");
   const bytes = fs.readFileSync(wasmPath);
