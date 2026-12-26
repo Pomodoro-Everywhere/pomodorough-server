@@ -340,15 +340,8 @@
   }
 
   function install(view) {
-    const { document, elements, state, syncStorage } = view;
+    const { document, elements } = view;
     const ui = { range: "day", anchor: new Date(), selectedIndex: 0, lastPeaks: [], lastSpans: [] };
-    const renderStrip = () => {
-      const svg = elements.todayMountainsSvg || document?.getElementById?.("todayMountainsSvg");
-      if (!svg) return;
-      const now = new Date();
-      const result = callCoreLandscape(syncStorage, buildSpans("day", now).spans, state.history);
-      if (result) drawLandscapeSvg(document, svg, result, now.getTime());
-    };
     const actions = {
       renderScreen: () => renderMountainsView(view, ui, actions),
       selectPeak: (index, focusTarget) => {
@@ -373,7 +366,7 @@
     };
     wireControls(elements, ui, actions);
     return Object.freeze({
-      render() { renderStrip(); actions.renderScreen(); },
+      render() { actions.renderScreen(); },
       setRange(range, anchor) {
         if (RANGES.includes(range)) ui.range = range;
         if (anchor instanceof Date) ui.anchor = anchor;

@@ -72,15 +72,15 @@ test("SVG ridges draw straight-line polygons far then near directly from Core 0.
     spans: mountainsView.buildSpans("day", now).spans.map(({ start, end }) => ({ start, end })),
     history: current.state.history
   });
-  for (const svg of [current.elements.mountainsRidge, current.elements.todayMountainsSvg]) {
-    const polys = [...svg.querySelectorAll("polygon")];
-    assert.equal(polys.length, 2, "far and near polygons only");
-    assert.equal(polys[0].getAttribute("class"), "ridge-far", "far drawn first");
-    assert.equal(polys[1].getAttribute("class"), "ridge-near", "near drawn second");
-    assert.equal(polys[0].getAttribute("points"), mountainsView.polygonPoints(expected.far));
-    assert.equal(polys[1].getAttribute("points"), mountainsView.polygonPoints(expected.near));
-    assert.equal(svg.querySelectorAll("path").length, 0, "no curved bezier smoothing paths");
-  }
+  assert.equal(current.elements.todayMountainsSvg, undefined, "Today screen has no mountains strip");
+  const svg = current.elements.mountainsRidge;
+  const polys = [...svg.querySelectorAll("polygon")];
+  assert.equal(polys.length, 2, "far and near polygons only");
+  assert.equal(polys[0].getAttribute("class"), "ridge-far", "far drawn first");
+  assert.equal(polys[1].getAttribute("class"), "ridge-near", "near drawn second");
+  assert.equal(polys[0].getAttribute("points"), mountainsView.polygonPoints(expected.far));
+  assert.equal(polys[1].getAttribute("points"), mountainsView.polygonPoints(expected.near));
+  assert.equal(svg.querySelectorAll("path").length, 0, "no curved bezier smoothing paths");
 });
 
 test("peak selection by tap and arrow keys updates card and accessible list, and span taps drill down", async (t) => {

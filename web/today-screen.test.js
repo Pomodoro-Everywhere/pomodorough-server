@@ -93,24 +93,73 @@ test("Today separates Today, Later with quiet future day, and collapsible N done
   await waitFor(() => current.elements.taskList.querySelectorAll(".task-row").length === 3, "planned from later");
 });
 
-test("navigation opens Mountains and Settings from Today and removes old tab bar", async (t) => {
+test("header tabs switch between Today and Mountains, Settings keeps back bar, and Today has no mountains strip", async (t) => {
   const current = await viewFixture(t);
   current.view.setupScreenNavigation();
   current.view.setupSettingsEvents();
   assert.equal(current.document.querySelector(".screen-nav"), null, "old 3-tab bar is removed");
+  assert.equal(current.document.getElementById("todayMountainsStrip"), null, "mountains strip removed from Today");
+  assert.equal(current.document.getElementById("todayMountainsSvg"), null, "mountains strip SVG removed from Today");
   assert.equal(current.elements.todayScreen.hidden, false);
-  current.elements.todayMountainsStrip.click();
+  assert.equal(current.elements.todayTab.getAttribute("aria-selected"), "true");
+  assert.equal(current.elements.mountainsTab.getAttribute("aria-selected"), "false");
+  assert.equal(current.elements.todayBar.hidden, false);
+  assert.equal(current.elements.subScreenBar.hidden, true);
+
+  current.elements.mountainsTab.click();
   assert.equal(current.elements.mountainsScreen.hidden, false);
   assert.equal(current.elements.todayScreen.hidden, true);
-  current.elements.backToToday.click();
+  assert.equal(current.elements.todayBar.hidden, false, "header tabs remain visible on Mountains");
+  assert.equal(current.elements.todayDate.hidden, true, "Today date hides on Mountains");
+  assert.equal(current.elements.subScreenBar.hidden, true);
+  assert.equal(current.elements.mountainsTab.getAttribute("aria-selected"), "true");
+  assert.equal(current.elements.todayTab.getAttribute("aria-selected"), "false");
+
+  current.elements.mountainsTab.dispatchEvent(new current.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
   assert.equal(current.elements.todayScreen.hidden, false);
+  assert.equal(current.elements.todayTab.getAttribute("aria-selected"), "true");
+  assert.equal(current.elements.todayDate.hidden, false);
+
   current.elements.settingsButton.click();
   assert.equal(current.elements.settingsScreen.hidden, false);
+  assert.equal(current.elements.todayBar.hidden, true);
+  assert.equal(current.elements.subScreenBar.hidden, false);
   assert.ok(current.elements.settingsScreen.contains(current.elements.syncSettings));
   assert.ok(current.elements.settingsScreen.contains(current.document.getElementById("flowMode")));
+  current.elements.backToToday.click();
+  assert.equal(current.elements.todayScreen.hidden, false);
 });
 
-test("above-the-fold proof: on 390x844 with default text, BOTH the dial AND first planned task are visible without scrolling", async (t) => {
+test("current task name renders inside the dial in the lower band with ellipsis styling", async (t) => {
+  const current = await viewFixture(t);
+  const dial = current.elements.dial;
+  const runningTask = current.document.getElementById("runningTask");
+  assert.ok(dial.contains(runningTask), "runningTask lives inside #dial");
+  assert.equal(runningTask.classList.contains("dial-task"), true);
+  assert.equal(await current.use.addTask("Quarterly review"), true);
+  await settle();
+  current.view.renderTimer();
+  assert.equal(runningTask.textContent, "Quarterly review", "selected focus task appears inside dial");
+  assert.equal(await current.use.issueCommand("start"), true);
+  await settle();
+  current.view.renderTimer();
+  assert.equal(runningTask.textContent, "Quarterly review", "running focus task appears inside dial");
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  assert.match(css, /\.dial-task\s*\{[^}]*position:\s*absolute/);
+  assert.match(css, /\.dial-task\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(css, /\.dial-task\s*\{[^}]*white-space:\s*nowrap/);
+});
+
+test("timer controls sit beside the dial in landscape and below in portrait", () => {
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  assert.match(css, /\.today-now \.timer-stage\s*\{[^}]*flex-direction:\s*column/);
+  const sideBySide = /@media\s*\(orientation:\s*landscape\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  assert.ok(sideBySide, "landscape side-by-side media query exists");
+  assert.match(sideBySide[1], /\.today-now \.timer-stage\s*\{[^}]*display:\s*grid/);
+  assert.match(sideBySide[1], /\.today-now \.action-bank\s*\{[^}]*flex-direction:\s*column/);
+});
+
+test("above-the-fold proof: portrait stacks buttons below dial and landscape places them beside dial", async (t) => {
   let playwright;
   try { playwright = require("playwright"); }
   catch { return t.skip("playwright unavailable"); }
@@ -132,19 +181,40 @@ test("above-the-fold proof: on 390x844 with default text, BOTH the dial AND firs
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   await page.goto(`http://127.0.0.1:${port}/app?local=1`);
-  await page.waitForSelector("#typedStartInput:not([disabled])");
+  await page.waitForSelector("#typedStartToggle:not([disabled])");
+  assert.equal(await page.locator("#typedStartForm").isHidden(), true, "typed start starts collapsed");
+  await page.click("#typedStartToggle");
   await page.fill("#typedStartInput", "+ Taxes 2026");
   await page.press("#typedStartInput", "Enter");
   await page.waitForSelector("#taskList .task-row", { timeout: 5000 }).catch((err) => {
     throw new Error(`${err.message} | pageerrors=${JSON.stringify(errors)}`);
   });
-  const boxes = await page.evaluate(() => {
+  assert.equal(await page.locator("#typedStartForm").isHidden(), true, "typed start collapses after submit");
+  const portrait = await page.evaluate(() => {
     const dial = document.getElementById("dial").getBoundingClientRect();
+    const controls = document.querySelector(".timer-controls").getBoundingClientRect();
     const task = document.querySelector("#taskList .task-row").getBoundingClientRect();
-    return { dial: { top: dial.top, bottom: dial.bottom }, task: { top: task.top, bottom: task.bottom }, scrollY: window.scrollY };
+    return { dial, controls, task, scrollY: window.scrollY };
   });
-  assert.equal(boxes.scrollY, 0, "no scrolling");
-  assert.equal((await page.locator("#dial").boundingBox()).width, 390 - 2 * 16);
-  assert.ok(boxes.dial.top >= 0 && boxes.dial.bottom <= 844, `dial fits above fold: ${JSON.stringify(boxes.dial)}`);
-  assert.ok(boxes.task.top >= 0 && boxes.task.bottom <= 844, `first planned task fits above fold: ${JSON.stringify(boxes.task)}`);
+  assert.equal(portrait.scrollY, 0, "no scrolling");
+  assert.equal(portrait.dial.width, 390 - 2 * 16);
+  assert.ok(portrait.controls.top >= portrait.dial.bottom - 1, "controls sit below dial on narrow portrait");
+  assert.ok(portrait.dial.top >= 0 && portrait.dial.bottom <= 844, `dial fits above fold: ${JSON.stringify(portrait.dial)}`);
+  assert.ok(portrait.task.top >= 0 && portrait.task.bottom <= 844, `first planned task fits above fold: ${JSON.stringify(portrait.task)}`);
+
+  await page.setViewportSize({ width: 640, height: 760 });
+  const mediumPortrait = await page.evaluate(() => {
+    const dial = document.getElementById("dial").getBoundingClientRect();
+    const controls = document.querySelector(".timer-controls").getBoundingClientRect();
+    return { dial, controls };
+  });
+  assert.ok(mediumPortrait.controls.top >= mediumPortrait.dial.bottom - 1, `controls sit below dial on portrait 640x760: ${JSON.stringify(mediumPortrait)}`);
+
+  await page.setViewportSize({ width: 960, height: 640 });
+  const landscape = await page.evaluate(() => {
+    const dial = document.getElementById("dial").getBoundingClientRect();
+    const controls = document.querySelector(".timer-controls").getBoundingClientRect();
+    return { dial, controls };
+  });
+  assert.ok(landscape.controls.left >= landscape.dial.right - 1, `controls sit beside dial on landscape 960x640: ${JSON.stringify(landscape)}`);
 });

@@ -13,8 +13,9 @@
   }
 
   const SINGLE_ELEMENT_IDS = Object.freeze([
-    "todayBar", "todayTitle", "todayDate", "subScreenBar", "backToToday", "subScreenTitle",
-    "todayScreen", "mountainsScreen", "settingsScreen", "todayMountainsStrip", "todayMountainsSvg",
+    "todayBar", "todayTitle", "todayDate", "todayTab", "mountainsTab", "subScreenBar", "backToToday", "subScreenTitle",
+    "todayScreen", "mountainsScreen", "settingsScreen",
+    "typedStartToggle", "typedStartForm", "typedStartInput", "typedStartClose",
     "finishedSection", "showEarlierSessions", "finishedList", "nowLine", "todayTasks",
     "todayPlanSection", "laterPlanSection", "laterTaskList", "donePlanSection", "doneTaskList",
     "mountainsSubtitle", "mountainsPrev", "mountainsNext", "mountainsRange", "mountainsRidge",

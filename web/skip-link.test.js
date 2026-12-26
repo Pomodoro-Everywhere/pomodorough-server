@@ -79,6 +79,6 @@ test("R43-S07 skip preserves Today/Mountains/Settings navigation after repeated 
     f.view.renderScreens();
     assert.equal(f.document.activeElement, f.elements["timer-workbench"]);
   }
-  f.elements.todayMountainsStrip.click();
+  f.elements.mountainsTab.click();
   assertScreen(f, "mountains");
 });

@@ -276,7 +276,7 @@ test("an oversized active dock follows Mountains and hands focus back on expiry"
   forceDisplayStatus(current, "completed");
   current.view.render();
   assert.equal(timerDock.hidden, true);
-  assert.equal(current.document.activeElement.id, "backToToday");
+  assert.equal(current.document.activeElement.id, "mountainsTab");
 });
 
 test("the Mountains screen hides an idle inline dock and returns it to the bottom edge", async (t) => {

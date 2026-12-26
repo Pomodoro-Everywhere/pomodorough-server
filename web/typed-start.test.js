@@ -122,3 +122,49 @@ test("periodic renderTimer ticks keep typed-start match buttons and focus intact
   assert.equal(matches.querySelector(".typed-start-match"), firstButton, "button DOM node reused across ticks");
   assert.equal(current.document.activeElement, firstButton, "keyboard focus preserved across ticks");
 });
+
+test("typed start starts collapsed behind trigger button, opens/focuses on click, and collapses on Escape, close, or valid submit", async (t) => {
+  const current = await viewFixture(t);
+  const toggle = current.document.getElementById("typedStartToggle");
+  const form = current.document.getElementById("typedStartForm");
+  const input = current.document.getElementById("typedStartInput");
+  const close = current.document.getElementById("typedStartClose");
+  const preview = current.document.getElementById("typedStartPreview");
+
+  assert.equal(form.hidden, true, "starts collapsed");
+  assert.equal(toggle.hidden, false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(toggle.textContent, "Type to start");
+
+  toggle.click();
+  assert.equal(form.hidden, false);
+  assert.equal(toggle.hidden, true);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(current.document.activeElement, input, "opening focuses input");
+
+  input.value = "pause";
+  input.dispatchEvent(new current.window.Event("input"));
+  form.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  assert.equal(form.hidden, false, "invalid command stays open to show error");
+  assert.equal(preview.textContent, "No timer is running.");
+
+  input.dispatchEvent(new current.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  assert.equal(form.hidden, true, "Escape collapses form");
+  assert.equal(toggle.hidden, false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(input.value, "");
+  assert.equal(current.document.activeElement, toggle, "Escape returns focus to trigger");
+
+  toggle.click();
+  close.click();
+  assert.equal(form.hidden, true, "close button collapses form");
+  assert.equal(current.document.activeElement, toggle);
+
+  toggle.click();
+  input.value = "+ Draft report";
+  input.dispatchEvent(new current.window.Event("input"));
+  form.dispatchEvent(new current.window.Event("submit", { cancelable: true }));
+  await waitFor(() => form.hidden === true, "valid submit collapses form");
+  assert.equal(toggle.hidden, false);
+  assert.equal(input.value, "");
+});

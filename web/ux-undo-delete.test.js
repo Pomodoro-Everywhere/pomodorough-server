@@ -62,7 +62,7 @@ test("Dismiss completes the delete with the record the timeout used to send", as
   assert.deepEqual(current.state.tasks, []);
   assert.equal(current.elements.undoToast.hidden, true);
   assert.equal(current.elements.undoToastHint.textContent, "");
-  assert.equal(current.document.activeElement, current.elements.typedStartInput);
+  assert.equal(current.document.activeElement, current.elements.typedStartToggle);
   assert.equal(await current.view.dismissTaskDeletion(), false, "a second Dismiss sends nothing");
   assert.equal(current.deletes.length, 1);
 });
