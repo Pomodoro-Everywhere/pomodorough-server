@@ -222,25 +222,21 @@ func collectTaskBackfill(ctx context.Context, conn queryer) ([]backfillRow, erro
 		return nil, fmt.Errorf("query task_operations backfill: %w", err)
 	}
 	defer rows.Close()
-	titleToID := make(map[string]string)
 	var raw []rawTaskBackfillOp
 	for rows.Next() {
 		var item rawTaskBackfillOp
 		if err := rows.Scan(&item.id, &item.deviceID, &item.taskID, &item.opType, &item.title, &item.atMs, &item.hlcWallMs, &item.hlcCounter); err != nil {
 			return nil, fmt.Errorf("scan task backfill: %w", err)
 		}
-		if item.opType == "upsert" {
-			titleToID[item.title] = item.taskID
-		}
 		raw = append(raw, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return encodeTaskBackfill(raw, titleToID)
+	return encodeTaskBackfill(ctx, raw)
 }
 
-func encodeTaskBackfill(raw []rawTaskBackfillOp, titleToID map[string]string) ([]backfillRow, error) {
+func encodeTaskBackfill(ctx context.Context, raw []rawTaskBackfillOp) ([]backfillRow, error) {
 	out := make([]backfillRow, 0, len(raw))
 	for _, item := range raw {
 		action := map[string]any{"taskId": item.taskID}
@@ -249,15 +245,21 @@ func encodeTaskBackfill(raw []rawTaskBackfillOp, titleToID map[string]string) ([
 			action["type"] = "task.upsert"
 			action["title"] = item.title
 		case "rename":
-			if newID, ok := titleToID[item.title]; ok && newID != item.taskID {
-				action["type"] = "task.rename"
-				action["newTaskId"] = newID
-				action["title"] = item.title
-			} else {
-				action["type"] = "task.delete"
+			var destination struct {
+				ID        string `json:"id"`
+				Title     string `json:"title"`
+				UTF8Bytes int    `json:"utf8Bytes"`
 			}
-		default:
+			if err := callAccountSharedCore(ctx, "task.identity.v1", map[string]string{"title": item.title}, &destination); err != nil {
+				return nil, fmt.Errorf("resolve rename destination: %w", err)
+			}
+			action["type"] = "task.rename"
+			action["newTaskId"] = destination.ID
+			action["title"] = destination.Title
+		case "delete":
 			action["type"] = "task.delete"
+		default:
+			return nil, fmt.Errorf("unknown legacy task operation %q", item.opType)
 		}
 		encoded, err := json.Marshal(action)
 		if err != nil {
