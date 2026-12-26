@@ -100,9 +100,10 @@
   function applySyncResponse(state, response, coreCall = null) {
     const rejected = [];
     if (response.reset) {
-      state.nextOriginSeq = 1;
+      if (!response.hasMore) state.nextOriginSeq = 1;
       state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
       state.syncedEvents = {};
+      pruneCoveredEvents(state);
       state.logEpoch = Number(response.logEpoch || state.logEpoch);
       state.lastSeq = Number(response.baseSeq || 0);
     } else if (response.snapshot != null) {
@@ -119,6 +120,10 @@
     }
     for (const ev of response.events || []) {
       state.syncedEvents[ev.id] = cloneJson(ev);
+      const pending = state.pendingEvents[ev.id];
+      if (pending && pending.deviceId === ev.deviceId && pending.originSeq === ev.originSeq) {
+        delete state.pendingEvents[ev.id];
+      }
       if (ev.seq > state.lastSeq) state.lastSeq = ev.seq;
       if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
     }
@@ -130,8 +135,10 @@
           state.syncedEvents[ack.id] = cloneJson(pending);
         }
       }
-      delete state.pendingEvents[ack.id];
-      if (ack.status === "rejected") rejected.push(ack);
+      if (ack.status === "rejected") {
+        delete state.pendingEvents[ack.id];
+        rejected.push(ack);
+      }
     }
     advanceNextOriginSeq(state);
     return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
