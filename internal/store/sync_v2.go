@@ -18,6 +18,11 @@ const (
 	syncV2MaxSkewMs    = int64(5 * 60 * 1000)
 )
 
+var (
+	ErrInvalidSyncV2Request = errors.New("invalid sync v2 request")
+	ErrSyncV2EpochMismatch  = errors.New("sync v2 log epoch mismatch")
+)
+
 type SyncV2Event struct {
 	Seq       int64           `json:"seq,omitempty"`
 	ID        string          `json:"id"`
@@ -43,8 +48,9 @@ type SyncV2Request struct {
 }
 
 type SyncV2ResetRequest struct {
-	DeviceID string        `json:"deviceId"`
-	Push     []SyncV2Event `json:"push"`
+	DeviceID         string        `json:"deviceId"`
+	ExpectedLogEpoch int64         `json:"expectedLogEpoch,omitempty"`
+	Push             []SyncV2Event `json:"push"`
 }
 
 type SyncV2Result struct {
@@ -118,13 +124,19 @@ func (s *Store) syncV2Locked(
 	if err != nil {
 		return SyncV2Result{}, err
 	}
-	acks, changed, err := appendSyncV2Events(ctx, tx, state, request.Push, nowMs)
-	if err != nil {
-		return SyncV2Result{}, err
-	}
-	state, err = maybeCompactSyncEventsTx(ctx, tx, state, nowMs, policy)
-	if err != nil {
-		return SyncV2Result{}, err
+	var acks []SyncV2Ack
+	var changed bool
+	if request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch {
+		acks = rejectPushedForEpochMismatch(request.Push)
+	} else {
+		acks, changed, err = appendSyncV2Events(ctx, tx, state, request.DeviceID, request.Push, nowMs)
+		if err != nil {
+			return SyncV2Result{}, err
+		}
+		state, err = maybeCompactSyncEventsTx(ctx, tx, state, nowMs, policy)
+		if err != nil {
+			return SyncV2Result{}, err
+		}
 	}
 	result, err := buildSyncV2Result(ctx, tx, state, request, acks, changed, nowMs)
 	if err != nil {
@@ -142,8 +154,8 @@ func (s *Store) resetSyncV2Locked(
 	request SyncV2ResetRequest,
 	now time.Time,
 ) (SyncV2Result, error) {
-	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || len(request.Push) > maxSyncV2Push {
-		return SyncV2Result{}, errors.New("invalid sync v2 reset request")
+	if err := validateSyncV2ResetRequest(request); err != nil {
+		return SyncV2Result{}, err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -151,18 +163,42 @@ func (s *Store) resetSyncV2Locked(
 	}
 	defer tx.Rollback()
 	nowMs := max(now.UTC().UnixMilli(), int64(1))
+	result, err := executeSyncV2ResetTx(ctx, tx, request, nowMs)
+	if err != nil {
+		return SyncV2Result{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return SyncV2Result{}, fmt.Errorf("commit sync v2 reset: %w", err)
+	}
+	return result, nil
+}
+
+func executeSyncV2ResetTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	request SyncV2ResetRequest,
+	nowMs int64,
+) (SyncV2Result, error) {
 	state, err := readSyncLogState(ctx, tx)
 	if err != nil {
+		return SyncV2Result{}, err
+	}
+	if request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch {
+		return SyncV2Result{}, ErrSyncV2EpochMismatch
+	}
+	if err := validateResetReplacementPush(ctx, request.DeviceID, request.Push, nowMs); err != nil {
 		return SyncV2Result{}, err
 	}
 	nextEpoch := state.logEpoch + 1
 	if err := clearSyncLogForReset(ctx, tx, nextEpoch); err != nil {
 		return SyncV2Result{}, err
 	}
-	freshState := syncLogStateRow{logEpoch: nextEpoch}
-	acks, _, err := appendSyncV2Events(ctx, tx, freshState, request.Push, nowMs)
+	acks, _, err := appendSyncV2Events(ctx, tx, syncLogStateRow{logEpoch: nextEpoch}, request.DeviceID, request.Push, nowMs)
 	if err != nil {
 		return SyncV2Result{}, err
+	}
+	if hasRejectedSyncV2Ack(acks) {
+		return SyncV2Result{}, fmt.Errorf("%w: reset replacement event rejected", ErrInvalidSyncV2Request)
 	}
 	headSeq, err := readSyncHeadSeq(ctx, tx, 0)
 	if err != nil {
@@ -170,9 +206,6 @@ func (s *Store) resetSyncV2Locked(
 	}
 	if err := updateDeviceCursor(ctx, tx, request.DeviceID, headSeq, nowMs); err != nil {
 		return SyncV2Result{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return SyncV2Result{}, fmt.Errorf("commit sync v2 reset: %w", err)
 	}
 	return SyncV2Result{
 		ServerTimeMs: nowMs, LogEpoch: nextEpoch, Reset: true, HeadSeq: headSeq,
@@ -195,19 +228,66 @@ func clearSyncLogForReset(ctx context.Context, tx *sql.Tx, nextEpoch int64) erro
 }
 
 func validateSyncV2Request(request SyncV2Request) error {
-	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 {
-		return errors.New("invalid deviceId")
+	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
+		return fmt.Errorf("%w: invalid deviceId", ErrInvalidSyncV2Request)
 	}
 	if request.AfterSeq < 0 || request.AfterSeq > MaxSafeRevision {
-		return errors.New("invalid afterSeq")
+		return fmt.Errorf("%w: invalid afterSeq", ErrInvalidSyncV2Request)
 	}
 	if request.ExpectedLogEpoch < 0 || request.ExpectedLogEpoch > MaxSafeRevision {
-		return errors.New("invalid expectedLogEpoch")
+		return fmt.Errorf("%w: invalid expectedLogEpoch", ErrInvalidSyncV2Request)
 	}
 	if len(request.Push) > maxSyncV2Push {
-		return errors.New("push batch exceeds limit")
+		return fmt.Errorf("%w: push batch exceeds limit", ErrInvalidSyncV2Request)
 	}
 	return nil
+}
+
+func validateSyncV2ResetRequest(request SyncV2ResetRequest) error {
+	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
+		return fmt.Errorf("%w: invalid deviceId", ErrInvalidSyncV2Request)
+	}
+	if request.ExpectedLogEpoch < 0 || request.ExpectedLogEpoch > MaxSafeRevision {
+		return fmt.Errorf("%w: invalid expectedLogEpoch", ErrInvalidSyncV2Request)
+	}
+	if len(request.Push) > maxSyncV2Push {
+		return fmt.Errorf("%w: push batch exceeds limit", ErrInvalidSyncV2Request)
+	}
+	return nil
+}
+
+func rejectPushedForEpochMismatch(events []SyncV2Event) []SyncV2Ack {
+	acks := make([]SyncV2Ack, 0, len(events))
+	for _, ev := range events {
+		acks = append(acks, SyncV2Ack{ID: ev.ID, Status: "rejected", Reason: "log epoch mismatch"})
+	}
+	return acks
+}
+
+func validateResetReplacementPush(ctx context.Context, requestDeviceID string, events []SyncV2Event, nowMs int64) error {
+	for _, ev := range events {
+		canonicalAction, reason := validateSyncV2Event(requestDeviceID, ev, nowMs)
+		if reason != "" {
+			return fmt.Errorf("%w: %s", ErrInvalidSyncV2Request, reason)
+		}
+		coreReason, err := validateSyncV2EventViaCore(ctx, ev, canonicalAction, nowMs)
+		if err != nil {
+			return err
+		}
+		if coreReason != "" {
+			return fmt.Errorf("%w: %s", ErrInvalidSyncV2Request, coreReason)
+		}
+	}
+	return nil
+}
+
+func hasRejectedSyncV2Ack(acks []SyncV2Ack) bool {
+	for _, ack := range acks {
+		if ack.Status == "rejected" {
+			return true
+		}
+	}
+	return false
 }
 
 func upsertSyncV2Device(ctx context.Context, tx *sql.Tx, deviceID string, nowMs int64) error {
@@ -234,6 +314,7 @@ func appendSyncV2Events(
 	ctx context.Context,
 	tx *sql.Tx,
 	state syncLogStateRow,
+	requestDeviceID string,
 	events []SyncV2Event,
 	nowMs int64,
 ) ([]SyncV2Ack, bool, error) {
@@ -241,7 +322,7 @@ func appendSyncV2Events(
 	acks := make([]SyncV2Ack, 0, len(events))
 	changed := false
 	for _, ev := range events {
-		ack, inserted, err := appendSingleSyncV2Event(ctx, tx, compactedClock, ev, nowMs)
+		ack, inserted, err := appendSingleSyncV2Event(ctx, tx, compactedClock, requestDeviceID, ev, nowMs)
 		if err != nil {
 			return nil, false, err
 		}
@@ -257,10 +338,11 @@ func appendSingleSyncV2Event(
 	ctx context.Context,
 	tx *sql.Tx,
 	compactedClock map[string]int64,
+	requestDeviceID string,
 	ev SyncV2Event,
 	nowMs int64,
 ) (SyncV2Ack, bool, error) {
-	canonicalAction, reason := validateSyncV2Event(ev, nowMs)
+	canonicalAction, reason := validateSyncV2Event(requestDeviceID, ev, nowMs)
 	if reason != "" {
 		return SyncV2Ack{ID: ev.ID, Status: "rejected", Reason: reason}, false, nil
 	}
@@ -280,7 +362,9 @@ func appendSingleSyncV2Event(
 	} else if conflict {
 		return SyncV2Ack{ID: ev.ID, Status: "rejected", Reason: "conflicting device origin sequence"}, false, nil
 	}
-	if reason := validateSyncV2EventViaCore(ctx, ev, canonicalAction, nowMs); reason != "" {
+	if reason, err := validateSyncV2EventViaCore(ctx, ev, canonicalAction, nowMs); err != nil {
+		return SyncV2Ack{}, false, err
+	} else if reason != "" {
 		return SyncV2Ack{ID: ev.ID, Status: "rejected", Reason: reason}, false, nil
 	}
 	res, err := tx.ExecContext(
@@ -298,10 +382,13 @@ func appendSingleSyncV2Event(
 	return SyncV2Ack{ID: ev.ID, Status: "accepted", Seq: seq}, true, nil
 }
 
-func validateSyncV2Event(ev SyncV2Event, nowMs int64) (string, string) {
+func validateSyncV2Event(requestDeviceID string, ev SyncV2Event, nowMs int64) (string, string) {
 	if len(ev.ID) < 1 || len(ev.ID) > 128 || len(ev.DeviceID) < 1 || len(ev.DeviceID) > 128 ||
 		strings.TrimSpace(ev.ID) != ev.ID || strings.TrimSpace(ev.DeviceID) != ev.DeviceID {
 		return "", "invalid event identity"
+	}
+	if ev.DeviceID != requestDeviceID {
+		return "", "event deviceId does not match request deviceId"
 	}
 	if ev.OriginSeq < 1 || ev.OriginSeq > MaxSafeRevision {
 		return "", "invalid originSeq"
@@ -324,7 +411,7 @@ func validateSyncV2Event(ev SyncV2Event, nowMs int64) (string, string) {
 	return string(normalized), ""
 }
 
-func validateSyncV2EventViaCore(ctx context.Context, ev SyncV2Event, canonicalAction string, nowMs int64) string {
+func validateSyncV2EventViaCore(ctx context.Context, ev SyncV2Event, canonicalAction string, nowMs int64) (string, error) {
 	candidate := SyncV2Event{
 		ID:        ev.ID,
 		DeviceID:  ev.DeviceID,
@@ -338,9 +425,13 @@ func validateSyncV2EventViaCore(ctx context.Context, ev SyncV2Event, canonicalAc
 	}
 	var out json.RawMessage
 	if err := callAccountSharedCore(ctx, "eventLog.reduce.v1", payload, &out); err != nil {
-		return err.Error()
+		var rejection *coreRejection
+		if errors.As(err, &rejection) {
+			return rejection.reason, nil
+		}
+		return "", err
 	}
-	return ""
+	return "", nil
 }
 
 func findSyncEventByID(ctx context.Context, tx *sql.Tx, id string) (SyncV2Event, bool, error) {

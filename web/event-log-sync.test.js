@@ -130,9 +130,61 @@ test("web sync v2: hydration advances nextOriginSeq and compactedAtMs, reset res
     baseSeq: 0,
     hasMore: false,
     snapshot: null,
-    acks: [{ id: evAfterHydrate.id, status: "accepted" }],
+    acks: [{ id: evAfterHydrate.id, status: "rejected", reason: "log epoch mismatch" }],
     events: []
   });
   const evAfterReset = eventLogSync.recordLocalAction(rehydrated, { type: "pref.autoStart", enabled: false }, baseMs + 200_000);
   assert.equal(evAfterReset.originSeq, 1);
+});
+
+test("web sync v2: caps push at 500, retains accepted pending across pages, preserves peer-only state", () => {
+  const coreCall = loadWasmCore();
+  const baseMs = 1_766_728_800_000;
+  const st = eventLogSync.createEmptyState("web-cap");
+  for (let i = 0; i < 505; i += 1) {
+    eventLogSync.recordLocalAction(st, { type: "pref.autoStart", enabled: i % 2 === 0 }, baseMs + i);
+  }
+  const req = eventLogSync.buildSyncRequest(st);
+  assert.equal(req.push.length, 500);
+
+  // T13: Peer Iroh snapshot covering web-cap up to 505 must NOT drop pending server uploads!
+  eventLogSync.applyIrohDelta(
+    coreCall,
+    st,
+    {
+      type: "event_log_delta",
+      roomId: "r",
+      deviceId: "peer-1",
+      snapshot: { version: 1, compactedAtMs: baseMs + 1000, vectorClock: { "web-cap": 505 } },
+      events: [],
+      vectorClock: { "web-cap": 505 },
+      compactedClock: { "web-cap": 505 }
+    },
+    baseMs + 1000
+  );
+  assert.equal(eventLogSync.buildSyncRequest(st).push.length, 500);
+
+  // T11 + T12: Paginated non-reset response keeps accepted pending event locally and preserves peer-only synced event.
+  const b = eventLogSync.createEmptyState("web-b");
+  const peerOnlyEv = { id: "peer-only", deviceId: "peer-a", originSeq: 1, atMs: baseMs + 10, action: { type: "pref.autoStart", enabled: true } };
+  b.syncedEvents[peerOnlyEv.id] = peerOnlyEv;
+  const ownEv = eventLogSync.recordLocalAction(b, { type: "pref.duration", phase: "focus", durationMs: 1_800_000 }, baseMs + 20);
+  eventLogSync.applySyncResponse(
+    b,
+    {
+      serverTimeMs: baseMs + 30,
+      logEpoch: 1,
+      reset: false,
+      headSeq: 4,
+      baseSeq: 2,
+      hasMore: true,
+      snapshot: { version: 1, compactedAtMs: baseMs + 5, vectorClock: { "other-dev": 2 } },
+      acks: [{ id: ownEv.id, status: "accepted", seq: 4 }],
+      events: []
+    },
+    coreCall
+  );
+  assert.equal(b.lastSeq, 2);
+  assert.ok(b.syncedEvents["peer-only"]);
+  assert.ok(b.syncedEvents[ownEv.id]);
 });

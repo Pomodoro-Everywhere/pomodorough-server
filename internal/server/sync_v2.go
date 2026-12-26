@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -23,16 +24,8 @@ func (s *Server) handleSyncV2(w http.ResponseWriter, r *http.Request, identity p
 		return
 	}
 	result, err := s.store.SyncV2ForGeneration(r.Context(), identity.UserID, identity.Generation, request, time.Now())
-	if isUnauthorized(err) {
-		writeAPIError(w, r, http.StatusUnauthorized, "unauthorized")
+	if s.writeSyncV2Error(w, r, err) {
 		return
-	}
-	if err != nil {
-		s.writeSyncMutationError(w, r, err)
-		return
-	}
-	if result.Changed {
-		s.hub.publish(identity.UserID, identity.Generation, result.HeadSeq)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, result)
@@ -53,15 +46,29 @@ func (s *Server) handleSyncV2Reset(w http.ResponseWriter, r *http.Request, ident
 		return
 	}
 	result, err := s.store.ResetSyncV2ForGeneration(r.Context(), identity.UserID, identity.Generation, request, time.Now())
-	if isUnauthorized(err) {
-		writeAPIError(w, r, http.StatusUnauthorized, "unauthorized")
+	if s.writeSyncV2Error(w, r, err) {
 		return
 	}
-	if err != nil {
-		s.writeSyncMutationError(w, r, err)
-		return
-	}
-	s.hub.publish(identity.UserID, identity.Generation, max(result.HeadSeq, result.LogEpoch))
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, result)
+}
+
+func (s *Server) writeSyncV2Error(w http.ResponseWriter, r *http.Request, err error) bool {
+	if err == nil {
+		return false
+	}
+	if isUnauthorized(err) {
+		writeAPIError(w, r, http.StatusUnauthorized, "unauthorized")
+		return true
+	}
+	if errors.Is(err, store.ErrInvalidSyncV2Request) {
+		writeAPIError(w, r, http.StatusBadRequest, err.Error())
+		return true
+	}
+	if errors.Is(err, store.ErrSyncV2EpochMismatch) {
+		writeAPIError(w, r, http.StatusConflict, err.Error())
+		return true
+	}
+	s.writeSyncMutationError(w, r, err)
+	return true
 }

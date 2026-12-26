@@ -7,6 +7,7 @@
   "use strict";
 
   const DEFAULT_PULL_LIMIT = 500;
+  const MAX_PUSH_BATCH = 500;
   const DEFAULT_COMPACT_TRIGGER = 1000;
   const DEFAULT_MIN_TAIL = 200;
   const DEFAULT_MAX_UNCOMPACTED = 5000;
@@ -81,7 +82,7 @@
       afterSeq: state.lastSeq,
       expectedLogEpoch: state.logEpoch,
       limit,
-      push: orderedPending(state)
+      push: orderedPending(state).slice(0, MAX_PUSH_BATCH)
     };
   }
 
@@ -96,24 +97,39 @@
     if (maxOwn + 1 > state.nextOriginSeq) state.nextOriginSeq = maxOwn + 1;
   }
 
-  function applySyncResponse(state, response) {
+  function applySyncResponse(state, response, coreCall = null) {
     const rejected = [];
-    if (response.reset) state.nextOriginSeq = 1;
-    if (response.reset || response.snapshot != null) {
+    if (response.reset) {
+      state.nextOriginSeq = 1;
       state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
       state.syncedEvents = {};
       state.logEpoch = Number(response.logEpoch || state.logEpoch);
       state.lastSeq = Number(response.baseSeq || 0);
-      if (state.snapshot?.compactedAtMs > state.maxAtMs) {
-        state.maxAtMs = state.snapshot.compactedAtMs;
-      }
+    } else if (response.snapshot != null) {
+      state.snapshot =
+        state.snapshot && coreCall
+          ? coreCall("eventLog.mergeSnapshots.v1", { left: state.snapshot, right: response.snapshot }).snapshot
+          : cloneJson(response.snapshot);
+      state.logEpoch = Number(response.logEpoch || state.logEpoch);
+      state.lastSeq = Math.max(state.lastSeq, Number(response.baseSeq || 0));
+      pruneCoveredEvents(state);
+    }
+    if (state.snapshot?.compactedAtMs > state.maxAtMs) {
+      state.maxAtMs = state.snapshot.compactedAtMs;
     }
     for (const ev of response.events || []) {
       state.syncedEvents[ev.id] = cloneJson(ev);
       if (ev.seq > state.lastSeq) state.lastSeq = ev.seq;
       if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
     }
+    const compacted = state.snapshot?.vectorClock || {};
     for (const ack of response.acks || []) {
+      const pending = state.pendingEvents[ack.id];
+      if (pending && (ack.status === "accepted" || ack.status === "duplicate")) {
+        if (pending.originSeq > Number(compacted[pending.deviceId] || 0) && !state.syncedEvents[ack.id]) {
+          state.syncedEvents[ack.id] = cloneJson(pending);
+        }
+      }
       delete state.pendingEvents[ack.id];
       if (ack.status === "rejected") rejected.push(ack);
     }
@@ -190,9 +206,6 @@
     const compacted = state.snapshot?.vectorClock || {};
     for (const [id, ev] of Object.entries(state.syncedEvents)) {
       if (ev.originSeq <= Number(compacted[ev.deviceId] || 0)) delete state.syncedEvents[id];
-    }
-    for (const [id, ev] of Object.entries(state.pendingEvents)) {
-      if (ev.originSeq <= Number(compacted[ev.deviceId] || 0)) delete state.pendingEvents[id];
     }
   }
 

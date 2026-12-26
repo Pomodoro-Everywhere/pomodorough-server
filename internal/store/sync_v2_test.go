@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -187,9 +188,9 @@ func TestSyncV2CompactionShrinkageAndLongOfflineCatchup(t *testing.T) {
 	}
 
 	// Device Offline wakes up after 60 days with:
+	// - forged cross-device event a-1 (must be rejected for origin mismatch!)
 	// - stale Alpha upsert from day 10 (must NOT resurrect Alpha!)
 	// - new Beta task + completed offline focus session from day 10 (must be preserved!)
-	// - duplicate retry of already-compacted a-1 (must ACK as duplicate!)
 	day10Ms := base.Add(10 * 24 * time.Hour).UnixMilli()
 	offCatchup, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
 		DeviceID: "device-offline-3", AfterSeq: 2,
@@ -204,19 +205,25 @@ func TestSyncV2CompactionShrinkageAndLongOfflineCatchup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("offline catchup: %v", err)
 	}
-	if offCatchup.Acks[0].Status != "duplicate" {
-		t.Fatalf("expected compacted retry to ACK duplicate, got %+v", offCatchup.Acks[0])
+	if offCatchup.Acks[0].Status != "rejected" {
+		t.Fatalf("expected cross-device push to be rejected, got %+v", offCatchup.Acks[0])
 	}
 	if len(offCatchup.Snapshot) == 0 || offCatchup.BaseSeq != 5 {
 		t.Fatalf("expected compacted snapshot at baseSeq=5, got baseSeq=%d snapLen=%d", offCatchup.BaseSeq, len(offCatchup.Snapshot))
 	}
 
-	// Device A pulls delta after seq 6 (NO snapshot needed for active Device A!).
+	// Device A retries its own already-compacted a-1 (must ACK duplicate) and pulls delta after seq 6!
 	devADelta, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
 		DeviceID: "device-a-0001", AfterSeq: 6,
+		Push: []SyncV2Event{
+			{ID: "a-1", DeviceID: "device-a-0001", OriginSeq: 1, AtMs: baseMs + 1000, Action: json.RawMessage(fmt.Sprintf(`{"type":"task.upsert","taskId":%q,"title":"Alpha"}`, taskAlpha))},
+		},
 	}, later.Add(2*time.Minute))
 	if err != nil {
 		t.Fatalf("device A delta: %v", err)
+	}
+	if len(devADelta.Acks) != 1 || devADelta.Acks[0].Status != "duplicate" {
+		t.Fatalf("expected compacted own retry to ACK duplicate, got %+v", devADelta.Acks)
 	}
 	if len(devADelta.Snapshot) != 0 {
 		t.Fatalf("active device A should get pure delta without snapshot, got %s", string(devADelta.Snapshot))
@@ -575,17 +582,114 @@ func TestSyncV2RejectsCoreInvalidAndUntrimmedEventsWithoutPoisoningLog(t *testin
 	if len(res.Events) != 1 || res.Events[0].ID != "good-1" {
 		t.Fatalf("expected only good-1 persisted, got %+v", res.Events)
 	}
-	// Verify reset also enforces Core validation and rejects poison pills.
-	resetRes, err := userStore.ResetSyncV2ForGeneration(ctx, userID, 1, SyncV2ResetRequest{
+	// Verify reset enforces Core validation, rolls back on malformed push, and guards expectedLogEpoch.
+	_, err = userStore.ResetSyncV2ForGeneration(ctx, userID, 1, SyncV2ResetRequest{
 		DeviceID: "dev-a",
 		Push: []SyncV2Event{
 			{ID: "bad-reset", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs + 1000, Action: json.RawMessage(`{"type":"timer.start"}`)},
 		},
 	}, now.Add(2*time.Second))
-	if err != nil {
-		t.Fatalf("ResetSyncV2: %v", err)
+	if !errors.Is(err, ErrInvalidSyncV2Request) {
+		t.Fatalf("expected ErrInvalidSyncV2Request on malformed reset push, got %v", err)
 	}
-	if len(resetRes.Acks) != 1 || resetRes.Acks[0].Status != "rejected" || resetRes.HeadSeq != 0 {
-		t.Fatalf("expected reset to reject malformed event, got %+v", resetRes)
+	// Verify prior log survived the aborted reset untouched.
+	afterAbort, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{DeviceID: "dev-a", AfterSeq: 0}, now.Add(3*time.Second))
+	if err != nil || afterAbort.LogEpoch != 1 || len(afterAbort.Events) != 1 || afterAbort.Events[0].ID != "good-1" {
+		t.Fatalf("aborted reset mutated prior state: %+v err=%v", afterAbort, err)
+	}
+	// Verify expectedLogEpoch mismatch on reset fails closed with ErrSyncV2EpochMismatch.
+	_, err = userStore.ResetSyncV2ForGeneration(ctx, userID, 1, SyncV2ResetRequest{
+		DeviceID: "dev-a", ExpectedLogEpoch: 99,
+	}, now.Add(4*time.Second))
+	if !errors.Is(err, ErrSyncV2EpochMismatch) {
+		t.Fatalf("expected ErrSyncV2EpochMismatch, got %v", err)
+	}
+	// Perform valid reset to epoch 2, then verify stale epoch 1 push is rejected BEFORE insert!
+	resetOK, err := userStore.ResetSyncV2ForGeneration(ctx, userID, 1, SyncV2ResetRequest{
+		DeviceID: "dev-a", ExpectedLogEpoch: 1,
+	}, now.Add(5*time.Second))
+	if err != nil || resetOK.LogEpoch != 2 {
+		t.Fatalf("valid reset failed: %+v err=%v", resetOK, err)
+	}
+	staleRes, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
+		DeviceID: "dev-b", AfterSeq: 0, ExpectedLogEpoch: 1,
+		Push: []SyncV2Event{
+			{ID: "stale-old-1", DeviceID: "dev-b", OriginSeq: 1, AtMs: nowMs + 6000, Action: json.RawMessage(`{"type":"pref.autoStart","enabled":false}`)},
+		},
+	}, now.Add(6*time.Second))
+	if err != nil || !staleRes.Reset || len(staleRes.Acks) != 1 || staleRes.Acks[0].Status != "rejected" || staleRes.HeadSeq != 0 {
+		t.Fatalf("stale epoch push must not insert into new epoch: %+v err=%v", staleRes, err)
+	}
+}
+
+func TestSyncV2BackfillPreservesHLCTiePrecedenceAndReusedEditIDs(t *testing.T) {
+	ctx := context.Background()
+	userStore, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New store: %v", err)
+	}
+	userID := "99999999999999999999999999999999"
+	db, err := userStore.OpenUser(ctx, userID)
+	if err != nil {
+		t.Fatalf("OpenUser: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `DROP TABLE sync_events; DROP TABLE sync_log_state; DROP TABLE sync_device_cursors; PRAGMA user_version = 11;`); err != nil {
+		t.Fatalf("downgrade to v11: %v", err)
+	}
+	taskID := mustTaskID(t, ctx, "Tie Task")
+	nowMs := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC).UnixMilli()
+	// Two auto_start_operations at identical occurred_at_ms where higher HLC counter has lexicographically smaller ID ("a" < "z").
+	seeds := []struct {
+		q string
+		a []any
+	}{
+		{
+			`INSERT INTO task_operations(id, device_id, task_id, operation_type, title, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter)
+			 VALUES ('legacy-task-01', 'dev-legacy-01', ?, 'upsert', 'Tie Task', '2026-12-26T09:00:00Z', ?, ?, 0)`,
+			[]any{taskID, nowMs, nowMs},
+		},
+		{
+			`INSERT INTO auto_start_operations(id, device_id, enabled, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter)
+			 VALUES ('legacy-auto-z', 'dev-legacy-01', 1, '2026-12-26T09:00:00Z', ?, ?, 0)`,
+			[]any{nowMs, nowMs},
+		},
+		{
+			`INSERT INTO auto_start_operations(id, device_id, enabled, occurred_at, occurred_at_ms, hlc_wall_ms, hlc_counter)
+			 VALUES ('legacy-auto-a', 'dev-legacy-01', 0, '2026-12-26T09:00:00Z', ?, ?, 1)`,
+			[]any{nowMs, nowMs},
+		},
+		// Reused edit_id across task_completions and task_plans must NOT silently drop either row!
+		{
+			`INSERT INTO task_completions(task_id, done, edit_id, updated_at_ms) VALUES (?, 1, 'shared-edit-id', ?)`,
+			[]any{taskID, nowMs + 1000},
+		},
+		{
+			`INSERT INTO task_plans(task_id, day, rank, estimate, edit_id, updated_at_ms) VALUES (?, '2026-12-26', 0, 2, 'shared-edit-id', ?)`,
+			[]any{taskID, nowMs + 2000},
+		},
+	}
+	for _, s := range seeds {
+		if _, err := db.ExecContext(ctx, s.q, s.a...); err != nil {
+			t.Fatalf("seed v11: %v", err)
+		}
+	}
+	if err := migrate(ctx, db); err != nil {
+		t.Fatalf("migrate v11->v12: %v", err)
+	}
+	db.Close()
+
+	res, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{DeviceID: "dev-reader", AfterSeq: 0}, time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("SyncV2: %v", err)
+	}
+	if len(res.Events) != 5 {
+		t.Fatalf("expected all 5 backfilled events (reused editId preserved), got %d", len(res.Events))
+	}
+	reduced := reduceViaCore(t, ctx, nil, res.Events, nowMs+10_000)
+	if reduced["autoStartBreaks"] != false {
+		t.Fatalf("expected HLC counter=1 auto-a (enabled=false) to win over auto-z (enabled=true), got %v", reduced["autoStartBreaks"])
+	}
+	if len(reduced["taskCompletions"].([]any)) != 1 || len(reduced["taskPlans"].([]any)) != 1 {
+		t.Fatalf("reused edit_id dropped completion or plan: %+v", reduced)
 	}
 }
