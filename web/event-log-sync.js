@@ -85,8 +85,20 @@
     };
   }
 
+  function advanceNextOriginSeq(state) {
+    let maxOwn = Number(state.snapshot?.vectorClock?.[state.deviceId] || 0);
+    for (const ev of Object.values(state.syncedEvents)) {
+      if (ev.deviceId === state.deviceId && ev.originSeq > maxOwn) maxOwn = ev.originSeq;
+    }
+    for (const ev of Object.values(state.pendingEvents)) {
+      if (ev.deviceId === state.deviceId && ev.originSeq > maxOwn) maxOwn = ev.originSeq;
+    }
+    if (maxOwn + 1 > state.nextOriginSeq) state.nextOriginSeq = maxOwn + 1;
+  }
+
   function applySyncResponse(state, response) {
     const rejected = [];
+    if (response.reset) state.nextOriginSeq = 1;
     if (response.reset || response.snapshot != null) {
       state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
       state.syncedEvents = {};
@@ -105,6 +117,7 @@
       delete state.pendingEvents[ack.id];
       if (ack.status === "rejected") rejected.push(ack);
     }
+    advanceNextOriginSeq(state);
     return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
   }
 
@@ -153,6 +166,9 @@
       state.snapshot = state.snapshot
         ? coreCall("eventLog.mergeSnapshots.v1", { left: state.snapshot, right: delta.snapshot }).snapshot
         : cloneJson(delta.snapshot);
+      if (state.snapshot?.compactedAtMs > state.maxAtMs) {
+        state.maxAtMs = state.snapshot.compactedAtMs;
+      }
       pruneCoveredEvents(state);
     }
     for (const ev of delta.events || []) {
@@ -161,6 +177,7 @@
       state.syncedEvents[ev.id] = cloneJson(ev);
       if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
     }
+    advanceNextOriginSeq(state);
     if (delta.deviceId) {
       state.peerCursors[delta.deviceId] = {
         vectorClock: cloneJson(delta.vectorClock || {}),

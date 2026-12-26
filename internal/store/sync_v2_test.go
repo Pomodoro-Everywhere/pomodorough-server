@@ -472,3 +472,120 @@ func TestSyncV2BackfillFromLegacyV11Database(t *testing.T) {
 		t.Fatalf("backfilled task/completion/plan mismatch: %+v", reduced)
 	}
 }
+
+func TestSyncV2CompactionRetainsUncompactedEventsForLateCatchup(t *testing.T) {
+	ctx := context.Background()
+	userStore, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New store: %v", err)
+	}
+	userID := "77777777777777777777777777777777"
+	db, err := userStore.OpenUser(ctx, userID)
+	if err != nil {
+		t.Fatalf("OpenUser: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	nowMs := now.UnixMilli()
+	// Device A pushes 4 known events (seq 1..4). Device B pushes an unknown future
+	// action (originSeq 1, seq 5) and a timer.finish for a timer not yet received (originSeq 2, seq 6).
+	_, err = userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
+		DeviceID: "dev-a", AfterSeq: 0,
+		Push: []SyncV2Event{
+			{ID: "a1", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs - 6000, Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`)},
+			{ID: "a2", DeviceID: "dev-a", OriginSeq: 2, AtMs: nowMs - 5000, Action: json.RawMessage(`{"type":"pref.duration","phase":"focus","durationMs":1800000}`)},
+			{ID: "a3", DeviceID: "dev-a", OriginSeq: 3, AtMs: nowMs - 4000, Action: json.RawMessage(`{"type":"pref.autoStart","enabled":false}`)},
+			{ID: "a4", DeviceID: "dev-a", OriginSeq: 4, AtMs: nowMs - 3000, Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`)},
+		},
+	}, now)
+	if err != nil {
+		t.Fatalf("push dev-a: %v", err)
+	}
+	_, err = userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
+		DeviceID: "dev-b", AfterSeq: 0,
+		Push: []SyncV2Event{
+			{ID: "b1-future", DeviceID: "dev-b", OriginSeq: 1, AtMs: nowMs - 2000, Action: json.RawMessage(`{"type":"future.feature","v":1}`)},
+			{ID: "b2-orphan", DeviceID: "dev-b", OriginSeq: 2, AtMs: nowMs - 1000, Action: json.RawMessage(`{"type":"timer.finish","timerId":"tm-later"}`)},
+		},
+	}, now)
+	if err != nil {
+		t.Fatalf("push dev-b: %v", err)
+	}
+
+	// Compact with low thresholds: dev-a's 4 events compact, while b1-future & b2-orphan MUST stay in sync_events!
+	compactedSeq, err := userStore.CompactSyncV2ForGeneration(ctx, userID, 1, now, CompactionPolicy{
+		TriggerRowCount: 4, MinTailEvents: 0, MaxUncompactedRows: 4, ActiveDeviceWindow: 30 * 24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("CompactSyncV2: %v", err)
+	}
+	if compactedSeq != 4 {
+		t.Fatalf("compactedSeq = %d, want 4", compactedSeq)
+	}
+	// A fresh device catching up from afterSeq=0 MUST receive BOTH the snapshot AND the retained uncompacted events!
+	catchup, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
+		DeviceID: "dev-fresh", AfterSeq: 0,
+	}, now.Add(time.Second))
+	if err != nil {
+		t.Fatalf("fresh catchup: %v", err)
+	}
+	if len(catchup.Snapshot) == 0 || catchup.BaseSeq != 4 {
+		t.Fatalf("expected snapshot at baseSeq=4, got baseSeq=%d snapLen=%d", catchup.BaseSeq, len(catchup.Snapshot))
+	}
+	ids := make([]string, 0, len(catchup.Events))
+	for _, ev := range catchup.Events {
+		ids = append(ids, ev.ID)
+	}
+	if len(ids) != 2 || ids[0] != "b1-future" || ids[1] != "b2-orphan" {
+		t.Fatalf("expected retained uncompacted events [b1-future b2-orphan], got %v", ids)
+	}
+}
+
+func TestSyncV2RejectsCoreInvalidAndUntrimmedEventsWithoutPoisoningLog(t *testing.T) {
+	ctx := context.Background()
+	userStore, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New store: %v", err)
+	}
+	userID := "88888888888888888888888888888888"
+	db, err := userStore.OpenUser(ctx, userID)
+	if err != nil {
+		t.Fatalf("OpenUser: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	nowMs := now.UnixMilli()
+	res, err := userStore.SyncV2ForGeneration(ctx, userID, 1, SyncV2Request{
+		DeviceID: "dev-a", AfterSeq: 0,
+		Push: []SyncV2Event{
+			{ID: "bad-start", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs - 3000, Action: json.RawMessage(`{"type":"timer.start"}`)},
+			{ID: "bad-dur", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs - 2000, Action: json.RawMessage(`{"type":"pref.duration","phase":"focus","durationMs":1}`)},
+			{ID: " bad-space ", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs - 1000, Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`)},
+			{ID: "good-1", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs, Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`)},
+		},
+	}, now)
+	if err != nil {
+		t.Fatalf("SyncV2: %v", err)
+	}
+	if res.Acks[0].Status != "rejected" || res.Acks[1].Status != "rejected" || res.Acks[2].Status != "rejected" || res.Acks[3].Status != "accepted" {
+		t.Fatalf("unexpected acks: %+v", res.Acks)
+	}
+	if len(res.Events) != 1 || res.Events[0].ID != "good-1" {
+		t.Fatalf("expected only good-1 persisted, got %+v", res.Events)
+	}
+	// Verify reset also enforces Core validation and rejects poison pills.
+	resetRes, err := userStore.ResetSyncV2ForGeneration(ctx, userID, 1, SyncV2ResetRequest{
+		DeviceID: "dev-a",
+		Push: []SyncV2Event{
+			{ID: "bad-reset", DeviceID: "dev-a", OriginSeq: 1, AtMs: nowMs + 1000, Action: json.RawMessage(`{"type":"timer.start"}`)},
+		},
+	}, now.Add(2*time.Second))
+	if err != nil {
+		t.Fatalf("ResetSyncV2: %v", err)
+	}
+	if len(resetRes.Acks) != 1 || resetRes.Acks[0].Status != "rejected" || resetRes.HeadSeq != 0 {
+		t.Fatalf("expected reset to reject malformed event, got %+v", resetRes)
+	}
+}

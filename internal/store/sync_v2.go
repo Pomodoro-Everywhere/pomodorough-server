@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -88,7 +89,9 @@ func (s *Store) ResetSyncV2ForGeneration(
 	now time.Time,
 ) (SyncV2Result, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (SyncV2Result, error) {
-		return s.resetSyncV2Locked(ctx, db, request, now)
+		return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncV2Result, error) {
+			return s.resetSyncV2Locked(sessionCtx, db, request, now)
+		})
 	})
 }
 
@@ -277,6 +280,9 @@ func appendSingleSyncV2Event(
 	} else if conflict {
 		return SyncV2Ack{ID: ev.ID, Status: "rejected", Reason: "conflicting device origin sequence"}, false, nil
 	}
+	if reason := validateSyncV2EventViaCore(ctx, ev, canonicalAction, nowMs); reason != "" {
+		return SyncV2Ack{ID: ev.ID, Status: "rejected", Reason: reason}, false, nil
+	}
 	res, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO sync_events(id, device_id, origin_seq, at_ms, action_json) VALUES (?, ?, ?, ?, ?)`,
@@ -293,7 +299,8 @@ func appendSingleSyncV2Event(
 }
 
 func validateSyncV2Event(ev SyncV2Event, nowMs int64) (string, string) {
-	if len(ev.ID) < 1 || len(ev.ID) > 128 || len(ev.DeviceID) < 1 || len(ev.DeviceID) > 128 {
+	if len(ev.ID) < 1 || len(ev.ID) > 128 || len(ev.DeviceID) < 1 || len(ev.DeviceID) > 128 ||
+		strings.TrimSpace(ev.ID) != ev.ID || strings.TrimSpace(ev.DeviceID) != ev.DeviceID {
 		return "", "invalid event identity"
 	}
 	if ev.OriginSeq < 1 || ev.OriginSeq > MaxSafeRevision {
@@ -315,6 +322,25 @@ func validateSyncV2Event(ev SyncV2Event, nowMs int64) (string, string) {
 		return "", "invalid action json"
 	}
 	return string(normalized), ""
+}
+
+func validateSyncV2EventViaCore(ctx context.Context, ev SyncV2Event, canonicalAction string, nowMs int64) string {
+	candidate := SyncV2Event{
+		ID:        ev.ID,
+		DeviceID:  ev.DeviceID,
+		OriginSeq: ev.OriginSeq,
+		AtMs:      ev.AtMs,
+		Action:    json.RawMessage(canonicalAction),
+	}
+	payload := map[string]any{
+		"events": []SyncV2Event{candidate},
+		"nowMs":  nowMs,
+	}
+	var out json.RawMessage
+	if err := callAccountSharedCore(ctx, "eventLog.reduce.v1", payload, &out); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 func findSyncEventByID(ctx context.Context, tx *sql.Tx, id string) (SyncV2Event, bool, error) {
@@ -369,27 +395,14 @@ func buildSyncV2Result(
 	if err != nil {
 		return SyncV2Result{}, err
 	}
-	limit := request.Limit
-	if limit <= 0 || limit > maxSyncV2Limit {
-		limit = defaultSyncV2Limit
-	}
+	limit := normalizeSyncV2Limit(request.Limit)
 	reset := request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch
 	needsSnapshot := reset || (state.compactedSeq > 0 && request.AfterSeq < state.compactedSeq)
-	baseSeq := request.AfterSeq
-	var snapshot json.RawMessage
-	if needsSnapshot {
-		baseSeq = state.compactedSeq
-		if state.snapshotJSON.Valid {
-			snapshot = json.RawMessage(state.snapshotJSON.String)
-		}
-	}
-	events, hasMore, err := querySyncEventsAfter(ctx, tx, baseSeq, limit)
+	baseSeq, snapshot, events, deliveredSeq, hasMore, err := loadSyncV2Delta(
+		ctx, tx, state, request.AfterSeq, limit, needsSnapshot,
+	)
 	if err != nil {
 		return SyncV2Result{}, err
-	}
-	deliveredSeq := baseSeq
-	if len(events) > 0 {
-		deliveredSeq = events[len(events)-1].Seq
 	}
 	if err := updateDeviceCursor(ctx, tx, request.DeviceID, deliveredSeq, nowMs); err != nil {
 		return SyncV2Result{}, err
@@ -398,6 +411,50 @@ func buildSyncV2Result(
 		ServerTimeMs: nowMs, LogEpoch: state.logEpoch, Reset: reset, HeadSeq: headSeq,
 		BaseSeq: baseSeq, HasMore: hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
 	}, nil
+}
+
+func normalizeSyncV2Limit(limit int) int {
+	if limit <= 0 || limit > maxSyncV2Limit {
+		return defaultSyncV2Limit
+	}
+	return limit
+}
+
+func loadSyncV2Delta(
+	ctx context.Context,
+	tx *sql.Tx,
+	state syncLogStateRow,
+	afterSeq int64,
+	limit int,
+	needsSnapshot bool,
+) (int64, json.RawMessage, []SyncV2Event, int64, bool, error) {
+	baseSeq := afterSeq
+	var snapshot json.RawMessage
+	var retained []SyncV2Event
+	var err error
+	if needsSnapshot {
+		baseSeq = state.compactedSeq
+		if state.snapshotJSON.Valid {
+			snapshot = json.RawMessage(state.snapshotJSON.String)
+		}
+		retained, err = querySyncEventsUpTo(ctx, tx, baseSeq)
+		if err != nil {
+			return 0, nil, nil, 0, false, err
+		}
+	}
+	tailEvents, hasMore, err := querySyncEventsAfter(ctx, tx, baseSeq, limit)
+	if err != nil {
+		return 0, nil, nil, 0, false, err
+	}
+	events := tailEvents
+	if len(retained) > 0 {
+		events = append(retained, tailEvents...)
+	}
+	deliveredSeq := baseSeq
+	if len(tailEvents) > 0 {
+		deliveredSeq = tailEvents[len(tailEvents)-1].Seq
+	}
+	return baseSeq, snapshot, events, deliveredSeq, hasMore, nil
 }
 
 func readSyncHeadSeq(ctx context.Context, tx *sql.Tx, compactedSeq int64) (int64, error) {

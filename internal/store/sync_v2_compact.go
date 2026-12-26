@@ -149,25 +149,63 @@ func executeCompactionTx(
 		payload["snapshot"] = json.RawMessage(state.snapshotJSON.String)
 	}
 	var out struct {
-		Snapshot json.RawMessage `json:"snapshot"`
+		Snapshot            json.RawMessage `json:"snapshot"`
+		UncompactedEventIDs []string        `json:"uncompactedEventIds"`
 	}
 	if err := callAccountSharedCore(ctx, "eventLog.compact.v1", payload, &out); err != nil {
 		return state, fmt.Errorf("compact sync events via core: %w", err)
 	}
+	compactedSeqs, nextCompactedSeq := selectCompactedEventSeqs(events, out.UncompactedEventIDs, state.compactedSeq)
+	if len(compactedSeqs) == 0 {
+		return state, nil
+	}
 	if _, err := tx.ExecContext(
 		ctx,
 		`UPDATE sync_log_state SET compacted_seq = ?, compacted_at_ms = ?, snapshot_json = ? WHERE singleton = 1`,
-		cutoffSeq, nowMs, string(out.Snapshot),
+		nextCompactedSeq, nowMs, string(out.Snapshot),
 	); err != nil {
 		return state, fmt.Errorf("persist compacted snapshot: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_events WHERE seq <= ?`, cutoffSeq); err != nil {
-		return state, fmt.Errorf("prune compacted sync events: %w", err)
+	if err := deleteSyncEventsBySeq(ctx, tx, compactedSeqs); err != nil {
+		return state, err
 	}
-	state.compactedSeq = cutoffSeq
+	state.compactedSeq = nextCompactedSeq
 	state.compactedAtMs = nowMs
 	state.snapshotJSON = sql.NullString{String: string(out.Snapshot), Valid: true}
 	return state, nil
+}
+
+func selectCompactedEventSeqs(events []SyncV2Event, uncompactedIDs []string, prevCompactedSeq int64) ([]int64, int64) {
+	keep := make(map[string]struct{}, len(uncompactedIDs))
+	for _, id := range uncompactedIDs {
+		keep[id] = struct{}{}
+	}
+	seqs := make([]int64, 0, len(events))
+	maxSeq := prevCompactedSeq
+	for _, ev := range events {
+		if _, retained := keep[ev.ID]; retained {
+			continue
+		}
+		seqs = append(seqs, ev.Seq)
+		if ev.Seq > maxSeq {
+			maxSeq = ev.Seq
+		}
+	}
+	return seqs, maxSeq
+}
+
+func deleteSyncEventsBySeq(ctx context.Context, tx *sql.Tx, seqs []int64) error {
+	stmt, err := tx.PrepareContext(ctx, `DELETE FROM sync_events WHERE seq = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare prune compacted sync events: %w", err)
+	}
+	defer stmt.Close()
+	for _, seq := range seqs {
+		if _, err := stmt.ExecContext(ctx, seq); err != nil {
+			return fmt.Errorf("prune compacted sync event %d: %w", seq, err)
+		}
+	}
+	return nil
 }
 
 func querySyncEventsUpTo(ctx context.Context, tx *sql.Tx, cutoffSeq int64) ([]SyncV2Event, error) {

@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Pomodoro-Everywhere/pomodorough-core
-          ref: 1b2293c3bf00c2d83c93c76d6fb473cd608bfbd0
+          ref: d8687e68b85bdd4fe3b2dc0a8b6e3e0bdbf253f9
           path: shared-core
           persist-credentials: false
       - name: Restore Rust toolchain and cargo cache
@@ -75,14 +75,14 @@ jobs:
             "$rebuilt"
           python3 shared-core/scripts/verify_wasm_artifact.py \
             internal/sharedcore/pomodorough_core.wasm \
-            --sha256 b638a8811acbdb04a25012735decf9d108f2b226344b5e3267217b93c729b95e
+            --sha256 4a254f1aca5d26f38891b8583f898b6184df851450b0e8dc7be8660877ef8e3f
           python3 scripts/verify_shared_core_provenance.py \
-            --sha256 b638a8811acbdb04a25012735decf9d108f2b226344b5e3267217b93c729b95e \
+            --sha256 4a254f1aca5d26f38891b8583f898b6184df851450b0e8dc7be8660877ef8e3f \
             "$rebuilt" \
             internal/sharedcore/pomodorough_core.wasm \
             web/pomodorough_core.wasm
           cmp internal/sharedcore/pomodorough_core.wasm web/pomodorough_core.wasm
-          test "$(cat internal/sharedcore/CORE_COMMIT)" = "1b2293c3bf00c2d83c93c76d6fb473cd608bfbd0"
+          test "$(cat internal/sharedcore/CORE_COMMIT)" = "d8687e68b85bdd4fe3b2dc0a8b6e3e0bdbf253f9"
           (cd internal/sharedcore && sha256sum --check pomodorough_core.wasm.sha256)
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5

@@ -99,3 +99,40 @@ test("web sync v2: incremental delta, compaction shrinkage, and long-offline Iro
   assert.equal(stateA.tasks[0].id, taskBeta);
   assert.equal(stateA.history.length, 2);
 });
+
+test("web sync v2: hydration advances nextOriginSeq and compactedAtMs, reset restarts at 1", () => {
+  const coreCall = loadWasmCore();
+  const baseMs = 1_766_728_800_000;
+  const rehydrated = eventLogSync.createEmptyState("web-rehyd");
+  eventLogSync.applyIrohDelta(
+    coreCall,
+    rehydrated,
+    {
+      type: "event_log_delta",
+      roomId: "r",
+      deviceId: "peer-1",
+      snapshot: { version: 1, compactedAtMs: baseMs + 100_000, vectorClock: { "web-rehyd": 5 } },
+      events: [],
+      vectorClock: { "web-rehyd": 5 },
+      compactedClock: { "web-rehyd": 5 }
+    },
+    baseMs + 100_000
+  );
+  const evAfterHydrate = eventLogSync.recordLocalAction(rehydrated, { type: "pref.autoStart", enabled: true }, baseMs + 50_000);
+  assert.equal(evAfterHydrate.originSeq, 6);
+  assert.equal(evAfterHydrate.atMs, baseMs + 100_001);
+
+  eventLogSync.applySyncResponse(rehydrated, {
+    serverTimeMs: baseMs + 200_000,
+    logEpoch: 2,
+    reset: true,
+    headSeq: 0,
+    baseSeq: 0,
+    hasMore: false,
+    snapshot: null,
+    acks: [{ id: evAfterHydrate.id, status: "accepted" }],
+    events: []
+  });
+  const evAfterReset = eventLogSync.recordLocalAction(rehydrated, { type: "pref.autoStart", enabled: false }, baseMs + 200_000);
+  assert.equal(evAfterReset.originSeq, 1);
+});
