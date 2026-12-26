@@ -8,6 +8,20 @@ const path = require("node:path");
 const { SharedCore } = require("./shared-core.js");
 const eventLogSync = require("./event-log-sync.js");
 
+test("web sync v2: partial reset preserves origin and waits for delivery evidence", () => {
+  const state = eventLogSync.createEmptyState("web");
+  const record = () => eventLogSync.recordLocalAction(state, { type: "pref.autoStart", enabled: true }, 1_766_728_800_000);
+  const first = record();
+  eventLogSync.applySyncResponse(state, { acks: [{ id: first.id, status: "duplicate" }] });
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, [first]);
+  eventLogSync.applySyncResponse(state, { events: [{ ...first, seq: 1 }] });
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
+  eventLogSync.applySyncResponse(state, { reset: true, hasMore: true, headSeq: 2 });
+  assert.equal(record().originSeq, 2);
+  eventLogSync.applySyncResponse(state, { reset: true, snapshot: { vectorClock: { web: 2 } } });
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
+});
+
 function loadWasmCore() {
   const wasmPath = path.resolve(__dirname, "./pomodorough_core.wasm");
   const bytes = fs.readFileSync(wasmPath);
