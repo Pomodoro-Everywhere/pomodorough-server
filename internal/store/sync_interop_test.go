@@ -159,3 +159,38 @@ func TestCutoverReplaysOnlyCommittedBootstrapReceipts(t *testing.T) {
 		t.Fatalf("new request after cutover: %v", err)
 	}
 }
+
+func TestCutoverSplitHistoryRequiresExplicitChoice(t *testing.T) {
+	ctx := context.Background()
+	s, db, account, now := openTestUser(t, "cutover-split-history")
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, "UPDATE sync_log_state SET protocol=0"); err != nil {
+		t.Fatal(err)
+	}
+	var revision int64
+	request := SyncV2Request{DeviceID: "device-0001", CutoverRevision: &revision, ExpectedLogEpoch: 1}
+	pull := func() error {
+		_, err := s.SyncV2ForGeneration(ctx, account, 1, request, now)
+		return err
+	}
+	if err := pull(); !errors.Is(err, ErrSplitHistory) {
+		t.Fatalf("implicit choice: %v", err)
+	}
+	request.KeepEventLog = true
+	revision++
+	if err := pull(); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale revision: %v", err)
+	}
+	revision--
+	if err := requireLegacy(ctx, db); !errors.Is(err, ErrSplitHistory) {
+		t.Fatalf("quarantine lost: %v", err)
+	}
+	for range 2 {
+		if err := pull(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := requireLegacy(ctx, db); !errors.Is(err, ErrUpgradeRequired) {
+		t.Fatalf("legacy writes enabled: %v", err)
+	}
+}

@@ -39,6 +39,33 @@ func requireLegacy(ctx context.Context, db schemaVersionReader) error {
 	}
 }
 
+// A split account requires an explicit choice. Keep both histories on disk;
+// only the event log may advance after the operator verifies both versions.
+func prepareEventLog(ctx context.Context, tx *sql.Tx, request SyncV2Request) error {
+	if !request.KeepEventLog {
+		return enterEventLog(ctx, tx, request.CutoverRevision, false)
+	}
+	if request.CutoverRevision == nil || request.ExpectedLogEpoch <= 0 ||
+		request.AfterSeq != 0 || len(request.Push) != 0 {
+		return ErrInvalidSyncV2Request
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE sync_log_state SET protocol=2
+		WHERE singleton=1 AND protocol IN (0,2) AND log_epoch=?
+		AND (SELECT revision FROM account_state WHERE singleton=1)=?`,
+		request.ExpectedLogEpoch, *request.CutoverRevision)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrRevisionConflict
+	}
+	return nil
+}
+
 // The first v2 transaction owns the transition. A retry after a lost response
 // must never regenerate origin sequences or replace an already published log.
 func enterEventLog(ctx context.Context, tx *sql.Tx, drained *int64, reset bool) error {
