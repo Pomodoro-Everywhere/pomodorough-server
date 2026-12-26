@@ -18,12 +18,7 @@ type backfillRow struct {
 	actionJSON string
 }
 
-type backfillWriter interface {
-	queryer
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
-func backfillSyncEvents(ctx context.Context, conn backfillWriter) error {
+func backfillSyncEvents(ctx context.Context, conn *sql.Tx) error {
 	var rows []backfillRow
 	collectors := []func(context.Context, queryer) ([]backfillRow, error){
 		collectTimerBackfill,
@@ -80,11 +75,19 @@ func preserveNonTimerHLCOrder(rows []backfillRow) {
 	}
 }
 
-func insertBackfillRows(ctx context.Context, conn backfillWriter, rows []backfillRow) error {
+func insertBackfillRows(ctx context.Context, conn *sql.Tx, rows []backfillRow) error {
 	deviceSeq := make(map[string]int64)
 	for _, row := range rows {
 		deviceSeq[row.deviceID]++
 		atMs := max(row.atMs, int64(1))
+		event := SyncV2Event{ID: row.id, DeviceID: row.deviceID, OriginSeq: deviceSeq[row.deviceID], AtMs: atMs}
+		reason, err := validateSyncV2EventViaCore(ctx, event, row.actionJSON, atMs)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return fmt.Errorf("invalid legacy %s event: %s", row.domain, reason)
+		}
 		if _, err := conn.ExecContext(
 			ctx,
 			`INSERT INTO sync_events(id, device_id, origin_seq, at_ms, action_json)

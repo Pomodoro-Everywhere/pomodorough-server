@@ -63,11 +63,8 @@ func migrateConnection(ctx context.Context, conn *sql.Conn) error {
 			return err
 		}
 	}
-	if version > 0 && version < 12 {
-		if err := backfillSyncEvents(ctx, conn); err != nil {
-			return err
-		}
-	}
+	// Legacy writes can still arrive until the account switches protocols.
+	// Build the event log only inside that transaction.
 	if _, err := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
 		return fmt.Errorf("set schema version: %w", err)
 	}
