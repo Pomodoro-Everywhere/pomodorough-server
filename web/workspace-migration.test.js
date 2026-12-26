@@ -672,5 +672,5 @@ test("migration timer and preference routes invoke official workspace planners",
 test("migration uses the pinned Core version and canonical artifact size", async (t) => {
   const { core } = await prepared(t);
   assert.equal(core.call("core.version", {}).coreVersion, "0.62.0");
-  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 3387760);
+  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 3731569);
 });

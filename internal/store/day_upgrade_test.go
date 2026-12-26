@@ -57,8 +57,8 @@ func TestMigrateVersionTenAddsOpenEndedFocusAndTaskPlans(t *testing.T) {
 		}
 	}
 	version, err := readSchemaVersion(ctx, db)
-	if err != nil || version != 11 {
-		t.Fatalf("schema version = %d, %v; want 11", version, err)
+	if err != nil || version != schemaVersion {
+		t.Fatalf("schema version = %d, %v; want %d", version, err, schemaVersion)
 	}
 }
 

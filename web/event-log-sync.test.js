@@ -1,0 +1,101 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { SharedCore } = require("./shared-core.js");
+const eventLogSync = require("./event-log-sync.js");
+
+function loadWasmCore() {
+  const wasmPath = path.resolve(__dirname, "./pomodorough_core.wasm");
+  const bytes = fs.readFileSync(wasmPath);
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+  const core = new SharedCore(instance);
+  return (operation, input) => core.call(operation, input);
+}
+
+test("web sync v2: incremental delta, compaction shrinkage, and long-offline Iroh P2P convergence", () => {
+  const coreCall = loadWasmCore();
+  const baseMs = 1_766_728_800_000;
+  const taskAlpha = coreCall("task.identity.v1", { title: "Alpha" }).id;
+  const taskBeta = coreCall("task.identity.v1", { title: "Beta" }).id;
+
+  // Simulate 3 peers: peerA, peerB (online), peerC (offline past peerA's compaction!)
+  const peerA = eventLogSync.createEmptyState("web-peer-a");
+  const peerB = eventLogSync.createEmptyState("web-peer-b");
+  const peerC = eventLogSync.createEmptyState("web-peer-c");
+
+  eventLogSync.recordLocalAction(peerA, { type: "task.upsert", taskId: taskAlpha, title: "Alpha" }, baseMs + 1000);
+  eventLogSync.recordLocalAction(peerA, { type: "pref.duration", phase: "focus", durationMs: 1_800_000 }, baseMs + 2000);
+
+  // Sync peerA -> peerB and peerC via Iroh v3 delta.
+  for (const peer of [peerB, peerC]) {
+    const hello = eventLogSync.buildIrohHello(peer, "room-1");
+    const delta = eventLogSync.buildIrohDelta(coreCall, peerA, "room-1", hello);
+    assert.equal(delta.snapshot, null);
+    assert.equal(delta.events.length, 2);
+    eventLogSync.applyIrohDelta(coreCall, peer, delta, baseMs + 3000);
+    // Tell peerA what peerB/peerC have.
+    const backDelta = eventLogSync.buildIrohDelta(coreCall, peer, "room-1", eventLogSync.buildIrohHello(peerA, "room-1"));
+    eventLogSync.applyIrohDelta(coreCall, peerA, backDelta, baseMs + 3000);
+  }
+
+  // 45 days later: peerC is still offline; peerA & peerB add more events and delete Alpha.
+  const laterMs = baseMs + 45 * 24 * 60 * 60 * 1000;
+  eventLogSync.recordLocalAction(peerA, { type: "task.delete", taskId: taskAlpha }, laterMs);
+  eventLogSync.recordLocalAction(peerA, { type: "task.upsert", taskId: taskBeta, title: "Beta" }, laterMs + 1000);
+  eventLogSync.recordLocalAction(peerA, { type: "timer.start", timerId: "tm-a", phase: "focus", plannedDurationMs: 60_000, taskId: taskBeta }, laterMs + 2000);
+  eventLogSync.recordLocalAction(peerA, { type: "timer.finish", timerId: "tm-a" }, laterMs + 60_000);
+
+  // Move peerA's pending into synced as if confirmed, then exchange with peerB.
+  for (const ev of Object.values(peerA.pendingEvents)) {
+    peerA.syncedEvents[ev.id] = ev;
+    delete peerA.pendingEvents[ev.id];
+  }
+  const deltaAB = eventLogSync.buildIrohDelta(coreCall, peerA, "room-1", eventLogSync.buildIrohHello(peerB, "room-1"));
+  eventLogSync.applyIrohDelta(coreCall, peerB, deltaAB, laterMs + 70_000);
+  const deltaBA = eventLogSync.buildIrohDelta(coreCall, peerB, "room-1", eventLogSync.buildIrohHello(peerA, "room-1"));
+  eventLogSync.applyIrohDelta(coreCall, peerA, deltaBA, laterMs + 70_000);
+
+  // peerA shrinks its local log (peerC is stale > 30 days, peerB is caught up).
+  const compacted = eventLogSync.maybeCompactLocalLog(coreCall, peerA, laterMs + 75_000, {
+    triggerRowCount: 4,
+    minTailEvents: 1,
+    maxUncompactedRows: 100,
+    activeWindowMs: 30 * 24 * 60 * 60 * 1000
+  });
+  assert.equal(compacted, true);
+  assert.equal(Object.keys(peerA.syncedEvents).length, 1);
+
+  // peerC worked offline on day 10: tried stale upsert of Alpha + ran offline focus session!
+  const day10Ms = baseMs + 10 * 24 * 60 * 60 * 1000;
+  eventLogSync.recordLocalAction(peerC, { type: "task.upsert", taskId: taskAlpha, title: "Alpha" }, day10Ms);
+  eventLogSync.recordLocalAction(peerC, { type: "timer.start", timerId: "tm-c", phase: "focus", plannedDurationMs: 60_000 }, day10Ms + 1000);
+  eventLogSync.recordLocalAction(peerC, { type: "timer.finish", timerId: "tm-c" }, day10Ms + 50_000);
+
+  // peerC reconnects to peerA: peerA sends compacted snapshot + tail; peerC sends its offline events!
+  const deltaAC = eventLogSync.buildIrohDelta(coreCall, peerA, "room-1", eventLogSync.buildIrohHello(peerC, "room-1"));
+  assert.notEqual(deltaAC.snapshot, null);
+  eventLogSync.applyIrohDelta(coreCall, peerC, deltaAC, laterMs + 80_000);
+
+  const deltaCA = eventLogSync.buildIrohDelta(coreCall, peerC, "room-1", eventLogSync.buildIrohHello(peerA, "room-1"));
+  eventLogSync.applyIrohDelta(coreCall, peerA, deltaCA, laterMs + 80_000);
+
+  const deltaAB2 = eventLogSync.buildIrohDelta(coreCall, peerA, "room-1", eventLogSync.buildIrohHello(peerB, "room-1"));
+  eventLogSync.applyIrohDelta(coreCall, peerB, deltaAB2, laterMs + 85_000);
+
+  const finalNow = laterMs + 90_000;
+  const stateA = eventLogSync.reduceState(coreCall, peerA, finalNow);
+  const stateB = eventLogSync.reduceState(coreCall, peerB, finalNow);
+  const stateC = eventLogSync.reduceState(coreCall, peerC, finalNow);
+
+  assert.deepEqual(stateA.tasks, stateB.tasks);
+  assert.deepEqual(stateA.tasks, stateC.tasks);
+  assert.deepEqual(stateA.history, stateB.history);
+  assert.deepEqual(stateA.history, stateC.history);
+  assert.equal(stateA.tasks.length, 1);
+  assert.equal(stateA.tasks[0].id, taskBeta);
+  assert.equal(stateA.history.length, 2);
+});

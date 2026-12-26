@@ -57,7 +57,7 @@ var readinessAssets = []readinessAsset{
 	{"app.css", "ca3a541ca3d03c7c95ed2a73cc3a884c04a92e9583b6851136cb1221fd3d74aa", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "162ec9c37166569fa79b6f15da58a794f73f33721a9893837dda94c4807af497", false},
-	{"pomodorough_core.wasm", "45f27ee0f7aa2a150f933528a078e463a1ded707efc66329871d99b14ea7df65", true},
+	{"pomodorough_core.wasm", "b638a8811acbdb04a25012735decf9d108f2b226344b5e3267217b93c729b95e", true},
 	{"sync-core.js", "b8dff83f63e44a404e2dd61a7612be8a351c9c2f8839e2ab895b7477b2ab9712", false},
 	{"sync-authority.js", "56c505663ec47ad1980976b65164da73c7d127be0272dc55bb4d35127af515d4", false},
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},
