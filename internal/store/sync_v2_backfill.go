@@ -45,15 +45,18 @@ func backfillSyncEvents(ctx context.Context, conn *sql.Tx) error {
 
 func sortBackfillRows(rows []backfillRow) {
 	sort.Slice(rows, func(i, j int) bool {
-		wi, wj := max(rows[i].hlcWallMs, rows[i].atMs), max(rows[j].hlcWallMs, rows[j].atMs)
+		wi, wj := rows[i].hlcWallMs, rows[j].hlcWallMs
+		if wi == 0 {
+			wi = rows[i].atMs
+		}
+		if wj == 0 {
+			wj = rows[j].atMs
+		}
 		if wi != wj {
 			return wi < wj
 		}
 		if rows[i].hlcCounter != rows[j].hlcCounter {
 			return rows[i].hlcCounter < rows[j].hlcCounter
-		}
-		if rows[i].atMs != rows[j].atMs {
-			return rows[i].atMs < rows[j].atMs
 		}
 		if rows[i].deviceID != rows[j].deviceID {
 			return rows[i].deviceID < rows[j].deviceID
