@@ -16,6 +16,7 @@ type revisionScope struct {
 }
 
 type revisionSubscription struct {
+	eventLog  bool
 	channel   chan int64
 	sessionID string
 	deviceID  string
@@ -36,7 +37,10 @@ func (h *revisionHub) subscribe(userID string, generation int64, credentials ...
 	if len(credentials) > 1 {
 		deviceID = credentials[1]
 	}
-	scope := revisionScope{userID: userID, generation: generation}
+	return h.subscribeScope(revisionScope{userID, generation}, revisionSubscription{sessionID: sessionID, deviceID: deviceID})
+}
+
+func (h *revisionHub) subscribeScope(scope revisionScope, sub revisionSubscription) (<-chan int64, func()) {
 	h.mu.Lock()
 	if h.closed {
 		closed := make(chan int64)
@@ -50,7 +54,8 @@ func (h *revisionHub) subscribe(userID string, generation int64, credentials ...
 	if h.subscribers[scope] == nil {
 		h.subscribers[scope] = make(map[uint64]revisionSubscription)
 	}
-	h.subscribers[scope][id] = revisionSubscription{channel: channel, sessionID: sessionID, deviceID: deviceID}
+	sub.channel = channel
+	h.subscribers[scope][id] = sub
 	h.mu.Unlock()
 	return channel, func() {
 		h.mu.Lock()
@@ -71,6 +76,9 @@ func (h *revisionHub) publish(userID string, generation, revision int64) {
 	}
 	h.latest[scope] = revision
 	for _, subscription := range h.subscribers[scope] {
+		if subscription.eventLog {
+			continue
+		}
 		channel := subscription.channel
 		select {
 		case channel <- revision:
@@ -81,6 +89,20 @@ func (h *revisionHub) publish(userID string, generation, revision int64) {
 			}
 			select {
 			case channel <- revision:
+			default:
+			}
+		}
+	}
+}
+
+// Coalesce wakeups. Subscribers read the committed epoch and head together.
+func (h *revisionHub) notifyEventLog(identity principal) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, sub := range h.subscribers[revisionScope{identity.UserID, identity.Generation}] {
+		if sub.eventLog {
+			select {
+			case sub.channel <- 1:
 			default:
 			}
 		}

@@ -146,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/bootstrap/resolve", s.requireMutation(s.handleBootstrapResolve))
 	mux.Handle("GET /api/v1/history", s.requireAuth(s.handleHistory))
 	mux.Handle("GET /api/v1/stream", s.requireAuth(s.handleStream))
+	mux.Handle("GET /api/v2/stream", s.requireAuth(s.handleEventStream))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, http.StatusNotFound, "not found")
 	})

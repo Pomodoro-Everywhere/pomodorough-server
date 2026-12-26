@@ -27,6 +27,9 @@ func (s *Server) handleSyncV2(w http.ResponseWriter, r *http.Request, identity p
 	if s.writeSyncV2Error(w, r, err) {
 		return
 	}
+	if result.Changed || request.CutoverRevision != nil {
+		s.hub.notifyEventLog(identity)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, result)
 }
@@ -49,6 +52,7 @@ func (s *Server) handleSyncV2Reset(w http.ResponseWriter, r *http.Request, ident
 	if s.writeSyncV2Error(w, r, err) {
 		return
 	}
+	s.hub.notifyEventLog(identity)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, result)
 }
