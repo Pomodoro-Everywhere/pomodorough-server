@@ -97,6 +97,14 @@
     if (maxOwn + 1 > state.nextOriginSeq) state.nextOriginSeq = maxOwn + 1;
   }
 
+  function confirmServerCheckpoint(state, delivered) {
+    // Peer and local checkpoints cannot confirm delivery to the server.
+    if (!delivered) return;
+    for (const event of Object.values(state.pendingEvents)) {
+      if (event.originSeq <= delivered[event.deviceId]) delete state.pendingEvents[event.id];
+    }
+  }
+
   function applySyncResponse(state, response, coreCall = null) {
     const rejected = [];
     if (response.reset) {
@@ -115,6 +123,7 @@
       state.lastSeq = Math.max(state.lastSeq, Number(response.baseSeq || 0));
       pruneCoveredEvents(state);
     }
+    confirmServerCheckpoint(state, response.snapshot?.vectorClock);
     if (state.snapshot?.compactedAtMs > state.maxAtMs) {
       state.maxAtMs = state.snapshot.compactedAtMs;
     }
