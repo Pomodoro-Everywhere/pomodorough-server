@@ -374,6 +374,58 @@ function openDatabase(name) {
   });
 }
 
+test("cutover keeps foreign events isolated through bootstrap", async t => {
+  const db = await fixture();
+  t.after(() => db.close());
+  const ownerId = "other-account";
+  const eventLog = { ownerId, state: { pendingEvents: { offline: { id: "offline" } } } };
+  const eventLogCutover = { ownerId, active: true };
+  await seedMeta(db.database, { eventLog, eventLogCutover });
+  await acquire(db.database);
+  const pending = await capture(db.database, resolutionInput("keep_remote"));
+  await storage.applyResolution(db.database, pending, { snapshot: snapshot(4), hlc: { wallMs: 400, counter: 0 } });
+  for (const [key, value] of Object.entries({ eventLog, eventLogCutover })) {
+    assert.equal(await readMeta(db.database, key), undefined);
+    assert.deepEqual(await readMeta(db.database, `${key}:${ownerId}`), value);
+  }
+});
+
+for (const operation of ["response", "proof", "local event", "implicit exchange", "changed account"]) {
+  test(`cutover protects against ${operation}`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+    const user = { id: "user", accountIncarnation };
+    await seedMeta(db.database, { deviceId: "web", snapshot: { ...snapshot(4), user } });
+    const lost = async () => { throw new Error("lost reply"); };
+    if (operation === "implicit exchange") {
+      await assert.rejects(exchange.exchangePage(db.database, context, lost, null), /cutover/i);
+      return;
+    }
+    await assert.rejects(exchange.exchangePage(db.database, context, lost, null, 4), /lost reply/);
+    const queues = await storage.readQueues(db.database);
+    if (operation === "response") {
+      await assert.rejects(storage.applySyncResponse(db.database, {
+        expectedUserId: context.ownerId, snapshot: { ...snapshot(5), user },
+        hlc: { wallMs: 400, counter: 0 }, queueIds: queues
+      }), /event log/i);
+    } else if (operation === "proof") {
+      await assert.rejects(storage.retireProofAndPersistOutgoing(db.database, queues, context), /event log/i);
+    } else if (operation === "local event") {
+      await assert.rejects(exchange.transact(db.database, context, ({ state }) => {
+        require("./event-log-sync.js").recordLocalAction(state, { type: "pref.autoStart", enabled: true }, 1000);
+        return { write: true };
+      }), /cutover/i);
+    } else {
+      const conflict = async () => ({ response: { status: 409, json: async () => ({ error: "account incarnation changed" }) } });
+      await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), storage.AccountOwnershipError);
+    }
+    await assert.rejects(exchange.exchangePage(db.database, context, lost, null), /lost reply/);
+  });
+}
+
 test("cutover blocks legacy edits across tabs and retries the same revision after a lost reply", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
@@ -456,12 +508,10 @@ test("event log commits the delivered cursor and keeps edits made during the req
   const reply = page => ({ response: { ok: true, json: async () => ({ accountIncarnation, serverTimeMs: now,
     baseSeq: 0, headSeq: 1, logEpoch: 1, reset: false, hasMore: false, ...page }) } });
   const core = await authoritativeCore();
-  const reduce = (op, { includeFingerprint, ...input }) => {
-    assert.equal(includeFingerprint, true);
-    return core.call(op, input);
-  };
+  const reduce = (op, input) => core.call(op, input);
+  await seedMeta(db.database, { eventLogCutover: { ownerId: context.ownerId, active: true } });
   await record("first");
-  await assert.rejects(exchange.exchangePage(db.database, context, null, reduce, 4), /Drain/);
+  await assert.rejects(exchange.exchangePage(db.database, context, null, reduce, 4), /already active/);
   await assert.rejects(exchange.exchangePage(db.database, context, async () => reply({ accountIncarnation: "b".repeat(64) }),
     reduce), /incarnation/);
   await assert.rejects(exchange.exchangePage(db.database, context, async () => reply({ events: [] }), reduce), /Incomplete/);
