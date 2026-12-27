@@ -76,6 +76,21 @@ func p221Recreate(t *testing.T, fixture serverFixture) serverFixture {
 	return fixture
 }
 
+func TestSyncV2ResponseAccountIncarnation(t *testing.T) {
+	fixture := newServerFixture(t)
+	_, owner := p221Profile(t, fixture)
+	for _, route := range []string{"/api/v2/sync", "/api/v2/sync/reset"} {
+		body := map[string]any{"deviceId": fixture.deviceID, "expectedLogEpoch": 1, "push": []any{}}
+		if response := p221Request(t, fixture, http.MethodPost, route, body, "stale"); response.Code != http.StatusConflict {
+			t.Fatalf("%s stale account returned %d", route, response.Code)
+		}
+		result := p221Decode(t, p221Request(t, fixture, http.MethodPost, route, body, owner))
+		if result["accountIncarnation"] != owner {
+			t.Errorf("%s response missing account incarnation", route)
+		}
+	}
+}
+
 func TestP221RecreationChangesIncarnationNotPublicID(t *testing.T) {
 	t.Parallel()
 	fixture := newServerFixture(t)
