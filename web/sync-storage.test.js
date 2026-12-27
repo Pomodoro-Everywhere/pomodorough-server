@@ -403,6 +403,23 @@ test("cutover blocks legacy edits across tabs and retries the same revision afte
   }, null), /normal pull/);
 });
 
+test("cutover releases legacy writes only after a definite revision conflict", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  const edit = () => storage.guardedMutation(db.database, [], () => {}, { expectedUserId: context.ownerId });
+  const conflict = error => async () => ({ response: { ok: false, status: 409, json: async () => ({ error }) } });
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict("split history"), null, 4), /409/);
+  await assert.rejects(edit(), /event log/i);
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict("revision conflict"), null), /409/);
+  await edit();
+});
+
 test("cutover waits for both completion and plan edits", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
