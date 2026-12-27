@@ -97,12 +97,34 @@
     if (maxOwn + 1 > state.nextOriginSeq) state.nextOriginSeq = maxOwn + 1;
   }
 
+  function confirmServerCheckpoint(state, delivered) {
+    // Peer and local checkpoints cannot confirm delivery to the server.
+    if (!delivered) return;
+    for (const event of Object.values(state.pendingEvents)) {
+      if (event.originSeq <= delivered[event.deviceId]) delete state.pendingEvents[event.id];
+    }
+  }
+
+  function replaceEpoch(state, response) {
+    const accepted = new Set((response.acks || []).filter(ack => ack.status === "accepted").map(ack => ack.id));
+    const displaced = [];
+    for (const event of orderedPending(state)) {
+      if (accepted.has(event.id)) continue;
+      displaced.push({ id: event.id, status: "rejected", reason: "log epoch mismatch", event });
+      delete state.pendingEvents[event.id];
+    }
+    state.peerCursors = {};
+    return displaced;
+  }
+
   function applySyncResponse(state, response, coreCall = null) {
-    const rejected = [];
+    const replaced = response.reset && Number(response.logEpoch ?? state.logEpoch) !== state.logEpoch;
+    const displaced = replaced ? replaceEpoch(state, response) : [];
     if (response.reset) {
-      state.nextOriginSeq = 1;
+      if (replaced || !response.hasMore) state.nextOriginSeq = Number(response.originHead ?? 0) + 1;
       state.snapshot = response.snapshot ? cloneJson(response.snapshot) : null;
       state.syncedEvents = {};
+      pruneCoveredEvents(state);
       state.logEpoch = Number(response.logEpoch || state.logEpoch);
       state.lastSeq = Number(response.baseSeq || 0);
     } else if (response.snapshot != null) {
@@ -114,14 +136,26 @@
       state.lastSeq = Math.max(state.lastSeq, Number(response.baseSeq || 0));
       pruneCoveredEvents(state);
     }
+    confirmServerCheckpoint(state, response.snapshot?.vectorClock);
     if (state.snapshot?.compactedAtMs > state.maxAtMs) {
       state.maxAtMs = state.snapshot.compactedAtMs;
     }
     for (const ev of response.events || []) {
       state.syncedEvents[ev.id] = cloneJson(ev);
+      const pending = state.pendingEvents[ev.id];
+      if (pending && pending.deviceId === ev.deviceId && pending.originSeq === ev.originSeq) {
+        delete state.pendingEvents[ev.id];
+      }
       if (ev.seq > state.lastSeq) state.lastSeq = ev.seq;
       if (ev.atMs > state.maxAtMs) state.maxAtMs = ev.atMs;
     }
+    const rejected = applyReceipts(state, response, displaced);
+    advanceNextOriginSeq(state);
+    return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
+  }
+
+  function applyReceipts(state, response, displaced) {
+    const rejected = new Map(displaced.map(ack => [ack.id, ack]));
     const compacted = state.snapshot?.vectorClock || {};
     for (const ack of response.acks || []) {
       const pending = state.pendingEvents[ack.id];
@@ -130,11 +164,12 @@
           state.syncedEvents[ack.id] = cloneJson(pending);
         }
       }
-      delete state.pendingEvents[ack.id];
-      if (ack.status === "rejected") rejected.push(ack);
+      if (ack.status === "rejected") {
+        delete state.pendingEvents[ack.id];
+        rejected.set(ack.id, { ...rejected.get(ack.id), ...ack });
+      }
     }
-    advanceNextOriginSeq(state);
-    return { rejected, hasMore: Boolean(response.hasMore), headSeq: Number(response.headSeq || state.lastSeq) };
+    return [...rejected.values()];
   }
 
   function reduceState(coreCall, state, nowMs) {

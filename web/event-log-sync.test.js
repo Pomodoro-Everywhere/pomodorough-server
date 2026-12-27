@@ -8,6 +8,39 @@ const path = require("node:path");
 const { SharedCore } = require("./shared-core.js");
 const eventLogSync = require("./event-log-sync.js");
 
+test("web sync v2: partial reset preserves origin and waits for delivery evidence", () => {
+  const state = eventLogSync.createEmptyState("web");
+  const record = () => eventLogSync.recordLocalAction(state, { type: "pref.autoStart", enabled: true }, 1_766_728_800_000);
+  const first = record();
+  eventLogSync.applySyncResponse(state, { acks: [{ id: first.id, status: "duplicate" }] });
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, [first]);
+  eventLogSync.applySyncResponse(state, { events: [{ ...first, seq: 1 }] });
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
+  eventLogSync.applySyncResponse(state, { reset: true, hasMore: true, headSeq: 2 });
+  assert.equal(record().originSeq, 2);
+  eventLogSync.applySyncResponse(state, { reset: true, snapshot: { vectorClock: { web: 2 } } });
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
+});
+
+test("epoch replacement rejects unsent writes and restarts the origin across pages", () => {
+  const state = eventLogSync.createEmptyState("web");
+  const record = () => eventLogSync.recordLocalAction(state, { type: "pref.autoStart", enabled: true }, 1_766_728_800_000);
+  const first = record();
+  const inflight = record();
+  const result = eventLogSync.applySyncResponse(state, {
+    reset: true, logEpoch: 2, hasMore: true, headSeq: 2, acks: [{ id: first.id, status: "rejected" }],
+  });
+  assert.deepEqual(result.rejected.map(ack => ack.id), [first.id, inflight.id]);
+  assert.deepEqual(eventLogSync.buildSyncRequest(state).push, []);
+  eventLogSync.applySyncResponse(state, { logEpoch: 2, hasMore: false });
+  assert.equal(record().originSeq, 1);
+  const restored = eventLogSync.applySyncResponse(state, {
+    reset: true, logEpoch: 1, hasMore: true, headSeq: 2, originHead: 2,
+  });
+  assert.equal(restored.rejected.length, 1);
+  assert.equal(record().originSeq, 3);
+});
+
 function loadWasmCore() {
   const wasmPath = path.resolve(__dirname, "./pomodorough_core.wasm");
   const bytes = fs.readFileSync(wasmPath);

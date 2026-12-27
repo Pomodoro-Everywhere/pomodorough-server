@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 type backfillRow struct {
@@ -18,9 +20,9 @@ type backfillRow struct {
 	actionJSON string
 }
 
-func backfillSyncEvents(ctx context.Context, conn *sql.Conn) error {
+func backfillSyncEvents(ctx context.Context, conn *sql.Tx) error {
 	var rows []backfillRow
-	collectors := []func(context.Context, *sql.Conn) ([]backfillRow, error){
+	collectors := []func(context.Context, queryer) ([]backfillRow, error){
 		collectTimerBackfill,
 		collectTaskBackfill,
 		collectDurationBackfill,
@@ -37,35 +39,38 @@ func backfillSyncEvents(ctx context.Context, conn *sql.Conn) error {
 		rows = append(rows, part...)
 	}
 	sortBackfillRows(rows)
-	preserveNonTimerHLCOrder(rows)
+	preserveHLCOrder(rows)
 	return insertBackfillRows(ctx, conn, rows)
 }
 
 func sortBackfillRows(rows []backfillRow) {
 	sort.Slice(rows, func(i, j int) bool {
-		wi, wj := max(rows[i].hlcWallMs, rows[i].atMs), max(rows[j].hlcWallMs, rows[j].atMs)
+		wi, wj := rows[i].hlcWallMs, rows[j].hlcWallMs
+		if wi == 0 {
+			wi = rows[i].atMs
+		}
+		if wj == 0 {
+			wj = rows[j].atMs
+		}
 		if wi != wj {
 			return wi < wj
 		}
 		if rows[i].hlcCounter != rows[j].hlcCounter {
 			return rows[i].hlcCounter < rows[j].hlcCounter
 		}
-		if rows[i].atMs != rows[j].atMs {
-			return rows[i].atMs < rows[j].atMs
-		}
 		if rows[i].deviceID != rows[j].deviceID {
 			return rows[i].deviceID < rows[j].deviceID
 		}
-		return rows[i].id < rows[j].id
+		if rows[i].id != rows[j].id {
+			return rows[i].id < rows[j].id
+		}
+		return rows[i].domain < rows[j].domain
 	})
 }
 
-func preserveNonTimerHLCOrder(rows []backfillRow) {
+func preserveHLCOrder(rows []backfillRow) {
 	lastAtByDomain := make(map[string]int64)
 	for i := range rows {
-		if rows[i].domain == "timer" {
-			continue
-		}
 		at := max(rows[i].atMs, int64(1))
 		if prev, ok := lastAtByDomain[rows[i].domain]; ok && at <= prev {
 			at = prev + 1
@@ -75,14 +80,33 @@ func preserveNonTimerHLCOrder(rows []backfillRow) {
 	}
 }
 
-func insertBackfillRows(ctx context.Context, conn *sql.Conn, rows []backfillRow) error {
+const migrationPrefix = "v1-import-"
+
+func insertBackfillRows(ctx context.Context, conn *sql.Tx, rows []backfillRow) error {
+	ids := make(map[string]int)
+	for _, row := range rows {
+		ids[row.id]++
+	}
 	deviceSeq := make(map[string]int64)
 	for _, row := range rows {
+		// Imported sequences must never advance a live device's compacted clock.
+		row.deviceID = fmt.Sprintf("%s%x", migrationPrefix, sha256.Sum256([]byte(row.deviceID)))
+		if ids[row.id] > 1 || strings.HasPrefix(row.id, migrationPrefix) {
+			row.id = fmt.Sprintf("%s%x", migrationPrefix, sha256.Sum256([]byte(row.domain+"\x00"+row.id)))
+		}
 		deviceSeq[row.deviceID]++
 		atMs := max(row.atMs, int64(1))
+		event := SyncV2Event{ID: row.id, DeviceID: row.deviceID, OriginSeq: deviceSeq[row.deviceID], AtMs: atMs}
+		reason, err := validateSyncV2EventViaCore(ctx, event, row.actionJSON, atMs)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return fmt.Errorf("invalid legacy %s event: %s", row.domain, reason)
+		}
 		if _, err := conn.ExecContext(
 			ctx,
-			`INSERT OR IGNORE INTO sync_events(id, device_id, origin_seq, at_ms, action_json)
+			`INSERT INTO sync_events(id, device_id, origin_seq, at_ms, action_json)
 			 VALUES (?, ?, ?, ?, ?)`,
 			row.id, row.deviceID, deviceSeq[row.deviceID], atMs, row.actionJSON,
 		); err != nil {
@@ -92,7 +116,7 @@ func insertBackfillRows(ctx context.Context, conn *sql.Conn, rows []backfillRow)
 	return nil
 }
 
-func tableHasColumns(ctx context.Context, conn *sql.Conn, table string, required ...string) (bool, error) {
+func tableHasColumns(ctx context.Context, conn queryer, table string, required ...string) (bool, error) {
 	rows, err := conn.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
 		return false, err
@@ -120,7 +144,7 @@ func tableHasColumns(ctx context.Context, conn *sql.Conn, table string, required
 	return true, nil
 }
 
-func collectTimerBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectTimerBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "timer_commands", "id", "device_id", "timer_id", "command_type", "open_ended")
 	if err != nil || !ok {
 		return nil, err
@@ -183,7 +207,7 @@ func timerBackfillAction(
 			action["openEnded"] = true
 		}
 	case "pause", "resume", "cancel":
-		action["observedElapsedMs"] = max(elapsedMs, int64(0))
+		action["observedElapsedMs"] = min(max(elapsedMs, int64(0)), int64(86400000))
 	case "retarget":
 		if taskID.Valid && taskID.String != "" {
 			action["taskId"] = taskID.String
@@ -199,7 +223,7 @@ type rawTaskBackfillOp struct {
 	atMs, hlcWallMs, hlcCounter         int64
 }
 
-func collectTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectTaskBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "task_operations", "id", "device_id", "task_id", "operation_type", "title", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -217,25 +241,21 @@ func collectTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, er
 		return nil, fmt.Errorf("query task_operations backfill: %w", err)
 	}
 	defer rows.Close()
-	titleToID := make(map[string]string)
 	var raw []rawTaskBackfillOp
 	for rows.Next() {
 		var item rawTaskBackfillOp
 		if err := rows.Scan(&item.id, &item.deviceID, &item.taskID, &item.opType, &item.title, &item.atMs, &item.hlcWallMs, &item.hlcCounter); err != nil {
 			return nil, fmt.Errorf("scan task backfill: %w", err)
 		}
-		if item.opType == "upsert" {
-			titleToID[item.title] = item.taskID
-		}
 		raw = append(raw, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return encodeTaskBackfill(raw, titleToID)
+	return encodeTaskBackfill(ctx, raw)
 }
 
-func encodeTaskBackfill(raw []rawTaskBackfillOp, titleToID map[string]string) ([]backfillRow, error) {
+func encodeTaskBackfill(ctx context.Context, raw []rawTaskBackfillOp) ([]backfillRow, error) {
 	out := make([]backfillRow, 0, len(raw))
 	for _, item := range raw {
 		action := map[string]any{"taskId": item.taskID}
@@ -244,15 +264,21 @@ func encodeTaskBackfill(raw []rawTaskBackfillOp, titleToID map[string]string) ([
 			action["type"] = "task.upsert"
 			action["title"] = item.title
 		case "rename":
-			if newID, ok := titleToID[item.title]; ok && newID != item.taskID {
-				action["type"] = "task.rename"
-				action["newTaskId"] = newID
-				action["title"] = item.title
-			} else {
-				action["type"] = "task.delete"
+			var destination struct {
+				ID        string `json:"id"`
+				Title     string `json:"title"`
+				UTF8Bytes int    `json:"utf8Bytes"`
 			}
-		default:
+			if err := callAccountSharedCore(ctx, "task.identity.v1", map[string]string{"title": item.title}, &destination); err != nil {
+				return nil, fmt.Errorf("resolve rename destination: %w", err)
+			}
+			action["type"] = "task.rename"
+			action["newTaskId"] = destination.ID
+			action["title"] = destination.Title
+		case "delete":
 			action["type"] = "task.delete"
+		default:
+			return nil, fmt.Errorf("unknown legacy task operation %q", item.opType)
 		}
 		encoded, err := json.Marshal(action)
 		if err != nil {
@@ -267,7 +293,7 @@ func encodeTaskBackfill(raw []rawTaskBackfillOp, titleToID map[string]string) ([
 	return out, nil
 }
 
-func collectDurationBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectDurationBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "duration_operations", "id", "device_id", "phase", "duration_ms", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -306,7 +332,7 @@ func collectDurationBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow
 	return out, rows.Err()
 }
 
-func collectAutoStartBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectAutoStartBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "auto_start_operations", "id", "device_id", "enabled", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -346,7 +372,7 @@ func collectAutoStartBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRo
 	return out, rows.Err()
 }
 
-func collectSelectedTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectSelectedTaskBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "selected_task_operations", "id", "device_id", "task_id", "occurred_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -390,7 +416,7 @@ func collectSelectedTaskBackfill(ctx context.Context, conn *sql.Conn) ([]backfil
 	return out, rows.Err()
 }
 
-func collectCompletionBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectCompletionBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "task_completions", "task_id", "done", "edit_id", "updated_at_ms")
 	if err != nil || !ok {
 		return nil, err
@@ -423,7 +449,7 @@ func collectCompletionBackfill(ctx context.Context, conn *sql.Conn) ([]backfillR
 	return out, rows.Err()
 }
 
-func collectPlanBackfill(ctx context.Context, conn *sql.Conn) ([]backfillRow, error) {
+func collectPlanBackfill(ctx context.Context, conn queryer) ([]backfillRow, error) {
 	ok, err := tableHasColumns(ctx, conn, "task_plans", "task_id", "day", "rank", "estimate", "edit_id", "updated_at_ms")
 	if err != nil || !ok {
 		return nil, err

@@ -40,6 +40,8 @@ type SyncV2Ack struct {
 }
 
 type SyncV2Request struct {
+	KeepEventLog     bool          `json:"keepEventLog,omitempty"`
+	CutoverRevision  *int64        `json:"cutoverRevision,omitempty"`
 	DeviceID         string        `json:"deviceId"`
 	AfterSeq         int64         `json:"afterSeq"`
 	ExpectedLogEpoch int64         `json:"expectedLogEpoch,omitempty"`
@@ -54,6 +56,7 @@ type SyncV2ResetRequest struct {
 }
 
 type SyncV2Result struct {
+	OriginHead   int64           `json:"originHead,omitempty"`
 	ServerTimeMs int64           `json:"serverTimeMs"`
 	LogEpoch     int64           `json:"logEpoch"`
 	Reset        bool            `json:"reset"`
@@ -116,6 +119,9 @@ func (s *Store) syncV2Locked(
 		return SyncV2Result{}, fmt.Errorf("begin sync v2: %w", err)
 	}
 	defer tx.Rollback()
+	if err := prepareEventLog(ctx, tx, request); err != nil {
+		return SyncV2Result{}, err
+	}
 	nowMs := max(now.UTC().UnixMilli(), int64(1))
 	if err := upsertSyncV2Device(ctx, tx, request.DeviceID, nowMs); err != nil {
 		return SyncV2Result{}, err
@@ -162,6 +168,9 @@ func (s *Store) resetSyncV2Locked(
 		return SyncV2Result{}, fmt.Errorf("begin sync v2 reset: %w", err)
 	}
 	defer tx.Rollback()
+	if err := enterEventLog(ctx, tx, nil, true); err != nil {
+		return SyncV2Result{}, err
+	}
 	nowMs := max(now.UTC().UnixMilli(), int64(1))
 	result, err := executeSyncV2ResetTx(ctx, tx, request, nowMs)
 	if err != nil {
@@ -228,6 +237,9 @@ func clearSyncLogForReset(ctx context.Context, tx *sql.Tx, nextEpoch int64) erro
 }
 
 func validateSyncV2Request(request SyncV2Request) error {
+	if strings.HasPrefix(request.DeviceID, migrationPrefix) {
+		return fmt.Errorf("%w: reserved deviceId", ErrInvalidSyncV2Request)
+	}
 	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
 		return fmt.Errorf("%w: invalid deviceId", ErrInvalidSyncV2Request)
 	}
@@ -244,6 +256,9 @@ func validateSyncV2Request(request SyncV2Request) error {
 }
 
 func validateSyncV2ResetRequest(request SyncV2ResetRequest) error {
+	if strings.HasPrefix(request.DeviceID, migrationPrefix) {
+		return fmt.Errorf("%w: reserved deviceId", ErrInvalidSyncV2Request)
+	}
 	if len(request.DeviceID) < 1 || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
 		return fmt.Errorf("%w: invalid deviceId", ErrInvalidSyncV2Request)
 	}
@@ -488,6 +503,17 @@ func buildSyncV2Result(
 	}
 	limit := normalizeSyncV2Limit(request.Limit)
 	reset := request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch
+	var originHead int64
+	if reset {
+		// The requesting device may already own events beyond the first recovery page.
+		err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(MAX(origin_seq), 0) FROM sync_events WHERE device_id = ?`,
+			request.DeviceID).Scan(&originHead)
+		if err != nil {
+			return SyncV2Result{}, err
+		}
+		originHead = max(originHead, compactedVectorClock(state.snapshotJSON)[request.DeviceID])
+	}
 	needsSnapshot := reset || (state.compactedSeq > 0 && request.AfterSeq < state.compactedSeq)
 	baseSeq, snapshot, events, deliveredSeq, hasMore, err := loadSyncV2Delta(
 		ctx, tx, state, request.AfterSeq, limit, needsSnapshot,
@@ -500,7 +526,8 @@ func buildSyncV2Result(
 	}
 	return SyncV2Result{
 		ServerTimeMs: nowMs, LogEpoch: state.logEpoch, Reset: reset, HeadSeq: headSeq,
-		BaseSeq: baseSeq, HasMore: hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
+		OriginHead: originHead,
+		BaseSeq:    baseSeq, HasMore: hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
 	}, nil
 }
 

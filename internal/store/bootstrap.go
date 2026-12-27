@@ -80,6 +80,9 @@ func (s *Store) resolveBootstrapLocked(ctx context.Context, db *sql.DB, userID s
 	if found {
 		return stored, nil
 	}
+	if err := requireLegacy(ctx, tx); err != nil {
+		return SyncResult{}, err
+	}
 	revision, err := bootstrapRevisionForRequest(ctx, tx, request.ExpectedRevision)
 	if err != nil {
 		return SyncResult{}, err
