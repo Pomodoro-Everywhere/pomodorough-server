@@ -390,6 +390,36 @@ test("cutover keeps foreign events isolated through bootstrap", async t => {
   }
 });
 
+for (const archived of [false, true]) {
+  test(`cutover retries the original revision after bootstrap advances it (archived=${archived})`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const user = { id: "user-1", accountIncarnation };
+    const marker = { ownerId, revision: 4, attempt: "lost" };
+    await seedMeta(db.database, {
+      deviceId: context.deviceId,
+      snapshot: archived ? snapshot(2, "other") : { ...snapshot(4), user },
+      [archived ? `eventLogCutover:${ownerId}` : "eventLogCutover"]: marker
+    });
+    await acquire(db.database);
+    const pending = await capture(db.database, resolutionInput("keep_remote", ownerId));
+    await storage.applyResolution(db.database, pending, {
+      snapshot: { ...snapshot(5), user }, hlc: { wallMs: 400, counter: 0 }
+    });
+    assert.deepEqual(await readMeta(db.database, "eventLogCutover"), marker);
+    const conflict = async (_, body) => {
+      assert.equal(JSON.parse(body).cutoverRevision, 4);
+      return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+    assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
+  });
+}
+
 for (const operation of ["response", "proof", "local event", "implicit exchange", "changed account"]) {
   test(`cutover protects against ${operation}`, async t => {
     const exchange = require("./event-log-exchange.js");
