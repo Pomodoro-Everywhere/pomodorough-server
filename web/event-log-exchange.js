@@ -89,7 +89,10 @@
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0
           || Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length
-          || records.snapshot.value.revision !== cutoverRevision || records.outgoing || request.push.length
+          // Bootstrap can advance the snapshot after a lost request. Only the
+          // server can tell whether the original revision already cut over.
+          || (!marker && records.snapshot.value.revision !== cutoverRevision)
+          || records.outgoing || request.push.length
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
             .some(key => records[key].length)) throw new Error("Drain pending changes before cutover.");
         request.cutoverRevision = cutoverRevision;
