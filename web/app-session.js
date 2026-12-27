@@ -484,7 +484,8 @@
         fetcher: async (...args) => {
           context.assertCurrent();
           await this.syncStorage.guardedMutation(this.use.database(), [], () => {}, {
-            ...context, allowBootstrap: url === "/api/v1/bootstrap/resolve"
+            ...context, allowBootstrap: url === "/api/v1/bootstrap/resolve",
+            eventLogExchange: url === "/api/v2/sync"
           });
           context.assertCurrent();
           return this.host.fetch(...args);

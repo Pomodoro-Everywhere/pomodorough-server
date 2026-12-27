@@ -9,9 +9,10 @@
   "use strict";
 
   function transact(database, context, change, exchanging = false) {
-    const { ownerId, deviceId } = context;
+    const { ownerId } = context;
     sync.accountHeaders(ownerId);
     return storage.guardedMutation(database, [], (transaction, outcome, abort, records) => {
+      const deviceId = context.deviceId ?? records.deviceId?.value;
       if (!deviceId || records.deviceId?.value !== deviceId) throw new storage.AccountOwnershipError();
       const meta = transaction.objectStore("meta");
       const planning = meta.get("taskPlanning");
@@ -71,10 +72,14 @@
     if (response.ok) return;
     const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
     if (conflict?.error === "account incarnation changed") throw new storage.AccountOwnershipError();
-    if (attempt && conflict?.error === "revision conflict") {
-      await transact(database, context, (_, records) => ({
-        releaseCutover: records.eventLogCutover?.value.attempt === attempt
-      }), true);
+    if (attempt) {
+      await transact(database, context, (_, records) => {
+        const marker = records.eventLogCutover?.value;
+        if (!marker?.attempts?.includes(attempt)) return {};
+        const attempts = marker.attempts.filter(id => id !== attempt);
+        if (!attempts.length && conflict?.error === "revision conflict") return { releaseCutover: true };
+        return { cutover: { ...marker, attempts } };
+      }, true);
     }
     throw new Error(`Event log sync failed (${response.status}).`);
   }
@@ -104,7 +109,14 @@
     return transferred;
   }
 
-  async function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
+  function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
+    const run = () => exchangeLocked(database, context, postMutation, coreCall, cutoverRevision);
+    // Browser locks expire on tab death, so a crashed tab cannot strand an attempt.
+    const locks = globalThis.window?.navigator?.locks;
+    return locks ? locks.request(`event-log:${database.name}`, () => run()) : run();
+  }
+
+  async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision) {
     const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
       const request = log.buildSyncRequest(state);
       const marker = records.eventLogCutover?.value;
@@ -115,7 +127,7 @@
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
         // Only planning edits adopted after the original drain can transfer on retry.
         const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
-        const pending = records.outgoing
+        const pending = records.outgoing || records.settings?.value?.pendingDurationOperations?.length
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
             .some(key => records[key].length);
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
@@ -123,10 +135,16 @@
           throw new Error("Drain pending changes before cutover.");
         }
         request.cutoverRevision = cutoverRevision;
-        return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision, attempt: crypto.randomUUID() } };
+        const attempt = crypto.randomUUID();
+        const prior = globalThis.window?.navigator?.locks ? [] : marker?.attempts ?? [];
+        return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision, attempt, attempts: [...prior, attempt] } };
       }
       return { request };
     }, true);
+    return sendPage(database, context, postMutation, coreCall, request, cutover);
+  }
+
+  async function sendPage(database, context, postMutation, coreCall, request, cutover) {
     context.assertCurrent();
     const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
     await checkResponse(database, context, cutover?.attempt, response);
@@ -147,7 +165,7 @@
       const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
       const projection = log.reduceState(coreCall, state, page.serverTimeMs);
-      return { write: true, transferred, cutover: cutover && result.hasMore ? cutover : { ownerId: context.ownerId, active: true },
+      return { write: true, transferred, cutover: cutover && result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
         projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
     }, true);

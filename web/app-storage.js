@@ -333,7 +333,8 @@
 
     async migrateDurationQueueFromSettings(context = this.use.captureAccountContext()) {
       accountOperation.requireBound(context);
-      await this.syncStorage.guardedMutation(this.connection.database(), [DURATION_PENDING_STORE], (transaction, _outcome, abort) => {
+      await this.syncStorage.guardedMutation(this.connection.database(), [DURATION_PENDING_STORE], (transaction, _outcome, abort, records) => {
+        if (records.eventLogCutover) return;
         const metaStore = transaction.objectStore(META_STORE);
         const durationStore = transaction.objectStore(DURATION_PENDING_STORE);
         const request = metaStore.get("settings");
