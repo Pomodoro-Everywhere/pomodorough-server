@@ -30,8 +30,7 @@ func (s *Server) handleSyncV2(w http.ResponseWriter, r *http.Request, identity p
 	if result.Changed || request.CutoverRevision != nil {
 		s.hub.notifyEventLog(identity)
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, r, http.StatusOK, result)
+	writeEventLogPage(w, r, identity, result)
 }
 
 func (s *Server) handleSyncV2Reset(w http.ResponseWriter, r *http.Request, identity principal) {
@@ -53,8 +52,15 @@ func (s *Server) handleSyncV2Reset(w http.ResponseWriter, r *http.Request, ident
 		return
 	}
 	s.hub.notifyEventLog(identity)
+	writeEventLogPage(w, r, identity, result)
+}
+
+func writeEventLogPage(w http.ResponseWriter, r *http.Request, identity principal, result store.SyncV2Result) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, r, http.StatusOK, result)
+	writeJSON(w, r, http.StatusOK, struct {
+		store.SyncV2Result
+		AccountIncarnation string `json:"accountIncarnation"`
+	}{result, accountIncarnation(identity)})
 }
 
 func (s *Server) writeSyncV2Error(w http.ResponseWriter, r *http.Request, err error) bool {
