@@ -148,7 +148,7 @@ function loadTaskProjection() {
       BootstrapGateError: class BootstrapGateError extends Error {},
       async guardedMutation(database, stores, callback) {
         const transaction = database.transaction([...new Set(["meta", ...stores])], "readwrite");
-        callback(transaction);
+        callback(transaction, {}, () => transaction.abort(), {});
         await new Promise((resolve, reject) => {
           transaction.oncomplete = resolve;
           transaction.onabort = () => reject(transaction.error);
