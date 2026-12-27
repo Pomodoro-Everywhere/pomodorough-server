@@ -627,6 +627,38 @@ test("cutover prevents bootstrap from adding legacy preferences during handoff",
   assert.equal((await readMeta(db.database, "settings")).autoStartBreaks, true);
 });
 
+test("cutover releases an orphaned attempt after restart and a confirmed conflict", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  await seedMeta(db.database, {
+    snapshot: { ...snapshot(4), user: { id: "user", accountIncarnation } },
+    deviceId: context.deviceId,
+    eventLogCutover: { ownerId: context.ownerId, revision: 4, attempt: "crashed", attempts: ["crashed"] }
+  });
+  const conflict = async () => ({ response: { status: 409, json: async () => ({ error: "revision conflict" }) } });
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+  await storage.guardedMutation(db.database, [], () => {}, { expectedUserId: context.ownerId });
+});
+
+test("cutover waits for legacy preferences left by a restored bootstrap resolution", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  await seedMeta(db.database, {
+    snapshot: { ...snapshot(4), user: { id: "user", accountIncarnation } }, deviceId: context.deviceId
+  });
+  for (const settings of [{ durations: { focus: 45 } }, { autoStartBreaks: true }, { selectedTaskId: "draft" }]) {
+    await seedMeta(db.database, { settings });
+    await assert.rejects(exchange.exchangePage(db.database, context, () => assert.fail("sent"), null, 4), /Drain pending/);
+    assert.deepEqual(await readMeta(db.database, "settings"), settings);
+  }
+});
+
 test("cutover releases legacy writes only after a definite revision conflict", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
