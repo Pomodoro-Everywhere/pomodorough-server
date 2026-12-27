@@ -128,7 +128,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(source, /\/workspace-transaction\.js\?v=5"/);
     assert.match(source, /\/sync-storage\.js\?v=45"/);
     assert.match(source, /\/event-log-sync\.js\?v=1"/);
-    assert.match(source, /\/event-log-exchange\.js\?v=7"/);
+    assert.match(source, /\/event-log-exchange\.js\?v=8"/);
   }
   assert.match(appSource, /\/i18n\.js\?v=26/);
   for (const asset of ["/i18n.js?v=26", "/locales/en.json?v=25", "/locales/ar-XB.json?v=25"]) {
