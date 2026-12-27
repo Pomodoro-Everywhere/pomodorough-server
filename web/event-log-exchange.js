@@ -72,16 +72,20 @@
     if (response.ok) return;
     const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
     if (conflict?.error === "account incarnation changed") throw new storage.AccountOwnershipError();
-    if (attempt) {
-      await transact(database, context, (_, records) => {
-        const marker = records.eventLogCutover?.value;
-        if (!marker?.attempts?.includes(attempt)) return {};
-        const attempts = marker.attempts.filter(id => id !== attempt);
-        if (!attempts.length && conflict?.error === "revision conflict") return { releaseCutover: true };
-        return { cutover: { ...marker, attempts } };
-      }, true);
+    if (attempt && conflict?.error === "revision conflict") {
+      await retireAttempt(database, context, attempt, true);
     }
     throw new Error(`Event log sync failed (${response.status}).`);
+  }
+
+  function retireAttempt(database, context, attempt, conflict = false) {
+    return transact(database, context, (_, records) => {
+      const marker = records.eventLogCutover?.value;
+      if (!marker?.attempts?.includes(attempt)) return {};
+      const attempts = marker.attempts.filter(id => id !== attempt);
+      if (!attempts.length && conflict) return { releaseCutover: true };
+      return { cutover: { ...marker, attempts } };
+    }, true);
   }
 
   function transferPlanning(state, board, ownerId) {
@@ -141,7 +145,12 @@
       }
       return { request };
     }, true);
-    return sendPage(database, context, postMutation, coreCall, request, cutover);
+    try {
+      return await sendPage(database, context, postMutation, coreCall, request, cutover);
+    } catch (error) {
+      if (cutover) await retireAttempt(database, context, cutover.attempt);
+      throw error;
+    }
   }
 
   async function sendPage(database, context, postMutation, coreCall, request, cutover) {
