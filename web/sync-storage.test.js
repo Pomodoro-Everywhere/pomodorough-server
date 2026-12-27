@@ -455,6 +455,49 @@ test("cutover blocks legacy edits across tabs and retries the same revision afte
   }, null), /normal pull/);
 });
 
+test("cutover ignores an older conflict while another tab commits the retry", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const user = { id: "user", accountIncarnation };
+  await seedMeta(db.database, { deviceId: "web", snapshot: { ...snapshot(4), user } });
+  let retry;
+  const conflict = async () => {
+    const sent = Promise.withResolvers();
+    const deliver = Promise.withResolvers();
+    retry = { deliver };
+    retry.page = exchange.exchangePage(second, context, () => {
+      sent.resolve();
+      return deliver.promise;
+    }, () => ({}));
+    await sent.promise;
+    return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict, null, 4), /409/);
+  retry.deliver.resolve({ response: { ok: true, json: async () => ({ accountIncarnation,
+    serverTimeMs: 1000, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } });
+  await retry.page;
+  await assert.rejects(storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId }), /event log/i);
+});
+
+test("cutover prevents bootstrap from adding legacy preferences during handoff", async t => {
+  const db = await fixture();
+  t.after(() => db.close());
+  await seedMeta(db.database, {
+    settings: { selectedPhase: "focus", autoStartBreaks: true },
+    eventLogCutover: { ownerId: "user-1", revision: 4 }
+  });
+  const gate = await storage.acquireBootstrapGateWithLegacyAutoStart(db.database, {
+    token: "tab-new", nowMs: 2001, leaseMs: 1000, legacyAutoStartOperationId: "auto-start"
+  });
+  assert.equal(gate.acquired, true);
+  assert.deepEqual((await storage.readQueues(db.database)).autoStartOperations, []);
+  assert.equal((await readMeta(db.database, "settings")).autoStartBreaks, true);
+});
+
 test("cutover releases legacy writes only after a definite revision conflict", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
