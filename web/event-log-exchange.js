@@ -24,11 +24,14 @@
             throw new storage.AccountOwnershipError();
           }
           const entry = saved ?? { ownerId, state: log.createEmptyState(deviceId), rejected: [] };
+          const marker = records.eventLogCutover?.value;
+          if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
           outcome.value = change(entry, records, planning.result?.value);
+          if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
           if (outcome.value.write) meta.put({ key: "eventLog", value: entry });
         } catch (error) { abort(error); }
       };
-    }, { ...context, expectedUserId: ownerId });
+    }, { ...context, expectedUserId: ownerId, eventLogExchange: true });
   }
 
   function validatePage(page, request) {
@@ -64,6 +67,9 @@
   async function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
     const { request } = await transact(database, context, ({ state }, records, board) => {
       const request = log.buildSyncRequest(state);
+      const marker = records.eventLogCutover?.value;
+      if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
+      cutoverRevision = marker?.revision ?? cutoverRevision;
       if (cutoverRevision !== undefined) {
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0
@@ -72,6 +78,7 @@
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
             .some(key => records[key].length)) throw new Error("Drain pending changes before cutover.");
         request.cutoverRevision = cutoverRevision;
+        return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision } };
       }
       return { request };
     });
@@ -81,8 +88,11 @@
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
     validatePage(page, request);
-    return transact(database, context, entry => {
+    return transact(database, context, (entry, records) => {
       const { state } = entry;
+      if (records.eventLogCutover?.value.revision !== request.cutoverRevision) {
+        throw new Error("Another tab changed the cutover state.");
+      }
       if (state.lastSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
         throw new Error("Another tab advanced the event log.");
       }
@@ -90,7 +100,8 @@
       const result = log.applySyncResponse(state, page, coreCall);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
       const projection = log.reduceState(coreCall, state, page.serverTimeMs, true);
-      return { write: true, projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
+      return { write: true, cutover: { ownerId: context.ownerId, active: true },
+        projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
     });
   }

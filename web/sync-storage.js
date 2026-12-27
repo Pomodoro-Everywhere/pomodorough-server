@@ -174,6 +174,7 @@
     input.assertCurrent?.();
     const expectedOwnerId = Object.hasOwn(input, "ownerId") ? input.ownerId : input.expectedUserId ?? null;
     assertAccountOwnership(records.snapshot, expectedOwnerId);
+    if (records.eventLogCutover) throw new Error("Workspace switched to the event log.");
     if (records.bootstrapGate || records.bootstrapResolution) throw new BootstrapGateError();
     if (records.deviceId != null && records.deviceId !== input.deviceId) throw new AccountOwnershipError();
     if (typeof input.deviceId !== "string" || !input.deviceId) throw new AccountOwnershipError();
@@ -1111,6 +1112,9 @@
           if (!input.allowBootstrap && (results.gate || results.resolution)) throw new BootstrapGateError();
           assertStorageContext(results, input);
           assertAccountOwnership(results.snapshot?.value, expectedUserId);
+          if (results.eventLogCutover && !input.eventLogExchange && !input.allowBootstrap) {
+            throw new Error("Workspace switched to the event log.");
+          }
           assertResponseDisplayContext(results, input.deviceId);
           operation(transaction, outcome, (error) => {
             failure = error;
@@ -1645,6 +1649,7 @@
 
   function syncResponseRequests(transaction, metaStore = transaction.objectStore(META_STORE)) {
     return {
+      eventLogCutover: metaStore.get("eventLogCutover"),
       gate: metaStore.get(GATE_KEY), resolution: metaStore.get(RESOLUTION_KEY),
       snapshot: metaStore.get("snapshot"), hlc: metaStore.get("hlc"),
       clockOffset: metaStore.get(CLOCK_OFFSET_KEY), timerOwner: metaStore.get(TIMER_OWNER_KEY),
