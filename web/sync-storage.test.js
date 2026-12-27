@@ -420,6 +420,32 @@ for (const archived of [false, true]) {
   });
 }
 
+test("cutover preserves adopted guest plans while resolving an archived attempt", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const ownerId = `account:v1:${accountIncarnation}`;
+  const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+  const pendingPlans = { draft: "edit" };
+  await seedMeta(db.database, {
+    deviceId: context.deviceId, taskPlanning: { pendingPlans },
+    [`eventLogCutover:${ownerId}`]: { ownerId, revision: 4, attempt: "lost" }
+  });
+  await acquire(db.database);
+  const pending = await capture(db.database, resolutionInput("merge", ownerId));
+  await storage.applyResolution(db.database, pending, {
+    snapshot: { ...snapshot(5), user: { id: "user-1", accountIncarnation } }, hlc: { wallMs: 400, counter: 0 }
+  });
+  const conflict = async (_, body) => {
+    assert.equal(JSON.parse(body).cutoverRevision, 4);
+    return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+  assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
+  assert.deepEqual(await readMeta(db.database, "taskPlanning"), { ownerId, pendingPlans });
+});
+
 for (const operation of ["response", "proof", "local event", "implicit exchange", "changed account"]) {
   test(`cutover protects against ${operation}`, async t => {
     const exchange = require("./event-log-exchange.js");
