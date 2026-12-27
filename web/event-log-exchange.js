@@ -27,6 +27,7 @@
           const marker = records.eventLogCutover?.value;
           if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
           outcome.value = change(entry, records, planning.result?.value);
+          if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
           if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
           if (outcome.value.write) meta.put({ key: "eventLog", value: entry });
         } catch (error) { abort(error); }
@@ -64,6 +65,17 @@
     if (pending.size) throw new Error("Missing event receipt.");
   }
 
+  async function checkResponse(database, context, request, response) {
+    if (response.ok) return;
+    if (response.status === 409 && request.cutoverRevision !== undefined
+      && (await response.json()).error === "revision conflict") {
+      await transact(database, context, (_, records) => ({
+        releaseCutover: records.eventLogCutover?.value.revision === request.cutoverRevision
+      }));
+    }
+    throw new Error(`Event log sync failed (${response.status}).`);
+  }
+
   async function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
     const { request } = await transact(database, context, ({ state }, records, board) => {
       const request = log.buildSyncRequest(state);
@@ -84,7 +96,7 @@
     });
     context.assertCurrent();
     const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
-    if (!response.ok) throw new Error(`Event log sync failed (${response.status}).`);
+    await checkResponse(database, context, request, response);
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
     validatePage(page, request);
