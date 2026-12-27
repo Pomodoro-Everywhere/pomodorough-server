@@ -469,17 +469,31 @@ for (const revision of [4, 5]) {
         plans: { [taskId]: { taskId, editId: plan, day, rank, estimate: 2, updatedAtMs: now } }
       }
     });
+    const call = (op, input) => core.call(op, input);
     const post = async (_, body) => {
-      assert.equal(JSON.parse(body).cutoverRevision, 4);
-      assert.deepEqual(JSON.parse(body).push, []);
-      return { response: { ok: true, json: async () => ({ accountIncarnation,
-        serverTimeMs: now, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } };
+      const request = JSON.parse(body);
+      assert.equal(request.cutoverRevision, 4);
+      assert.deepEqual(request.push, []);
+      const first = revision === 5 && request.afterSeq === 0;
+      const seq = first ? 1 : revision - 3;
+      const events = [{ id: crypto.randomUUID(), deviceId: first ? "remote" : context.deviceId,
+        originSeq: 1, seq, atMs: now + seq, action: { type: "task.complete", taskId, done: false } }];
+      return { response: { ok: true, json: async () => ({ accountIncarnation, events,
+        serverTimeMs: now + 3, baseSeq: request.afterSeq, headSeq: revision - 3,
+        logEpoch: 1, reset: false, hasMore: first }) } };
     };
-    const result = await exchange.exchangePage(db.database, context, post, (op, input) => core.call(op, input));
+    if (revision === 5) {
+      assert.equal((await exchange.exchangePage(db.database, context, post, call)).more, true);
+      await assert.rejects(exchange.transact(db.database, context, () => ({ write: true })), /cutover incomplete/);
+    }
+    const result = await exchange.exchangePage(db.database, context, post, call);
     assert.equal(result.more, true);
     const events = (await readMeta(db.database, "eventLog")).state.pendingEvents;
     assert.deepEqual(events[completion].action, { type: "task.complete", taskId, done: true });
     assert.deepEqual(events[plan].action, { type: "task.plan", taskId, day, rank, estimate: 2 });
+    assert.equal(events[completion].atMs, now);
+    assert.equal(events[plan].atMs, now);
+    assert.equal(events[completion].originSeq, 2);
     const board = await readMeta(db.database, "taskPlanning");
     assert.deepEqual(board.pending, {});
     assert.deepEqual(board.pendingPlans, {});
