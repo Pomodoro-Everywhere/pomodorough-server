@@ -525,6 +525,19 @@ test("migration saved legacy claim without request body is retained instead of r
   assert.deepEqual(await dump(client.use.database()), before);
 });
 
+test("cutover session guard permits only the v2 sync route after activation", async t => {
+  const { client } = await prepared(t);
+  const context = client.use.captureAccountContext();
+  await seedMeta(client.use.database(), { eventLogCutover: { ownerId: context.ownerId, active: true } });
+  const { postMutation } = require("./app-session.js").create(client);
+  client.state.csrfToken = "test";
+  const urls = [];
+  client.external.host.fetch = async url => { urls.push(url); return Response.json({}); };
+  await assert.rejects(postMutation("/api/v1/sync", "{}", context.ownerId, context), /event log/i);
+  await postMutation("/api/v2/sync", "{}", context.ownerId, context);
+  assert.deepEqual(urls, ["/api/v2/sync"]);
+});
+
 test("cutover sends through the bound session while blocking legacy posts", async t => {
   const { client } = await prepared(t);
   const context = client.use.captureAccountContext();
