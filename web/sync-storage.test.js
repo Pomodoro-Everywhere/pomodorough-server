@@ -446,6 +446,44 @@ test("cutover preserves adopted guest plans while resolving an archived attempt"
   assert.deepEqual(await readMeta(db.database, "taskPlanning"), { ownerId, pendingPlans });
 });
 
+for (const revision of [4, 5]) {
+  test(`cutover transfers adopted planning edits after successful retry at revision ${revision}`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const core = await authoritativeCore();
+    const taskId = core.call("task.identity.v1", { title: "Draft" }).id;
+    const plan = crypto.randomUUID(), completion = crypto.randomUUID();
+    const now = 1_766_728_800_000;
+    await seedMeta(db.database, {
+      deviceId: context.deviceId, snapshot: { ...snapshot(revision), user: { id: "user-1", accountIncarnation } },
+      eventLogCutover: { ownerId, revision: 4, attempt: "lost" },
+      taskPlanning: {
+        ownerId, pending: { [taskId]: completion }, pendingPlans: { [taskId]: plan },
+        edits: { [taskId]: { taskId, editId: completion, done: true, updatedAtMs: now } },
+        plans: { [taskId]: { taskId, editId: plan, day: null, rank: 1, estimate: 2, updatedAtMs: now } }
+      }
+    });
+    const post = async (_, body) => {
+      assert.equal(JSON.parse(body).cutoverRevision, 4);
+      assert.deepEqual(JSON.parse(body).push, []);
+      return { response: { ok: true, json: async () => ({ accountIncarnation,
+        serverTimeMs: now, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } };
+    };
+    const result = await exchange.exchangePage(db.database, context, post, (op, input) => core.call(op, input));
+    assert.equal(result.more, true);
+    const events = (await readMeta(db.database, "eventLog")).state.pendingEvents;
+    assert.deepEqual(events[completion].action, { type: "task.complete", taskId, done: true });
+    assert.deepEqual(events[plan].action, { type: "task.plan", taskId, day: null, rank: 1, estimate: 2 });
+    const board = await readMeta(db.database, "taskPlanning");
+    assert.deepEqual(board.pending, {});
+    assert.deepEqual(board.pendingPlans, {});
+  });
+}
+
 for (const operation of ["response", "proof", "local event", "implicit exchange", "changed account"]) {
   test(`cutover protects against ${operation}`, async t => {
     const exchange = require("./event-log-exchange.js");
