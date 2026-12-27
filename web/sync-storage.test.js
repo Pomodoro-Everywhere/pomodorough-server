@@ -374,6 +374,23 @@ function openDatabase(name) {
   });
 }
 
+test("cutover waits for both completion and plan edits", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  for (const field of ["pending", "pendingPlans"]) {
+    db.database.transaction("meta", "readwrite").objectStore("meta").put({
+      key: "taskPlanning", value: { ownerId: context.ownerId, [field]: { task: "edit" } }
+    });
+    await assert.rejects(exchange.exchangePage(db.database, context, () => assert.fail("sent cutover"), null, 4), /Drain/);
+  }
+});
+
 test("event log commits the delivered cursor and keeps edits made during the request", async t => {
   const exchange = require("./event-log-exchange.js");
   const log = require("./event-log-sync.js");
