@@ -8,7 +8,7 @@
 })(globalThis, function (log, sync, storage) {
   "use strict";
 
-  function transact(database, context, change) {
+  function transact(database, context, change, exchanging = false) {
     const { ownerId, deviceId } = context;
     sync.accountHeaders(ownerId);
     return storage.guardedMutation(database, [], (transaction, outcome, abort, records) => {
@@ -26,6 +26,7 @@
           const entry = saved ?? { ownerId, state: log.createEmptyState(deviceId), rejected: [] };
           const marker = records.eventLogCutover?.value;
           if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
+          if (!exchanging && !marker?.active) throw new Error("Event log cutover incomplete.");
           outcome.value = change(entry, records, planning.result?.value);
           if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
           if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
@@ -67,11 +68,12 @@
 
   async function checkResponse(database, context, request, response) {
     if (response.ok) return;
-    if (response.status === 409 && request.cutoverRevision !== undefined
-      && (await response.json()).error === "revision conflict") {
+    const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
+    if (conflict?.error === "account incarnation changed") throw new storage.AccountOwnershipError();
+    if (request.cutoverRevision !== undefined && conflict?.error === "revision conflict") {
       await transact(database, context, (_, records) => ({
         releaseCutover: records.eventLogCutover?.value.revision === request.cutoverRevision
-      }));
+      }), true);
     }
     throw new Error(`Event log sync failed (${response.status}).`);
   }
@@ -82,6 +84,7 @@
       const marker = records.eventLogCutover?.value;
       if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
       cutoverRevision = marker?.revision ?? cutoverRevision;
+      if (!marker?.active && cutoverRevision === undefined) throw new Error("Missing cutover revision.");
       if (cutoverRevision !== undefined) {
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0
@@ -93,7 +96,7 @@
         return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision } };
       }
       return { request };
-    });
+    }, true);
     context.assertCurrent();
     const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
     await checkResponse(database, context, request, response);
@@ -111,12 +114,12 @@
       const sent = new Map(request.push.map(event => [event.id, event]));
       const result = log.applySyncResponse(state, page, coreCall);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
-      const projection = log.reduceState(coreCall, state, page.serverTimeMs, true);
+      const projection = log.reduceState(coreCall, state, page.serverTimeMs);
       return { write: true, cutover: { ownerId: context.ownerId, active: true },
         projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
-    });
+    }, true);
   }
 
-  return Object.freeze({ exchangePage, transact });
+  return Object.freeze({ exchangePage, transact: (db, context, change) => transact(db, context, change) });
 });
