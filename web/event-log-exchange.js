@@ -28,6 +28,7 @@
           if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
           if (!exchanging && !marker?.active) throw new Error("Event log cutover incomplete.");
           outcome.value = change(entry, records, planning.result?.value);
+          if (outcome.value.transferred) meta.put(planning.result);
           if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
           if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
           if (outcome.value.write) meta.put({ key: "eventLog", value: entry });
@@ -78,6 +79,28 @@
     throw new Error(`Event log sync failed (${response.status}).`);
   }
 
+  function transferPlanning(state, board, ownerId) {
+    if (!board) return false;
+    if (board.ownerId !== ownerId) throw new storage.AccountOwnershipError();
+    let transferred = false;
+    for (const [queue, rows] of [[board.pending, board.edits], [board.pendingPlans, board.plans]]) {
+      for (const [taskId, id] of Object.entries(queue ?? {})) {
+        const row = rows?.[taskId];
+        if (!id || row?.editId !== id || row.taskId !== taskId || !Number.isSafeInteger(row.updatedAtMs)
+          || Object.hasOwn(state.pendingEvents, id) || Object.hasOwn(state.syncedEvents, id)) {
+          throw new Error("Invalid adopted planning edit.");
+        }
+        const action = queue === board.pending
+          ? { type: "task.complete", taskId, done: row.done }
+          : { type: "task.plan", taskId, day: row.day, rank: row.rank, estimate: row.estimate };
+        log.recordLocalAction(state, action, row.updatedAtMs, () => id);
+        delete queue[taskId];
+        transferred = true;
+      }
+    }
+    return transferred;
+  }
+
   async function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
     const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
       const request = log.buildSyncRequest(state);
@@ -87,16 +110,13 @@
       if (!marker?.active && cutoverRevision === undefined) throw new Error("Missing cutover revision.");
       if (cutoverRevision !== undefined) {
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
-        // A newer bootstrap makes the old revision fail the server's CAS.
-        // Retry it without uploads so a conflict can unlock adopted guest edits.
-        const revision = records.snapshot.value.revision;
-        const recovering = marker && revision > cutoverRevision;
-        const pending = records.outgoing || Object.keys(board?.pending ?? {}).length
-          || Object.keys(board?.pendingPlans ?? {}).length
+        // Only planning edits adopted after the original drain can transfer on retry.
+        const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
+        const pending = records.outgoing
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
             .some(key => records[key].length);
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
-          || (!recovering && (pending || revision !== cutoverRevision))) {
+          || pending || (!marker && (planning || records.snapshot.value.revision !== cutoverRevision))) {
           throw new Error("Drain pending changes before cutover.");
         }
         request.cutoverRevision = cutoverRevision;
@@ -110,7 +130,7 @@
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
     validatePage(page, request);
-    return transact(database, context, (entry, records) => {
+    return transact(database, context, (entry, records, board) => {
       const { state } = entry;
       if (records.eventLogCutover?.value.revision !== request.cutoverRevision) {
         throw new Error("Another tab changed the cutover state.");
@@ -120,9 +140,11 @@
       }
       const sent = new Map(request.push.map(event => [event.id, event]));
       const result = log.applySyncResponse(state, page, coreCall);
+      // Reserve origins only after seeing every page, including this device's older events.
+      const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
       const projection = log.reduceState(coreCall, state, page.serverTimeMs);
-      return { write: true, cutover: { ownerId: context.ownerId, active: true },
+      return { write: true, transferred, cutover: { ownerId: context.ownerId, active: true },
         projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
     }, true);
