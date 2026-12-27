@@ -93,7 +93,10 @@
         const action = queue === board.pending
           ? { type: "task.complete", taskId, done: row.done }
           : { type: "task.plan", taskId, day: row.day, rank: row.rank, estimate: row.estimate };
-        log.recordLocalAction(state, action, row.updatedAtMs, () => id);
+        // Imported edits must not outrank later changes already received from other devices.
+        const atMs = Math.max(1, row.updatedAtMs);
+        state.pendingEvents[id] = { id, deviceId: state.deviceId, originSeq: state.nextOriginSeq++, atMs, action };
+        state.maxAtMs = Math.max(state.maxAtMs, atMs);
         delete queue[taskId];
         transferred = true;
       }
@@ -144,7 +147,7 @@
       const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
       const projection = log.reduceState(coreCall, state, page.serverTimeMs);
-      return { write: true, transferred, cutover: { ownerId: context.ownerId, active: true },
+      return { write: true, transferred, cutover: cutover && result.hasMore ? cutover : { ownerId: context.ownerId, active: true },
         projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
     }, true);
