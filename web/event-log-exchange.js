@@ -87,14 +87,18 @@
       if (!marker?.active && cutoverRevision === undefined) throw new Error("Missing cutover revision.");
       if (cutoverRevision !== undefined) {
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
-        if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0
-          || Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length
-          // Bootstrap can advance the snapshot after a lost request. Only the
-          // server can tell whether the original revision already cut over.
-          || (!marker && records.snapshot.value.revision !== cutoverRevision)
-          || records.outgoing || request.push.length
+        // A newer bootstrap makes the old revision fail the server's CAS.
+        // Retry it without uploads so a conflict can unlock adopted guest edits.
+        const revision = records.snapshot.value.revision;
+        const recovering = marker && revision > cutoverRevision;
+        const pending = records.outgoing || Object.keys(board?.pending ?? {}).length
+          || Object.keys(board?.pendingPlans ?? {}).length
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
-            .some(key => records[key].length)) throw new Error("Drain pending changes before cutover.");
+            .some(key => records[key].length);
+        if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
+          || (!recovering && (pending || revision !== cutoverRevision))) {
+          throw new Error("Drain pending changes before cutover.");
+        }
         request.cutoverRevision = cutoverRevision;
         return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision, attempt: crypto.randomUUID() } };
       }
