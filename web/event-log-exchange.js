@@ -120,6 +120,24 @@
     return locks ? locks.request(`event-log:${database.name}`, () => run()) : run();
   }
 
+  function needsPreferenceMigration(settings = {}) {
+    return settings.pendingDurationOperations?.length
+      || (!settings.durationSyncBootstrapped && Object.hasOwn(settings, "durations"))
+      || (!settings.autoStartSyncBootstrapped && ("autoStartBreaks" in settings || "autoStartBreaksExplicit" in settings))
+      || (!settings.selectedTaskSyncBootstrapped && ("selectedTaskId" in settings || "selectedTaskIdExplicit" in settings));
+  }
+
+  function beginAttempt(marker, ownerId, revision) {
+    // Without Web Locks, bound orphan lifetimes. Only a confirmed revision conflict can reopen v1.
+    const now = Date.now();
+    const attempts = globalThis.window?.navigator?.locks ? [] :
+      (marker?.attempts ?? []).filter(id => marker.expires?.[id] > now && marker.expires[id] <= now + 120_000);
+    const expires = Object.fromEntries(attempts.map(id => [id, marker.expires[id]]));
+    const attempt = crypto.randomUUID();
+    expires[attempt] = now + 120_000;
+    return { ownerId, revision, attempt, attempts: [...attempts, attempt], expires };
+  }
+
   async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision) {
     const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
       const request = log.buildSyncRequest(state);
@@ -131,7 +149,7 @@
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
         // Only planning edits adopted after the original drain can transfer on retry.
         const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
-        const pending = records.outgoing || records.settings?.value?.pendingDurationOperations?.length
+        const pending = records.outgoing || needsPreferenceMigration(records.settings?.value)
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
             .some(key => records[key].length);
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
@@ -139,9 +157,7 @@
           throw new Error("Drain pending changes before cutover.");
         }
         request.cutoverRevision = cutoverRevision;
-        const attempt = crypto.randomUUID();
-        const prior = globalThis.window?.navigator?.locks ? [] : marker?.attempts ?? [];
-        return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision, attempt, attempts: [...prior, attempt] } };
+        return { request, cutover: beginAttempt(marker, context.ownerId, cutoverRevision) };
       }
       return { request };
     }, true);
