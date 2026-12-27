@@ -640,6 +640,9 @@ test("cutover releases legacy writes only after a definite revision conflict", a
   const conflict = error => async () => ({ response: { ok: false, status: 409, json: async () => ({ error }) } });
   await assert.rejects(exchange.exchangePage(db.database, context, conflict("split history"), null, 4), /409/);
   await assert.rejects(edit(), /event log/i);
+  const lost = async () => { throw new Error("lost reply"); };
+  await assert.rejects(exchange.exchangePage(db.database, context, lost, null), /lost reply/);
+  await assert.rejects(edit(), /event log/i);
   await assert.rejects(exchange.exchangePage(db.database, context, conflict("revision conflict"), null), /409/);
   await edit();
 });
