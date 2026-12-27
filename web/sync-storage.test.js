@@ -457,6 +457,8 @@ for (const revision of [4, 5]) {
     const core = await authoritativeCore();
     const taskId = core.call("task.identity.v1", { title: "Draft" }).id;
     const plan = crypto.randomUUID(), completion = crypto.randomUUID();
+    const day = revision === 4 ? null : "2025-12-26";
+    const rank = day === null ? 0 : 1;
     const now = 1_766_728_800_000;
     await seedMeta(db.database, {
       deviceId: context.deviceId, snapshot: { ...snapshot(revision), user: { id: "user-1", accountIncarnation } },
@@ -464,7 +466,7 @@ for (const revision of [4, 5]) {
       taskPlanning: {
         ownerId, pending: { [taskId]: completion }, pendingPlans: { [taskId]: plan },
         edits: { [taskId]: { taskId, editId: completion, done: true, updatedAtMs: now } },
-        plans: { [taskId]: { taskId, editId: plan, day: null, rank: 1, estimate: 2, updatedAtMs: now } }
+        plans: { [taskId]: { taskId, editId: plan, day, rank, estimate: 2, updatedAtMs: now } }
       }
     });
     const post = async (_, body) => {
@@ -477,7 +479,7 @@ for (const revision of [4, 5]) {
     assert.equal(result.more, true);
     const events = (await readMeta(db.database, "eventLog")).state.pendingEvents;
     assert.deepEqual(events[completion].action, { type: "task.complete", taskId, done: true });
-    assert.deepEqual(events[plan].action, { type: "task.plan", taskId, day: null, rank: 1, estimate: 2 });
+    assert.deepEqual(events[plan].action, { type: "task.plan", taskId, day, rank, estimate: 2 });
     const board = await readMeta(db.database, "taskPlanning");
     assert.deepEqual(board.pending, {});
     assert.deepEqual(board.pendingPlans, {});
