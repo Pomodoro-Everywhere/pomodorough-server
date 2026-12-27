@@ -1163,6 +1163,10 @@
 
   function migrateLegacyPreferences(database, input = {}) {
     return guardedMutation(database, [], (transaction, outcome, _abort, results) => {
+      if (results.eventLogCutover) {
+        outcome.value = { operations: { autoStartOperations: [], selectedTaskOperations: [] } };
+        return;
+      }
       const records = { ...transactionWorkspace(results), settings: results.settings?.value || {} };
       const ownerId = core.accountOwnerId(records.snapshot?.user);
       const deviceId = results.deviceId?.value || input.deviceId || "legacy-web";

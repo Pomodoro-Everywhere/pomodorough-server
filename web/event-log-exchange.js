@@ -66,20 +66,20 @@
     if (pending.size) throw new Error("Missing event receipt.");
   }
 
-  async function checkResponse(database, context, request, response) {
+  async function checkResponse(database, context, attempt, response) {
     if (response.ok) return;
     const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
     if (conflict?.error === "account incarnation changed") throw new storage.AccountOwnershipError();
-    if (request.cutoverRevision !== undefined && conflict?.error === "revision conflict") {
+    if (attempt && conflict?.error === "revision conflict") {
       await transact(database, context, (_, records) => ({
-        releaseCutover: records.eventLogCutover?.value.revision === request.cutoverRevision
+        releaseCutover: records.eventLogCutover?.value.attempt === attempt
       }), true);
     }
     throw new Error(`Event log sync failed (${response.status}).`);
   }
 
   async function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
-    const { request } = await transact(database, context, ({ state }, records, board) => {
+    const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
       const request = log.buildSyncRequest(state);
       const marker = records.eventLogCutover?.value;
       if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
@@ -93,13 +93,13 @@
           || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
             .some(key => records[key].length)) throw new Error("Drain pending changes before cutover.");
         request.cutoverRevision = cutoverRevision;
-        return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision } };
+        return { request, cutover: { ownerId: context.ownerId, revision: cutoverRevision, attempt: crypto.randomUUID() } };
       }
       return { request };
     }, true);
     context.assertCurrent();
     const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
-    await checkResponse(database, context, request, response);
+    await checkResponse(database, context, cutover?.attempt, response);
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
     validatePage(page, request);
