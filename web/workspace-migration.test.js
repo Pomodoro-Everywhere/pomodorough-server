@@ -525,6 +525,40 @@ test("migration saved legacy claim without request body is retained instead of r
   assert.deepEqual(await dump(client.use.database()), before);
 });
 
+test("cutover sends through the bound session while blocking legacy posts", async t => {
+  const { client } = await prepared(t);
+  const context = client.use.captureAccountContext();
+  const { postMutation } = require("./app-session.js").create(client);
+  const db = client.use.database();
+  client.state.csrfToken = "test";
+  const urls = [];
+  client.external.host.fetch = async url => {
+    urls.push(url);
+    return Response.json({ accountIncarnation: user.accountIncarnation, serverTimeMs: nowMs,
+      baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false });
+  };
+  const revision = meta(await dump(db), "snapshot").revision;
+  await require("./event-log-exchange.js").exchangePage(db, context, postMutation, () => ({}), revision);
+  await assert.rejects(postMutation("/api/v1/sync", "{}", context.ownerId, context), /event log/i);
+  assert.deepEqual(urls, ["/api/v2/sync"]);
+});
+
+test("cutover waits for settings durations and fences restart imports", async t => {
+  const { client } = await prepared(t);
+  const db = client.use.database();
+  const context = mutationInput(client, {});
+  const settings = { pendingDurationOperations: [{ id: "old-duration", phase: "focus", durationMs: 1800000 }] };
+  await seedMeta(db, { settings });
+  const revision = meta(await dump(db), "snapshot").revision;
+  const send = () => { throw new Error("sent before drain"); };
+  await assert.rejects(require("./event-log-exchange.js").exchangePage(db, context, send, null, revision), /Drain pending/);
+  await seedMeta(db, { eventLogCutover: { ownerId: context.ownerId, revision } });
+  await client.use.migrateDurationQueueFromSettings();
+  const saved = await dump(db);
+  assert.deepEqual(saved.pendingDurations, []);
+  assert.deepEqual(meta(saved, "settings"), settings);
+});
+
 test("migration legacy settings transfer keeps possibly delivered occurrence and outgoing bytes exact", async (t) => {
   const { client } = await prepared(t);
   const settings = meta(await dump(client.use.database()), "settings");

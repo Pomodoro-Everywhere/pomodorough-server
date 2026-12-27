@@ -593,6 +593,25 @@ test("cutover ignores an older conflict while another tab commits the retry", as
   await assert.rejects(storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId }), /event log/i);
 });
 
+test("cutover keeps the guard when the newer tab gets a conflict first", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  await seedMeta(db.database, { deviceId: "web", snapshot: { ...snapshot(4), user: { id: "user", accountIncarnation } } });
+  const first = async () => {
+    const conflict = async () => ({ response: { status: 409, json: async () => ({ error: "revision conflict" }) } });
+    await assert.rejects(exchange.exchangePage(second, context, conflict, null), /409/);
+    await assert.rejects(storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId }), /event log/i);
+    return { response: { ok: true, json: async () => ({ accountIncarnation,
+      serverTimeMs: 1000, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } };
+  };
+  await exchange.exchangePage(db.database, context, first, () => ({}), 4);
+  assert.equal((await readMeta(second, "eventLogCutover")).active, true);
+});
+
 test("cutover prevents bootstrap from adding legacy preferences during handoff", async t => {
   const db = await fixture();
   t.after(() => db.close());
