@@ -374,6 +374,35 @@ function openDatabase(name) {
   });
 }
 
+test("cutover blocks legacy edits across tabs and retries the same revision after a lost reply", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  const legacyEdit = () => storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId });
+  const lost = async (_, body) => {
+    assert.equal(JSON.parse(body).cutoverRevision, 4);
+    throw new Error("lost reply");
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, lost, null, 4), /lost reply/);
+  await assert.rejects(legacyEdit(), /event log/i);
+  await assert.rejects(storage.claimWorkspaceBatch(second, context), /event log/i);
+  await assert.rejects(exchange.exchangePage(second, context, lost, null), /lost reply/);
+  const reply = async () => ({ response: { ok: true, json: async () => ({ accountIncarnation,
+    serverTimeMs: 1000, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } });
+  await exchange.exchangePage(second, context, reply, () => ({}));
+  await assert.rejects(legacyEdit(), /event log/i);
+  await assert.rejects(exchange.exchangePage(second, context, async (_, body) => {
+    assert.equal(JSON.parse(body).cutoverRevision, undefined);
+    throw new Error("normal pull");
+  }, null), /normal pull/);
+});
+
 test("cutover waits for both completion and plan edits", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
