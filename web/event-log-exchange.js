@@ -1,0 +1,96 @@
+(function (root, factory) {
+  "use strict";
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory(require("./event-log-sync.js"), require("./sync-core.js"), require("./sync-storage.js"));
+  } else {
+    root.PomodoroughEventLogExchange = factory(root.PomodoroughEventLogSync, root.PomodoroughSync, root.PomodoroughStorage);
+  }
+})(globalThis, function (log, sync, storage) {
+  "use strict";
+
+  function transact(database, context, change) {
+    const { ownerId, deviceId } = context;
+    sync.accountHeaders(ownerId);
+    return storage.guardedMutation(database, [], (transaction, outcome, abort, records) => {
+      if (!deviceId || records.deviceId?.value !== deviceId) throw new storage.AccountOwnershipError();
+      const meta = transaction.objectStore("meta");
+      const request = meta.get("eventLog");
+      request.onsuccess = () => {
+        try {
+          context.assertCurrent();
+          const saved = request.result?.value;
+          if (saved && (saved.ownerId !== ownerId || saved.state.deviceId !== deviceId)) {
+            throw new storage.AccountOwnershipError();
+          }
+          const entry = saved ?? { ownerId, state: log.createEmptyState(deviceId), rejected: [] };
+          outcome.value = change(entry, records);
+          if (outcome.value.write) meta.put({ key: "eventLog", value: entry });
+        } catch (error) { abort(error); }
+      };
+    }, { ...context, expectedUserId: ownerId });
+  }
+
+  function validatePage(page, request) {
+    const valid = n => Number.isSafeInteger(n) && n >= 0;
+    if (!valid(page.logEpoch) || !page.logEpoch || !valid(page.baseSeq) || !valid(page.headSeq)
+      || page.baseSeq > page.headSeq || !valid(page.serverTimeMs) || !page.serverTimeMs
+      || typeof page.hasMore !== "boolean" || typeof page.reset !== "boolean"
+      || page.reset !== (page.logEpoch !== request.expectedLogEpoch)
+      || (page.reset && !valid(page.originHead ?? 0))
+      || (!page.reset && (page.baseSeq < request.afterSeq || page.baseSeq > request.afterSeq && !page.snapshot))) {
+      throw new Error("Invalid event log cursor.");
+    }
+    let cursor = page.baseSeq;
+    for (const event of page.events ?? []) {
+      if (!valid(event.seq) || !event.seq || event.seq > page.headSeq
+        || event.seq <= cursor && !(page.snapshot && event.seq <= page.baseSeq)) {
+        throw new Error("Invalid event log sequence.");
+      }
+      cursor = Math.max(cursor, event.seq);
+    }
+    if (page.hasMore !== (cursor < page.headSeq) || page.hasMore && cursor === page.baseSeq) {
+      throw new Error("Incomplete event log page.");
+    }
+    const pending = new Set(request.push.map(event => event.id));
+    for (const ack of page.acks ?? []) {
+      if (!pending.delete(ack.id) || !["accepted", "duplicate", "rejected"].includes(ack.status)) {
+        throw new Error("Unexpected event receipt.");
+      }
+    }
+    if (pending.size) throw new Error("Missing event receipt.");
+  }
+
+  async function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
+    const { request } = await transact(database, context, ({ state }, records) => {
+      const request = log.buildSyncRequest(state);
+      if (cutoverRevision !== undefined) {
+        if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0
+          || records.snapshot.value.revision !== cutoverRevision || records.outgoing || request.push.length
+          || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
+            .some(key => records[key].length)) throw new Error("Drain pending changes before cutover.");
+        request.cutoverRevision = cutoverRevision;
+      }
+      return { request };
+    });
+    context.assertCurrent();
+    const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
+    if (!response.ok) throw new Error(`Event log sync failed (${response.status}).`);
+    const page = await response.json();
+    sync.assertResponseAccount(page, context.ownerId);
+    validatePage(page, request);
+    return transact(database, context, entry => {
+      const { state } = entry;
+      if (state.lastSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
+        throw new Error("Another tab advanced the event log.");
+      }
+      const sent = new Map(request.push.map(event => [event.id, event]));
+      const result = log.applySyncResponse(state, page, coreCall);
+      for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
+      const projection = log.reduceState(coreCall, state, page.serverTimeMs, true);
+      return { write: true, projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
+        rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
+    });
+  }
+
+  return Object.freeze({ exchangePage, transact });
+});

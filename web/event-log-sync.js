@@ -172,8 +172,9 @@
     return [...rejected.values()];
   }
 
-  function reduceState(coreCall, state, nowMs) {
+  function reduceState(coreCall, state, nowMs, includeFingerprint = false) {
     const input = { events: mergedEvents(state), nowMs: Math.trunc(nowMs) };
+    if (includeFingerprint) input.includeFingerprint = true;
     if (state.snapshot) input.snapshot = state.snapshot;
     return coreCall("eventLog.reduce.v1", input);
   }

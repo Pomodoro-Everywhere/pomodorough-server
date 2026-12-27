@@ -374,6 +374,48 @@ function openDatabase(name) {
   });
 }
 
+test("event log commits the delivered cursor and keeps edits made during the request", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const log = require("./event-log-sync.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  const now = 1_766_728_800_000;
+  const record = id => exchange.transact(db.database, context, ({ state }) => {
+    log.recordLocalAction(state, { type: "pref.autoStart", enabled: true }, now, () => id);
+    return { write: true };
+  });
+  const reply = page => ({ response: { ok: true, json: async () => ({ accountIncarnation, serverTimeMs: now,
+    baseSeq: 0, headSeq: 1, logEpoch: 1, reset: false, hasMore: false, ...page }) } });
+  const core = await authoritativeCore();
+  const reduce = (op, { includeFingerprint, ...input }) => {
+    assert.equal(includeFingerprint, true);
+    return core.call(op, input);
+  };
+  await record("first");
+  await assert.rejects(exchange.exchangePage(db.database, context, null, reduce, 4), /Drain/);
+  await assert.rejects(exchange.exchangePage(db.database, context, async () => reply({ accountIncarnation: "b".repeat(64) }),
+    reduce), /incarnation/);
+  await assert.rejects(exchange.exchangePage(db.database, context, async () => reply({ events: [] }), reduce), /Incomplete/);
+  const result = await exchange.exchangePage(db.database, context, async (route, body) => {
+    assert.equal(route, "/api/v2/sync");
+    const { push, afterSeq } = JSON.parse(body);
+    assert.equal(afterSeq, 0);
+    assert.deepEqual(push.map(event => event.id), ["first"]);
+    await record("second");
+    return reply({ events: [{ ...push[0], seq: 1 }], acks: [{ id: "first", status: "duplicate", seq: 1 }] });
+  }, reduce);
+  assert.equal(result.more, true);
+  const request = await exchange.transact(second, context, ({ state }) => log.buildSyncRequest(state));
+  assert.equal(request.afterSeq, 1);
+  assert.deepEqual(request.push.map(event => event.id), ["second"]);
+});
+
 async function fixture() {
   const name = `pomodorough-storage-${databaseSequence += 1}`;
   const instance = {
