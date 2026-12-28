@@ -522,6 +522,7 @@ test("cutover recovers an offline preference after a peer switched and a reply w
   const call = (op, input) => core.call(op, input);
   const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
   await seedMeta(db.database, {
+    deliveryProof: { ...sync.emptyNeverSent(), autoStartOperations: [id] },
     deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
     eventLogCutover: { ownerId, revision: 4, attempt: "lost" }
   });
