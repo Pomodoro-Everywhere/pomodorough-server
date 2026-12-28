@@ -228,6 +228,9 @@
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
     validatePage(page, request);
+    if (recovering && (page.reset || page.logEpoch !== 1)) {
+      throw new Error("Account reset. Review offline changes before replay.");
+    }
     return transact(database, context, (entry, records, board) => {
       const { state } = entry;
       if (cutover && pendingLegacy(records) && !recovering) {
