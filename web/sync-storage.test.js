@@ -377,7 +377,8 @@ function openDatabase(name) {
 test("cutover serializes offline edits across tabs and rolls back invalid actions", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
-  t.after(() => db.close());
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
   const accountIncarnation = "a".repeat(64);
   const ownerId = `account:v1:${accountIncarnation}`;
   const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
@@ -392,8 +393,6 @@ test("cutover serializes offline edits across tabs and rolls back invalid action
   });
   await assert.rejects(save(db.database, true), /incomplete/);
   await seedMeta(db.database, { eventLogCutover: { ownerId, active: true } });
-  const second = await db.secondConnection();
-  t.after(() => second.close());
   const results = await Promise.all([save(db.database, true), save(second, false)]);
   results.sort((a, b) => a.event.originSeq - b.event.originSeq);
   assert.deepEqual(results.map(r => r.event.originSeq), [1, 2]);
