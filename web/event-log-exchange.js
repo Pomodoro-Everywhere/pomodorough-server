@@ -34,6 +34,7 @@
               transaction.objectStore(name).clear();
             }
             meta.delete("deliveryProof");
+            meta.delete("projectionPending");
           }
           if (outcome.value.transferred) meta.put(planning.result);
           if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
@@ -191,7 +192,7 @@
     }
   }
 
-  function recoverPreferences(state, records) {
+  function recoverPreferences(state, records, page) {
     if (records.outgoing || records.commands.length || records.taskOperations.length
       || needsPreferenceMigration(records.settings?.value)) {
       throw new Error("Account already switched. Recover pending legacy changes before continuing.");
@@ -210,12 +211,16 @@
         if (!proof.has(id) || deviceId !== state.deviceId || Object.hasOwn(state.syncedEvents, id)
           || Object.hasOwn(state.pendingEvents, id)) throw new Error("Unverified legacy preference.");
         const atMs = Math.max(previous + 1, row.hlcWallMs || Date.parse(row.occurredAt));
+        if (!Number.isSafeInteger(atMs) || atMs > page.serverTimeMs + 300_000) {
+          throw new Error("Invalid offline preference timestamp.");
+        }
+        previous = atMs;
+        if (page.hasMore) continue;
         state.pendingEvents[id] = { id, deviceId, originSeq: state.nextOriginSeq++, atMs, action: action(row) };
         state.maxAtMs = Math.max(state.maxAtMs, atMs);
-        previous = atMs;
       }
     }
-    return true;
+    return !page.hasMore;
   }
 
   async function sendPage(database, context, postMutation, coreCall, request, cutover, recovering = false) {
@@ -244,7 +249,7 @@
       }
       const sent = new Map(request.push.map(event => [event.id, event]));
       const result = log.applySyncResponse(state, page, coreCall);
-      const recoveredPreferences = recovering && !result.hasMore && recoverPreferences(state, records);
+      const recoveredPreferences = recovering && recoverPreferences(state, records, page);
       // Reserve origins only after seeing every page, including this device's older events.
       const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
