@@ -420,8 +420,8 @@ for (const archived of [false, true]) {
   });
 }
 
-for (const source of ["settings", "queue"]) {
-  test(`cutover resolves an archived attempt before draining adopted ${source}`, async t => {
+for (const source of ["settings", "queue"]) for (const revision of [4, 5]) {
+  test(`cutover resolves an archived attempt before draining adopted ${source} at ${revision}`, async t => {
     const exchange = require("./event-log-exchange.js");
     const db = await fixture();
     t.after(() => db.close());
@@ -436,16 +436,37 @@ for (const source of ["settings", "queue"]) {
     const pending = await capture(db.database, resolutionInput(source === "queue" ? "merge" : "keep_remote", ownerId));
     if (source === "queue") await seedQueues(db.database, { taskOperations: [{ id: "retained" }] });
     await storage.applyResolution(db.database, pending, {
-      snapshot: { ...snapshot(5), user: { id: "user-1", accountIncarnation } }, hlc: { wallMs: 400, counter: 0 }
+      snapshot: { ...snapshot(revision), user: { id: "user-1", accountIncarnation } }, hlc: { wallMs: 400, counter: 0 }
     });
     const conflict = async (_, body) => {
       assert.equal(JSON.parse(body).cutoverRevision, 4);
+      if (revision === 4) assert.equal(JSON.parse(body).cancelCutover, true);
       return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
     };
     await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
     assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
     if (source === "queue") assert.equal((await storage.readQueues(db.database)).taskOperations[0].id, "retained");
     else assert.deepEqual((await readMeta(db.database, "settings")).pendingDurationOperations, settings.pendingDurationOperations);
+  });
+}
+
+for (const mode of ["csrf", "page"]) {
+  test(`cutover cleanup preserves ${mode} errors during concurrent bootstrap`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const context = { ownerId: `account:v1:${accountIncarnation}`, deviceId: "device-1", assertCurrent() {} };
+    await seedMeta(db.database, { deviceId: context.deviceId,
+      snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } } });
+    const post = async () => {
+      await acquire(db.database, "other", Date.now(), 60000);
+      if (mode === "csrf") throw new Error("Signed-in account changed during mutation retry.");
+      return { response: { ok: true, json: async () => ({ accountIncarnation: "b".repeat(64) }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, post, null, 4),
+      mode === "csrf" ? /Signed-in account changed/ : /Response account incarnation changed/);
+    assert.equal((await readMeta(db.database, "eventLogCutover")).revision, 4);
   });
 }
 
