@@ -511,6 +511,46 @@ test("cutover preserves adopted guest plans while resolving an archived attempt"
   assert.deepEqual(await readMeta(db.database, "taskPlanning"), { ownerId, pendingPlans });
 });
 
+test("cutover recovers an offline preference after a peer switched and a reply was lost", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const ownerId = `account:v1:${accountIncarnation}`;
+  const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+  const core = await authoritativeCore();
+  const call = (op, input) => core.call(op, input);
+  const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
+  await seedMeta(db.database, {
+    deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
+    eventLogCutover: { ownerId, revision: 4, attempt: "lost" }
+  });
+  await seedQueues(db.database, { autoStartOperations: [
+    { ...autoStartOperation(id, true, now), deviceId: context.deviceId }
+  ] });
+  const event = { id, deviceId: context.deviceId, atMs: now, originSeq: 1,
+    action: { type: "pref.autoStart", enabled: true } };
+  let lost = false;
+  const post = async (_, body) => {
+    const request = JSON.parse(body);
+    if (request.cancelCutover) return { response: new Response('{"error":"sync v2 required"}', { status: 409 }) };
+    const pushing = request.push.length > 0;
+    if (pushing) {
+      assert.deepEqual(request.push, [event]);
+      if (!lost) { lost = true; throw new Error("Lost receipt"); }
+    }
+    return { response: { ok: true, json: async () => ({ accountIncarnation, logEpoch: 1,
+      baseSeq: 0, headSeq: pushing ? 1 : 0, reset: false, hasMore: false, serverTimeMs: now + 1,
+      events: pushing ? [{ ...event, seq: 1 }] : [], acks: pushing ? [{ id, status: "duplicate", seq: 1 }] : [] }) } };
+  };
+  assert.equal((await exchange.exchangePage(db.database, context, post, call)).more, true);
+  await assert.rejects(exchange.exchangePage(db.database, context, post, call), /Lost receipt/);
+  db.database.close();
+  db.database = await db.secondConnection();
+  assert.equal((await exchange.exchangePage(db.database, context, post, call)).more, false);
+  assert.deepEqual((await readMeta(db.database, "eventLog")).state.pendingEvents, {});
+});
+
 for (const revision of [4, 5]) {
   test(`cutover transfers adopted planning edits after successful retry at revision ${revision}`, async t => {
     const exchange = require("./event-log-exchange.js");
