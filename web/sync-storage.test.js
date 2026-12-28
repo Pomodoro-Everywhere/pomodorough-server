@@ -420,6 +420,50 @@ for (const archived of [false, true]) {
   });
 }
 
+for (const source of ["settings", "queue"]) {
+  test(`cutover resolves an archived attempt before draining adopted ${source}`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const settings = source === "settings" ? { durations: { focus: 45 },
+      pendingDurationOperations: [{ id: "d1", phase: "focus", durationMs: 2700000 }] } : {};
+    await seedMeta(db.database, { deviceId: context.deviceId, settings, snapshot: snapshot(2, "other"),
+      [`eventLogCutover:${ownerId}`]: { ownerId, revision: 4, attempt: "lost" } });
+    await acquire(db.database);
+    const pending = await capture(db.database, resolutionInput(source === "queue" ? "merge" : "keep_remote", ownerId));
+    if (source === "queue") await seedQueues(db.database, { taskOperations: [{ id: "retained" }] });
+    await storage.applyResolution(db.database, pending, {
+      snapshot: { ...snapshot(5), user: { id: "user-1", accountIncarnation } }, hlc: { wallMs: 400, counter: 0 }
+    });
+    const conflict = async (_, body) => {
+      assert.equal(JSON.parse(body).cutoverRevision, 4);
+      return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+    assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
+    if (source === "queue") assert.equal((await storage.readQueues(db.database)).taskOperations[0].id, "retained");
+    else assert.deepEqual((await readMeta(db.database, "settings")).pendingDurationOperations, settings.pendingDurationOperations);
+  });
+}
+
+test("cutover cleanup preserves account mismatch during concurrent bootstrap", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { ownerId: `account:v1:${accountIncarnation}`, deviceId: "device-1", assertCurrent() {} };
+  await seedMeta(db.database, { deviceId: context.deviceId,
+    snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } } });
+  const post = async () => {
+    await acquire(db.database, "other", Date.now(), 60000);
+    return { response: { status: 409, json: async () => ({ error: "account incarnation changed" }) } };
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, post, null, 4), storage.AccountOwnershipError);
+});
+
 test("cutover preserves adopted guest plans while resolving an archived attempt", async t => {
   const exchange = require("./event-log-exchange.js");
   const db = await fixture();
