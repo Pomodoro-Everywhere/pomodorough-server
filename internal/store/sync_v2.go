@@ -40,6 +40,7 @@ type SyncV2Ack struct {
 }
 
 type SyncV2Request struct {
+	CancelCutover    bool          `json:"cancelCutover,omitempty"`
 	KeepEventLog     bool          `json:"keepEventLog,omitempty"`
 	CutoverRevision  *int64        `json:"cutoverRevision,omitempty"`
 	DeviceID         string        `json:"deviceId"`

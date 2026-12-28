@@ -153,14 +153,15 @@
       if (!marker?.active && cutoverRevision === undefined) throw new Error("Missing cutover revision.");
       if (cutoverRevision !== undefined) {
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
-        // A newer legacy snapshot proves the original revision can no longer initiate cutover.
+        // Fence the archived request on the server before reopening the legacy queue.
         const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
-          || (pendingLegacy(records) && !(marker && records.snapshot.value.revision > cutoverRevision))
+          || (pendingLegacy(records) && !marker)
           || (!marker && (planning || records.snapshot.value.revision !== cutoverRevision))) {
           throw new Error("Drain pending changes before cutover.");
         }
         request.cutoverRevision = cutoverRevision;
+        if (pendingLegacy(records)) request.cancelCutover = true;
         return { request, cutover: beginAttempt(marker, context.ownerId, cutoverRevision) };
       }
       return { request };
@@ -170,7 +171,14 @@
     } catch (error) {
       // Account changes invalidate the transaction context. Let its attempt expire.
       if (cutover && !(error instanceof storage.AccountOwnershipError)) {
-        await retireAttempt(database, context, cutover.attempt);
+        try {
+          await retireAttempt(database, context, cutover.attempt);
+        } catch (cleanup) {
+          // Bootstrap can take ownership mid-request. Its lock also prevents cleanup.
+          if (!(cleanup instanceof storage.BootstrapGateError || cleanup instanceof storage.AccountOwnershipError)) {
+            throw new AggregateError([error, cleanup], error.message);
+          }
+        }
       }
       throw error;
     }
