@@ -127,6 +127,12 @@
       || (!settings.selectedTaskSyncBootstrapped && ("selectedTaskId" in settings || "selectedTaskIdExplicit" in settings));
   }
 
+  function pendingLegacy(records) {
+    return records.outgoing || needsPreferenceMigration(records.settings?.value)
+      || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
+        .some(key => records[key].length);
+  }
+
   function beginAttempt(marker, ownerId, revision) {
     // Without Web Locks, bound orphan lifetimes. Only a confirmed revision conflict can reopen v1.
     const now = Date.now();
@@ -147,13 +153,11 @@
       if (!marker?.active && cutoverRevision === undefined) throw new Error("Missing cutover revision.");
       if (cutoverRevision !== undefined) {
         if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
-        // Only planning edits adopted after the original drain can transfer on retry.
+        // A newer legacy snapshot proves the original revision can no longer initiate cutover.
         const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
-        const pending = records.outgoing || needsPreferenceMigration(records.settings?.value)
-          || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
-            .some(key => records[key].length);
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
-          || pending || (!marker && (planning || records.snapshot.value.revision !== cutoverRevision))) {
+          || (pendingLegacy(records) && !(marker && records.snapshot.value.revision > cutoverRevision))
+          || (!marker && (planning || records.snapshot.value.revision !== cutoverRevision))) {
           throw new Error("Drain pending changes before cutover.");
         }
         request.cutoverRevision = cutoverRevision;
@@ -164,7 +168,10 @@
     try {
       return await sendPage(database, context, postMutation, coreCall, request, cutover);
     } catch (error) {
-      if (cutover) await retireAttempt(database, context, cutover.attempt);
+      // Account changes invalidate the transaction context. Let its attempt expire.
+      if (cutover && !(error instanceof storage.AccountOwnershipError)) {
+        await retireAttempt(database, context, cutover.attempt);
+      }
       throw error;
     }
   }
@@ -178,6 +185,9 @@
     validatePage(page, request);
     return transact(database, context, (entry, records, board) => {
       const { state } = entry;
+      if (cutover && pendingLegacy(records)) {
+        throw new Error("Account already switched. Recover pending legacy changes before continuing.");
+      }
       if (records.eventLogCutover?.value.revision !== request.cutoverRevision) {
         throw new Error("Another tab changed the cutover state.");
       }
