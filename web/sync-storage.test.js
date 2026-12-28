@@ -374,6 +374,40 @@ function openDatabase(name) {
   });
 }
 
+test("cutover serializes offline edits across tabs and rolls back invalid actions", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const ownerId = `account:v1:${accountIncarnation}`;
+  const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+  const core = await authoritativeCore();
+  const call = (op, input) => core.call(op, input);
+  const now = Date.parse("2026-07-22T12:00:00Z");
+  const save = (connection, enabled) => exchange.commitAction(connection, context, call,
+    { type: "pref.autoStart", enabled }, now);
+  await seedMeta(db.database, {
+    deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
+    eventLogCutover: { ownerId, revision: 4 }
+  });
+  await assert.rejects(save(db.database, true), /incomplete/);
+  await seedMeta(db.database, { eventLogCutover: { ownerId, active: true } });
+  const results = await Promise.all([save(db.database, true), save(second, false)]);
+  results.sort((a, b) => a.event.originSeq - b.event.originSeq);
+  assert.deepEqual(results.map(r => r.event.originSeq), [1, 2]);
+  assert.deepEqual(results.map(r => r.event.atMs), [now, now + 1]);
+  for (const { event, projection } of results) {
+    assert.equal(projection.autoStartBreaks, event.action.enabled);
+  }
+  await assert.rejects(exchange.commitAction(second, context, call, { type: "invalid" }, now));
+  db.database.close();
+  db.database = await db.secondConnection();
+  const { state } = await readMeta(db.database, "eventLog");
+  assert.deepEqual(state.pendingEvents, Object.fromEntries(results.map(({ event }) => [event.id, event])));
+  assert.equal(state.nextOriginSeq, 3);
+});
+
 test("cutover keeps foreign events isolated through bootstrap", async t => {
   const db = await fixture();
   t.after(() => db.close());

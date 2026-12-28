@@ -260,5 +260,15 @@
     }, true);
   }
 
-  return Object.freeze({ exchangePage, transact: (db, context, change) => transact(db, context, change) });
+  function commitAction(database, context, coreCall, action, nowMs) {
+    return transact(database, context, ({ state }) => {
+      const event = log.recordLocalAction(state, action, nowMs);
+      const projection = log.reduceState(coreCall, state, event.atMs);
+      const outcome = projection.outcomes[event.id];
+      if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
+      return { write: true, event, projection };
+    });
+  }
+
+  return Object.freeze({ exchangePage, commitAction, transact: (db, context, change) => transact(db, context, change) });
 });
