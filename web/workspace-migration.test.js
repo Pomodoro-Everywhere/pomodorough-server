@@ -538,6 +538,31 @@ test("cutover session guard permits only the v2 sync route after activation", as
   assert.deepEqual(urls, ["/api/v2/sync"]);
 });
 
+test("cutover aborts a stalled response body without releasing legacy writes", async t => {
+  const { client } = await prepared(t);
+  const context = client.use.captureAccountContext();
+  const { postMutation } = require("./app-session.js").create(client);
+  const db = client.use.database();
+  client.state.csrfToken = "test";
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", ms => {
+    assert.ok(ms > 0 && ms < 120000);
+    return deadline.signal;
+  });
+  client.external.host.fetch = async (_, { signal }) => {
+    assert.equal(signal, deadline.signal);
+    return { ok: true, status: 200, json: async () => {
+      deadline.abort(new DOMException("Stalled body", "TimeoutError"));
+      signal.throwIfAborted();
+    } };
+  };
+  const revision = meta(await dump(db), "snapshot").revision;
+  const exchange = require("./event-log-exchange.js");
+  await assert.rejects(exchange.exchangePage(db, context, postMutation, () => ({}), revision), { name: "TimeoutError" });
+  assert.equal(meta(await dump(db), "eventLogCutover").revision, revision);
+  await assert.rejects(postMutation("/api/v1/sync", "{}", context.ownerId, context), /event log/i);
+});
+
 test("cutover sends through the bound session while blocking legacy posts", async t => {
   const { client } = await prepared(t);
   const context = client.use.captureAccountContext();
