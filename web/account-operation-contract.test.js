@@ -18,7 +18,7 @@ function method(file, name) {
 
 test("account continuation contracts require branded context without recapturing issuer", () => {
   const contracts = {
-    "app-session.js": { applySessionPayload: "payload, context", fetchSessionPayload: "context", refreshMutationCsrf: "expectedUserId, context",
+    "app-session.js": { applySessionPayload: "payload, context", fetchSessionPayload: "context, signal", refreshMutationCsrf: "expectedUserId, context, signal",
       postMutation: "url, body, expectedUserId, context", restoreSessionAndSync: "context",
       validateSessionBinding: "binding, context, sequence", requestAccountDeletion: "confirmation, context",
       requestSessionRevocation: "csrfToken, ownerId, context", clearPendingLogoutData: "identity, issuer" },
@@ -54,7 +54,8 @@ test("PWA mutation, session retry and clock entrypoints retain explicit operatio
   assert.doesNotMatch(production, /restoreSessionAndSync\(\)/);
   assert.doesNotMatch(production, /fetchSessionPayload\(\)/);
   assert.match(session, /fetchSessionPayload\(context\)/);
-  assert.match(session, /refreshMutationCsrf\(expectedUserId, context\)/);
+  assert.match(method("app-session.js", "postMutation"), /this\.refreshMutationCsrf\(expectedUserId, context, signal\)/);
+  assert.match(method("app-session.js", "refreshMutationCsrf"), /this\.fetchSessionPayload\(context, signal\)/);
   assert.match(session, /allocateClockRequestSequence\(this\.use\.database\(\), context\)/);
   assert.match(bootstrap, /allocateClockRequestSequence\(this\.use\.database\(\), context\);\s*context\.assertCurrent\(\)/);
   assert.match(method("app-session.js", "loadSession"), /fetchSessionPayload\(context\);\s*const completed = this\.sessionCompletionContexts\.get\(context\) \|\| context;\s*completed\.assertCurrent\(\)/);

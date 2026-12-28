@@ -70,7 +70,7 @@ function storageFixture(overrides = {}) {
     normalizeLegacyDurationOperations: async () => ({ resolution: null }),
     guardedMutation: async (db, stores, callback) => {
       const tx = db.transaction([storageModule.META_STORE, ...stores], "readwrite");
-      callback(tx);
+      callback(tx, {}, () => tx.abort(), {});
       await transactionDone(tx);
     },
     allocateMutation: async (_db, options) => options.build({

@@ -374,6 +374,433 @@ function openDatabase(name) {
   });
 }
 
+test("cutover keeps foreign events isolated through bootstrap", async t => {
+  const db = await fixture();
+  t.after(() => db.close());
+  const ownerId = "other-account";
+  const eventLog = { ownerId, state: { pendingEvents: { offline: { id: "offline" } } } };
+  const eventLogCutover = { ownerId, active: true };
+  await seedMeta(db.database, { eventLog, eventLogCutover });
+  await acquire(db.database);
+  const pending = await capture(db.database, resolutionInput("keep_remote"));
+  await storage.applyResolution(db.database, pending, { snapshot: snapshot(4), hlc: { wallMs: 400, counter: 0 } });
+  for (const [key, value] of Object.entries({ eventLog, eventLogCutover })) {
+    assert.equal(await readMeta(db.database, key), undefined);
+    assert.deepEqual(await readMeta(db.database, `${key}:${ownerId}`), value);
+  }
+});
+
+for (const archived of [false, true]) {
+  test(`cutover retries the original revision after bootstrap advances it (archived=${archived})`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const user = { id: "user-1", accountIncarnation };
+    const marker = { ownerId, revision: 4, attempt: "lost" };
+    await seedMeta(db.database, {
+      deviceId: context.deviceId,
+      snapshot: archived ? snapshot(2, "other") : { ...snapshot(4), user },
+      [archived ? `eventLogCutover:${ownerId}` : "eventLogCutover"]: marker
+    });
+    await acquire(db.database);
+    const pending = await capture(db.database, resolutionInput("keep_remote", ownerId));
+    await storage.applyResolution(db.database, pending, {
+      snapshot: { ...snapshot(5), user }, hlc: { wallMs: 400, counter: 0 }
+    });
+    assert.deepEqual(await readMeta(db.database, "eventLogCutover"), marker);
+    const conflict = async (_, body) => {
+      assert.equal(JSON.parse(body).cutoverRevision, 4);
+      return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+    assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
+  });
+}
+
+for (const source of ["settings", "queue"]) for (const revision of [4, 5]) {
+  test(`cutover resolves an archived attempt before draining adopted ${source} at ${revision}`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const settings = source === "settings" ? { durations: { focus: 45 },
+      pendingDurationOperations: [{ id: "d1", phase: "focus", durationMs: 2700000 }] } : {};
+    await seedMeta(db.database, { deviceId: context.deviceId, settings, snapshot: snapshot(2, "other"),
+      [`eventLogCutover:${ownerId}`]: { ownerId, revision: 4, attempt: "lost" } });
+    await acquire(db.database);
+    const pending = await capture(db.database, resolutionInput(source === "queue" ? "merge" : "keep_remote", ownerId));
+    if (source === "queue") await seedQueues(db.database, { taskOperations: [{ id: "retained" }] });
+    await storage.applyResolution(db.database, pending, {
+      snapshot: { ...snapshot(revision), user: { id: "user-1", accountIncarnation } }, hlc: { wallMs: 400, counter: 0 }
+    });
+    const conflict = async (_, body) => {
+      assert.equal(JSON.parse(body).cutoverRevision, 4);
+      if (revision === 4) assert.equal(JSON.parse(body).cancelCutover, true);
+      return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+    assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
+    if (source === "queue") assert.equal((await storage.readQueues(db.database)).taskOperations[0].id, "retained");
+    else assert.deepEqual((await readMeta(db.database, "settings")).pendingDurationOperations, settings.pendingDurationOperations);
+  });
+}
+
+for (const mode of ["csrf", "page"]) {
+  test(`cutover cleanup preserves ${mode} errors during concurrent bootstrap`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const context = { ownerId: `account:v1:${accountIncarnation}`, deviceId: "device-1", assertCurrent() {} };
+    await seedMeta(db.database, { deviceId: context.deviceId,
+      snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } } });
+    const post = async () => {
+      await acquire(db.database, "other", Date.now(), 60000);
+      if (mode === "csrf") throw new Error("Signed-in account changed during mutation retry.");
+      return { response: { ok: true, json: async () => ({ accountIncarnation: "b".repeat(64) }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, post, null, 4),
+      mode === "csrf" ? /Signed-in account changed/ : /Response account incarnation changed/);
+    assert.equal((await readMeta(db.database, "eventLogCutover")).revision, 4);
+  });
+}
+
+test("cutover cleanup preserves account mismatch during concurrent bootstrap", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { ownerId: `account:v1:${accountIncarnation}`, deviceId: "device-1", assertCurrent() {} };
+  await seedMeta(db.database, { deviceId: context.deviceId,
+    snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } } });
+  const post = async () => {
+    await acquire(db.database, "other", Date.now(), 60000);
+    return { response: { status: 409, json: async () => ({ error: "account incarnation changed" }) } };
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, post, null, 4), storage.AccountOwnershipError);
+});
+
+test("cutover preserves adopted guest plans while resolving an archived attempt", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const ownerId = `account:v1:${accountIncarnation}`;
+  const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+  const pendingPlans = { draft: "edit" };
+  await seedMeta(db.database, {
+    deviceId: context.deviceId, taskPlanning: { pendingPlans },
+    [`eventLogCutover:${ownerId}`]: { ownerId, revision: 4, attempt: "lost" }
+  });
+  await acquire(db.database);
+  const pending = await capture(db.database, resolutionInput("merge", ownerId));
+  await storage.applyResolution(db.database, pending, {
+    snapshot: { ...snapshot(5), user: { id: "user-1", accountIncarnation } }, hlc: { wallMs: 400, counter: 0 }
+  });
+  const conflict = async (_, body) => {
+    assert.equal(JSON.parse(body).cutoverRevision, 4);
+    return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+  assert.equal(await readMeta(db.database, "eventLogCutover"), undefined);
+  assert.deepEqual(await readMeta(db.database, "taskPlanning"), { ownerId, pendingPlans });
+});
+
+for (const revision of [4, 5]) {
+  test(`cutover transfers adopted planning edits after successful retry at revision ${revision}`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const core = await authoritativeCore();
+    const taskId = core.call("task.identity.v1", { title: "Draft" }).id;
+    const plan = crypto.randomUUID(), completion = crypto.randomUUID();
+    const day = revision === 4 ? null : "2025-12-26";
+    const rank = day === null ? 0 : 1;
+    const now = 1_766_728_800_000;
+    await seedMeta(db.database, {
+      deviceId: context.deviceId, snapshot: { ...snapshot(revision), user: { id: "user-1", accountIncarnation } },
+      eventLogCutover: { ownerId, revision: 4, attempt: "lost" },
+      taskPlanning: {
+        ownerId, pending: { [taskId]: completion }, pendingPlans: { [taskId]: plan },
+        edits: { [taskId]: { taskId, editId: completion, done: true, updatedAtMs: now } },
+        plans: { [taskId]: { taskId, editId: plan, day, rank, estimate: 2, updatedAtMs: now } }
+      }
+    });
+    const call = (op, input) => core.call(op, input);
+    const post = async (_, body) => {
+      const request = JSON.parse(body);
+      assert.equal(request.cutoverRevision, 4);
+      assert.deepEqual(request.push, []);
+      const first = revision === 5 && request.afterSeq === 0;
+      const seq = first ? 1 : revision - 3;
+      const events = [{ id: crypto.randomUUID(), deviceId: first ? "remote" : context.deviceId,
+        originSeq: 1, seq, atMs: now + seq, action: { type: "task.complete", taskId, done: false } }];
+      return { response: { ok: true, json: async () => ({ accountIncarnation, events,
+        serverTimeMs: now + 3, baseSeq: request.afterSeq, headSeq: revision - 3,
+        logEpoch: 1, reset: false, hasMore: first }) } };
+    };
+    if (revision === 5) {
+      assert.equal((await exchange.exchangePage(db.database, context, post, call)).more, true);
+      await assert.rejects(exchange.transact(db.database, context, () => ({ write: true })), /cutover incomplete/);
+    }
+    const result = await exchange.exchangePage(db.database, context, post, call);
+    assert.equal(result.more, true);
+    const events = (await readMeta(db.database, "eventLog")).state.pendingEvents;
+    assert.deepEqual(events[completion].action, { type: "task.complete", taskId, done: true });
+    assert.deepEqual(events[plan].action, { type: "task.plan", taskId, day, rank, estimate: 2 });
+    assert.equal(events[completion].atMs, now);
+    assert.equal(events[plan].atMs, now);
+    assert.equal(events[completion].originSeq, 2);
+    const board = await readMeta(db.database, "taskPlanning");
+    assert.deepEqual(board.pending, {});
+    assert.deepEqual(board.pendingPlans, {});
+  });
+}
+
+for (const operation of ["response", "proof", "local event", "implicit exchange", "changed account"]) {
+  test(`cutover protects against ${operation}`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+    const user = { id: "user", accountIncarnation };
+    await seedMeta(db.database, { deviceId: "web", snapshot: { ...snapshot(4), user } });
+    const lost = async () => { throw new Error("lost reply"); };
+    if (operation === "implicit exchange") {
+      await assert.rejects(exchange.exchangePage(db.database, context, lost, null), /cutover/i);
+      return;
+    }
+    await assert.rejects(exchange.exchangePage(db.database, context, lost, null, 4), /lost reply/);
+    const queues = await storage.readQueues(db.database);
+    if (operation === "response") {
+      await assert.rejects(storage.applySyncResponse(db.database, {
+        expectedUserId: context.ownerId, snapshot: { ...snapshot(5), user },
+        hlc: { wallMs: 400, counter: 0 }, queueIds: queues
+      }), /event log/i);
+    } else if (operation === "proof") {
+      await assert.rejects(storage.retireProofAndPersistOutgoing(db.database, queues, context), /event log/i);
+    } else if (operation === "local event") {
+      await assert.rejects(exchange.transact(db.database, context, ({ state }) => {
+        require("./event-log-sync.js").recordLocalAction(state, { type: "pref.autoStart", enabled: true }, 1000);
+        return { write: true };
+      }), /cutover/i);
+    } else {
+      const conflict = async () => ({ response: { status: 409, json: async () => ({ error: "account incarnation changed" }) } });
+      await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), storage.AccountOwnershipError);
+    }
+    await assert.rejects(exchange.exchangePage(db.database, context, lost, null), /lost reply/);
+  });
+}
+
+test("cutover blocks legacy edits across tabs and retries the same revision after a lost reply", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  const legacyEdit = () => storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId });
+  const lost = async (_, body) => {
+    assert.equal(JSON.parse(body).cutoverRevision, 4);
+    throw new Error("lost reply");
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, lost, null, 4), /lost reply/);
+  await assert.rejects(legacyEdit(), /event log/i);
+  await assert.rejects(storage.claimWorkspaceBatch(second, context), /event log/i);
+  await assert.rejects(exchange.exchangePage(second, context, lost, null), /lost reply/);
+  const reply = async () => ({ response: { ok: true, json: async () => ({ accountIncarnation,
+    serverTimeMs: 1000, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } });
+  await exchange.exchangePage(second, context, reply, () => ({}));
+  await assert.rejects(legacyEdit(), /event log/i);
+  await assert.rejects(exchange.exchangePage(second, context, async (_, body) => {
+    assert.equal(JSON.parse(body).cutoverRevision, undefined);
+    throw new Error("normal pull");
+  }, null), /normal pull/);
+});
+
+test("cutover ignores an older conflict while another tab commits the retry", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const user = { id: "user", accountIncarnation };
+  await seedMeta(db.database, { deviceId: "web", snapshot: { ...snapshot(4), user } });
+  let retry;
+  const conflict = async () => {
+    const sent = Promise.withResolvers();
+    const deliver = Promise.withResolvers();
+    retry = { deliver };
+    retry.page = exchange.exchangePage(second, context, () => {
+      sent.resolve();
+      return deliver.promise;
+    }, () => ({}));
+    await sent.promise;
+    return { response: { status: 409, json: async () => ({ error: "revision conflict" }) } };
+  };
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict, null, 4), /409/);
+  retry.deliver.resolve({ response: { ok: true, json: async () => ({ accountIncarnation,
+    serverTimeMs: 1000, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } });
+  await retry.page;
+  await assert.rejects(storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId }), /event log/i);
+});
+
+test("cutover keeps the guard when the newer tab gets a conflict first", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  await seedMeta(db.database, { deviceId: "web", snapshot: { ...snapshot(4), user: { id: "user", accountIncarnation } } });
+  const first = async () => {
+    const conflict = async () => ({ response: { status: 409, json: async () => ({ error: "revision conflict" }) } });
+    await assert.rejects(exchange.exchangePage(second, context, conflict, null), /409/);
+    await assert.rejects(storage.guardedMutation(second, [], () => {}, { expectedUserId: context.ownerId }), /event log/i);
+    return { response: { ok: true, json: async () => ({ accountIncarnation,
+      serverTimeMs: 1000, baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false }) } };
+  };
+  await exchange.exchangePage(db.database, context, first, () => ({}), 4);
+  assert.equal((await readMeta(second, "eventLogCutover")).active, true);
+});
+
+test("cutover prevents bootstrap from adding legacy preferences during handoff", async t => {
+  const db = await fixture();
+  t.after(() => db.close());
+  await seedMeta(db.database, {
+    settings: { selectedPhase: "focus", autoStartBreaks: true },
+    eventLogCutover: { ownerId: "user-1", revision: 4 }
+  });
+  const gate = await storage.acquireBootstrapGateWithLegacyAutoStart(db.database, {
+    token: "tab-new", nowMs: 2001, leaseMs: 1000, legacyAutoStartOperationId: "auto-start"
+  });
+  assert.equal(gate.acquired, true);
+  assert.deepEqual((await storage.readQueues(db.database)).autoStartOperations, []);
+  assert.equal((await readMeta(db.database, "settings")).autoStartBreaks, true);
+});
+
+test("cutover releases an orphaned attempt after restart and a confirmed conflict", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  await seedMeta(db.database, {
+    snapshot: { ...snapshot(4), user: { id: "user", accountIncarnation } },
+    deviceId: context.deviceId,
+    eventLogCutover: { ownerId: context.ownerId, revision: 4, attempt: "crashed", attempts: ["crashed"] }
+  });
+  const conflict = async () => ({ response: { status: 409, json: async () => ({ error: "revision conflict" }) } });
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict, null), /409/);
+  await storage.guardedMutation(db.database, [], () => {}, { expectedUserId: context.ownerId });
+});
+
+test("cutover waits for legacy preferences left by a restored bootstrap resolution", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  await seedMeta(db.database, {
+    snapshot: { ...snapshot(4), user: { id: "user", accountIncarnation } }, deviceId: context.deviceId
+  });
+  for (const settings of [{ durations: { focus: 45 } }, { autoStartBreaks: true }, { selectedTaskId: "draft" }]) {
+    await seedMeta(db.database, { settings });
+    await assert.rejects(exchange.exchangePage(db.database, context, () => assert.fail("sent"), null, 4), /Drain pending/);
+    assert.deepEqual(await readMeta(db.database, "settings"), settings);
+  }
+});
+
+test("cutover releases legacy writes only after a definite revision conflict", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  const edit = () => storage.guardedMutation(db.database, [], () => {}, { expectedUserId: context.ownerId });
+  const conflict = error => async () => ({ response: { ok: false, status: 409, json: async () => ({ error }) } });
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict("split history"), null, 4), /409/);
+  await assert.rejects(edit(), /event log/i);
+  const lost = async () => { throw new Error("lost reply"); };
+  await assert.rejects(exchange.exchangePage(db.database, context, lost, null), /lost reply/);
+  await assert.rejects(edit(), /event log/i);
+  await assert.rejects(exchange.exchangePage(db.database, context, conflict("revision conflict"), null), /409/);
+  await edit();
+});
+
+test("cutover waits for both completion and plan edits", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  for (const field of ["pending", "pendingPlans"]) {
+    db.database.transaction("meta", "readwrite").objectStore("meta").put({
+      key: "taskPlanning", value: { ownerId: context.ownerId, [field]: { task: "edit" } }
+    });
+    await assert.rejects(exchange.exchangePage(db.database, context, () => assert.fail("sent cutover"), null, 4), /Drain/);
+  }
+});
+
+test("event log commits the delivered cursor and keeps edits made during the request", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const log = require("./event-log-sync.js");
+  const db = await fixture();
+  const second = await db.secondConnection();
+  t.after(() => { second.close(); return db.close(); });
+  const accountIncarnation = "a".repeat(64);
+  const context = { deviceId: "web", ownerId: `account:v1:${accountIncarnation}`, assertCurrent() {} };
+  const meta = db.database.transaction("meta", "readwrite").objectStore("meta");
+  meta.put({ key: "snapshot", value: { revision: 4, user: { id: "user", accountIncarnation } } });
+  meta.put({ key: "deviceId", value: context.deviceId });
+  const now = 1_766_728_800_000;
+  const record = id => exchange.transact(db.database, context, ({ state }) => {
+    log.recordLocalAction(state, { type: "pref.autoStart", enabled: true }, now, () => id);
+    return { write: true };
+  });
+  const reply = page => ({ response: { ok: true, json: async () => ({ accountIncarnation, serverTimeMs: now,
+    baseSeq: 0, headSeq: 1, logEpoch: 1, reset: false, hasMore: false, ...page }) } });
+  const core = await authoritativeCore();
+  const reduce = (op, input) => core.call(op, input);
+  await seedMeta(db.database, { eventLogCutover: { ownerId: context.ownerId, active: true } });
+  await record("first");
+  await assert.rejects(exchange.exchangePage(db.database, context, null, reduce, 4), /already active/);
+  await assert.rejects(exchange.exchangePage(db.database, context, async () => reply({ accountIncarnation: "b".repeat(64) }),
+    reduce), /incarnation/);
+  await assert.rejects(exchange.exchangePage(db.database, context, async () => reply({ events: [] }), reduce), /Incomplete/);
+  const result = await exchange.exchangePage(db.database, context, async (route, body) => {
+    assert.equal(route, "/api/v2/sync");
+    const { push, afterSeq } = JSON.parse(body);
+    assert.equal(afterSeq, 0);
+    assert.deepEqual(push.map(event => event.id), ["first"]);
+    await record("second");
+    return reply({ events: [{ ...push[0], seq: 1 }], acks: [{ id: "first", status: "duplicate", seq: 1 }] });
+  }, reduce);
+  assert.equal(result.more, true);
+  const request = await exchange.transact(second, context, ({ state }) => log.buildSyncRequest(state));
+  assert.equal(request.afterSeq, 1);
+  assert.deepEqual(request.push.map(event => event.id), ["second"]);
+});
+
 async function fixture() {
   const name = `pomodorough-storage-${databaseSequence += 1}`;
   const instance = {

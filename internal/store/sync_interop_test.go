@@ -55,6 +55,39 @@ func TestCutoverRenameWithoutDestinationUpsert(t *testing.T) {
 	t.Fatalf("rename missing: %+v", rows)
 }
 
+func TestCancelCutoverInvalidatesDelayedRequest(t *testing.T) {
+	ctx := context.Background()
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const account = "11111111111111111111111111111111"
+	db, err := s.OpenUser(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var cancel SyncV2Request
+	if err := json.Unmarshal([]byte(`{"deviceId":"legacy-device","cutoverRevision":0,"cancelCutover":true}`), &cancel); err != nil {
+		t.Fatal(err)
+	}
+	send := func(req SyncV2Request, want error) {
+		t.Helper()
+		if _, err := s.SyncV2ForGeneration(ctx, account, 1, req, time.Now()); !errors.Is(err, want) {
+			t.Fatalf("request %+v: got %v, want %v", req, err, want)
+		}
+	}
+	send(cancel, ErrRevisionConflict)
+	send(cancel, ErrRevisionConflict)
+	send(SyncV2Request{DeviceID: cancel.DeviceID, CutoverRevision: cancel.CutoverRevision}, ErrRevisionConflict)
+	result, err := s.Sync(ctx, db, account, SyncRequest{DeviceID: cancel.DeviceID}, time.Now())
+	if err != nil || result.Revision != 1 {
+		t.Fatalf("legacy sync after cancellation: %d %v", result.Revision, err)
+	}
+	send(SyncV2Request{DeviceID: cancel.DeviceID, CutoverRevision: &result.Revision}, nil)
+	send(cancel, ErrUpgradeRequired)
+}
+
 func TestCoordinatedCutoverAfterMigration(t *testing.T) {
 	ctx := context.Background()
 	s, err := New(t.TempDir())

@@ -174,6 +174,7 @@
     input.assertCurrent?.();
     const expectedOwnerId = Object.hasOwn(input, "ownerId") ? input.ownerId : input.expectedUserId ?? null;
     assertAccountOwnership(records.snapshot, expectedOwnerId);
+    if (records.eventLogCutover) throw new Error("Workspace switched to the event log.");
     if (records.bootstrapGate || records.bootstrapResolution) throw new BootstrapGateError();
     if (records.deviceId != null && records.deviceId !== input.deviceId) throw new AccountOwnershipError();
     if (typeof input.deviceId !== "string" || !input.deviceId) throw new AccountOwnershipError();
@@ -1111,6 +1112,9 @@
           if (!input.allowBootstrap && (results.gate || results.resolution)) throw new BootstrapGateError();
           assertStorageContext(results, input);
           assertAccountOwnership(results.snapshot?.value, expectedUserId);
+          if (results.eventLogCutover && !input.eventLogExchange && !input.allowBootstrap) {
+            throw new Error("Workspace switched to the event log.");
+          }
           assertResponseDisplayContext(results, input.deviceId);
           operation(transaction, outcome, (error) => {
             failure = error;
@@ -1159,6 +1163,10 @@
 
   function migrateLegacyPreferences(database, input = {}) {
     return guardedMutation(database, [], (transaction, outcome, _abort, results) => {
+      if (results.eventLogCutover) {
+        outcome.value = { operations: { autoStartOperations: [], selectedTaskOperations: [] } };
+        return;
+      }
       const records = { ...transactionWorkspace(results), settings: results.settings?.value || {} };
       const ownerId = core.accountOwnerId(records.snapshot?.user);
       const deviceId = results.deviceId?.value || input.deviceId || "legacy-web";
@@ -1454,6 +1462,8 @@
   function resolutionApplyRequests(transaction) {
     const metaStore = transaction.objectStore(META_STORE);
     return {
+      eventLog: metaStore.get("eventLog"),
+      eventLogCutover: metaStore.get("eventLogCutover"),
       taskPlanning: metaStore.get("taskPlanning"),
       gate: metaStore.get(GATE_KEY),
       resolution: metaStore.get(RESOLUTION_KEY),
@@ -1587,6 +1597,24 @@
     store.put({ key: "taskPlanning", value: { ...board, ownerId: pending.userId } });
   }
 
+  function switchEventLogOwner(store, results, ownerId) {
+    for (const key of ["eventLog", "eventLogCutover"]) {
+      const current = results[key]?.value;
+      if (current?.ownerId === ownerId) continue;
+      if (current) {
+        store.put({ key: `${key}:${current.ownerId}`, value: current });
+        store.delete(key);
+      }
+      const archive = `${key}:${ownerId}`;
+      const request = store.get(archive);
+      request.onsuccess = () => {
+        if (!request.result) return;
+        store.put({ key, value: request.result.value });
+        store.delete(archive);
+      };
+    }
+  }
+
   function applyPendingResolution(transaction, results, pending, canonical) {
     canonical.assertCurrent?.();
     assertAccountOwnership(canonical.snapshot, pending.userId);
@@ -1599,6 +1627,7 @@
     const rebased = responseTransactionRebase(canonical, results, queueIds);
     applyResolutionQueues(transaction, queueIds, canonical, rebased);
     adoptTaskPlanning(metaStore, results, pending);
+    switchEventLogOwner(metaStore, results, pending.userId);
     completeResolutionLegacyMigrations(metaStore, results.settings, pending);
     const { hlc, clockOffset } = applyResolutionMetadata(metaStore, results, canonical);
     if (rebased.projectionPending) {
@@ -1645,6 +1674,7 @@
 
   function syncResponseRequests(transaction, metaStore = transaction.objectStore(META_STORE)) {
     return {
+      eventLogCutover: metaStore.get("eventLogCutover"),
       gate: metaStore.get(GATE_KEY), resolution: metaStore.get(RESOLUTION_KEY),
       snapshot: metaStore.get("snapshot"), hlc: metaStore.get("hlc"),
       clockOffset: metaStore.get(CLOCK_OFFSET_KEY), timerOwner: metaStore.get(TIMER_OWNER_KEY),
@@ -1673,6 +1703,7 @@
 
   function validateSyncResponseApply(input, results, storedSnapshot) {
     input.assertCurrent?.();
+    if (results.eventLogCutover) throw new Error("Workspace switched to the event log.");
     const storedUserId = core.accountOwnerId(storedSnapshot?.user) || null;
     const incomingUserId = core.accountOwnerId(input.snapshot?.user) || null;
     if (!input.expectedUserId || storedUserId !== input.expectedUserId
@@ -1807,6 +1838,7 @@
       collectTransactionRequests(requests, results, () => {
         context.assertCurrent?.();
         assertAccountOwnership(results.snapshot?.value, context.ownerId);
+        if (results.eventLogCutover) throw new Error("Workspace switched to the event log.");
         if (results.gate || results.resolution) throw new BootstrapGateError();
         assertResponseDisplayContext(results, context.deviceId);
         const proof = sanitizeDeliveryProof(results.deliveryProof?.value);

@@ -39,9 +39,40 @@ func requireLegacy(ctx context.Context, db schemaVersionReader) error {
 	}
 }
 
+// Only a committed revision change can fence a delayed cutover at the same revision.
+func cancelCutover(ctx context.Context, tx *sql.Tx, request SyncV2Request) error {
+	if request.CutoverRevision == nil || *request.CutoverRevision < 0 || request.KeepEventLog || len(request.Push) != 0 {
+		return ErrInvalidSyncV2Request
+	}
+	if err := requireLegacy(ctx, tx); err != nil {
+		return err
+	}
+	var revision int64
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM account_state WHERE singleton=1`).Scan(&revision); err != nil {
+		return err
+	}
+	if revision != *request.CutoverRevision {
+		return ErrRevisionConflict
+	}
+	next, err := nextSyncRevision(revision, true)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE account_state SET revision=? WHERE singleton=1`, next); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return ErrRevisionConflict
+}
+
 // A split account requires an explicit choice. Keep both histories on disk;
 // only the event log may advance after the operator verifies both versions.
 func prepareEventLog(ctx context.Context, tx *sql.Tx, request SyncV2Request) error {
+	if request.CancelCutover {
+		return cancelCutover(ctx, tx, request)
+	}
 	if !request.KeepEventLog {
 		return enterEventLog(ctx, tx, request.CutoverRevision, false)
 	}

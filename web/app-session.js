@@ -313,13 +313,14 @@
       return true;
     }
 
-    async fetchSessionPayload(context) {
+    async fetchSessionPayload(context, signal) {
       accountOperation.requireBound(context);
       const sequence = ++this.sessionRequestSequence;
       const identity = this.pendingLocalLogout() ? this.use.cleanupIdentity() : null;
       const binding = await this.readSessionBinding(context);
       context.assertCurrent();
       const response = await this.host.fetch("/api/v1/me", {
+        ...(signal && { signal }),
         credentials: "same-origin", cache: "no-store"
       });
       context.assertCurrent();
@@ -446,10 +447,10 @@
       return false;
     }
 
-    async refreshMutationCsrf(expectedUserId, context) {
+    async refreshMutationCsrf(expectedUserId, context, signal) {
       accountOperation.requireBound(context);
       if (context.ownerId !== expectedUserId) throw new this.syncStorage.AccountOwnershipError();
-      const payload = await this.fetchSessionPayload(context);
+      const payload = await this.fetchSessionPayload(context, signal);
       context.assertCurrent();
       if (!payload) throw new Error(this.use.tr(
         "session.refreshRequiresSignIn", {}, "Session refresh requires sign-in."
@@ -479,18 +480,21 @@
       accountOperation.requireBound(context);
       if (context.ownerId !== expectedUserId) throw new this.syncStorage.AccountOwnershipError();
       const headers = this.syncCore.accountHeaders(expectedUserId);
+      const signal = url === "/api/v2/sync" ? AbortSignal.timeout(30_000) : undefined;
       let timing = null;
       const response = await this.syncCore.postJSONWithCsrfRetry({
         fetcher: async (...args) => {
           context.assertCurrent();
           await this.syncStorage.guardedMutation(this.use.database(), [], () => {}, {
-            ...context, allowBootstrap: url === "/api/v1/bootstrap/resolve"
+            ...context, allowBootstrap: url === "/api/v1/bootstrap/resolve",
+            eventLogExchange: url === "/api/v2/sync"
           });
           context.assertCurrent();
+          if (signal) args[1].signal = signal;
           return this.host.fetch(...args);
         }, url, body, headers, csrfToken: this.state.csrfToken,
         assertCurrent: context.assertCurrent,
-        refreshCsrf: () => this.refreshMutationCsrf(expectedUserId, context),
+        refreshCsrf: () => this.refreshMutationCsrf(expectedUserId, context, signal),
         nextRequestSequence: () => {
           context.assertCurrent();
           return this.syncStorage.allocateClockRequestSequence(this.use.database(), context);

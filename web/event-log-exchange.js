@@ -1,0 +1,218 @@
+(function (root, factory) {
+  "use strict";
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory(require("./event-log-sync.js"), require("./sync-core.js"), require("./sync-storage.js"));
+  } else {
+    root.PomodoroughEventLogExchange = factory(root.PomodoroughEventLogSync, root.PomodoroughSync, root.PomodoroughStorage);
+  }
+})(globalThis, function (log, sync, storage) {
+  "use strict";
+
+  function transact(database, context, change, exchanging = false) {
+    const { ownerId } = context;
+    sync.accountHeaders(ownerId);
+    return storage.guardedMutation(database, [], (transaction, outcome, abort, records) => {
+      const deviceId = context.deviceId ?? records.deviceId?.value;
+      if (!deviceId || records.deviceId?.value !== deviceId) throw new storage.AccountOwnershipError();
+      const meta = transaction.objectStore("meta");
+      const planning = meta.get("taskPlanning");
+      const request = meta.get("eventLog");
+      request.onsuccess = () => {
+        try {
+          context.assertCurrent();
+          const saved = request.result?.value;
+          if (saved && (saved.ownerId !== ownerId || saved.state.deviceId !== deviceId)) {
+            throw new storage.AccountOwnershipError();
+          }
+          const entry = saved ?? { ownerId, state: log.createEmptyState(deviceId), rejected: [] };
+          const marker = records.eventLogCutover?.value;
+          if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
+          if (!exchanging && !marker?.active) throw new Error("Event log cutover incomplete.");
+          outcome.value = change(entry, records, planning.result?.value);
+          if (outcome.value.transferred) meta.put(planning.result);
+          if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
+          if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
+          if (outcome.value.write) meta.put({ key: "eventLog", value: entry });
+        } catch (error) { abort(error); }
+      };
+    }, { ...context, expectedUserId: ownerId, eventLogExchange: true });
+  }
+
+  function validatePage(page, request) {
+    const valid = n => Number.isSafeInteger(n) && n >= 0;
+    if (!valid(page.logEpoch) || !page.logEpoch || !valid(page.baseSeq) || !valid(page.headSeq)
+      || page.baseSeq > page.headSeq || !valid(page.serverTimeMs) || !page.serverTimeMs
+      || typeof page.hasMore !== "boolean" || typeof page.reset !== "boolean"
+      || page.reset !== (page.logEpoch !== request.expectedLogEpoch)
+      || (page.reset && !valid(page.originHead ?? 0))
+      || (!page.reset && (page.baseSeq < request.afterSeq || page.baseSeq > request.afterSeq && !page.snapshot))) {
+      throw new Error("Invalid event log cursor.");
+    }
+    let cursor = page.baseSeq;
+    for (const event of page.events ?? []) {
+      if (!valid(event.seq) || !event.seq || event.seq > page.headSeq
+        || event.seq <= cursor && !(page.snapshot && event.seq <= page.baseSeq)) {
+        throw new Error("Invalid event log sequence.");
+      }
+      cursor = Math.max(cursor, event.seq);
+    }
+    if (page.hasMore !== (cursor < page.headSeq) || page.hasMore && cursor === page.baseSeq) {
+      throw new Error("Incomplete event log page.");
+    }
+    const pending = new Set(request.push.map(event => event.id));
+    for (const ack of page.acks ?? []) {
+      if (!pending.delete(ack.id) || !["accepted", "duplicate", "rejected"].includes(ack.status)) {
+        throw new Error("Unexpected event receipt.");
+      }
+    }
+    if (pending.size) throw new Error("Missing event receipt.");
+  }
+
+  async function checkResponse(database, context, attempt, response) {
+    if (response.ok) return;
+    const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
+    if (conflict?.error === "account incarnation changed") throw new storage.AccountOwnershipError();
+    if (attempt && conflict?.error === "revision conflict") {
+      await retireAttempt(database, context, attempt, true);
+    }
+    throw new Error(`Event log sync failed (${response.status}).`);
+  }
+
+  function retireAttempt(database, context, attempt, conflict = false) {
+    return transact(database, context, (_, records) => {
+      const marker = records.eventLogCutover?.value;
+      if (!marker?.attempts?.includes(attempt)) return {};
+      const attempts = marker.attempts.filter(id => id !== attempt);
+      if (!attempts.length && conflict) return { releaseCutover: true };
+      return { cutover: { ...marker, attempts } };
+    }, true);
+  }
+
+  function transferPlanning(state, board, ownerId) {
+    if (!board) return false;
+    if (board.ownerId !== ownerId) throw new storage.AccountOwnershipError();
+    let transferred = false;
+    for (const [queue, rows] of [[board.pending, board.edits], [board.pendingPlans, board.plans]]) {
+      for (const [taskId, id] of Object.entries(queue ?? {})) {
+        const row = rows?.[taskId];
+        if (!id || row?.editId !== id || row.taskId !== taskId || !Number.isSafeInteger(row.updatedAtMs)
+          || Object.hasOwn(state.pendingEvents, id) || Object.hasOwn(state.syncedEvents, id)) {
+          throw new Error("Invalid adopted planning edit.");
+        }
+        const action = queue === board.pending
+          ? { type: "task.complete", taskId, done: row.done }
+          : { type: "task.plan", taskId, day: row.day, rank: row.rank, estimate: row.estimate };
+        // Imported edits must not outrank later changes already received from other devices.
+        const atMs = Math.max(1, row.updatedAtMs);
+        state.pendingEvents[id] = { id, deviceId: state.deviceId, originSeq: state.nextOriginSeq++, atMs, action };
+        state.maxAtMs = Math.max(state.maxAtMs, atMs);
+        delete queue[taskId];
+        transferred = true;
+      }
+    }
+    return transferred;
+  }
+
+  function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
+    const run = () => exchangeLocked(database, context, postMutation, coreCall, cutoverRevision);
+    // Browser locks expire on tab death, so a crashed tab cannot strand an attempt.
+    const locks = globalThis.window?.navigator?.locks;
+    return locks ? locks.request(`event-log:${database.name}`, () => run()) : run();
+  }
+
+  function needsPreferenceMigration(settings = {}) {
+    return settings.pendingDurationOperations?.length
+      || (!settings.durationSyncBootstrapped && Object.hasOwn(settings, "durations"))
+      || (!settings.autoStartSyncBootstrapped && ("autoStartBreaks" in settings || "autoStartBreaksExplicit" in settings))
+      || (!settings.selectedTaskSyncBootstrapped && ("selectedTaskId" in settings || "selectedTaskIdExplicit" in settings));
+  }
+
+  function pendingLegacy(records) {
+    return records.outgoing || needsPreferenceMigration(records.settings?.value)
+      || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
+        .some(key => records[key].length);
+  }
+
+  function beginAttempt(marker, ownerId, revision) {
+    // Without Web Locks, bound orphan lifetimes. Only a confirmed revision conflict can reopen v1.
+    const now = Date.now();
+    const attempts = globalThis.window?.navigator?.locks ? [] :
+      (marker?.attempts ?? []).filter(id => marker.expires?.[id] > now && marker.expires[id] <= now + 120_000);
+    const expires = Object.fromEntries(attempts.map(id => [id, marker.expires[id]]));
+    const attempt = crypto.randomUUID();
+    expires[attempt] = now + 120_000;
+    return { ownerId, revision, attempt, attempts: [...attempts, attempt], expires };
+  }
+
+  async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision) {
+    const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
+      const request = log.buildSyncRequest(state);
+      const marker = records.eventLogCutover?.value;
+      if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
+      cutoverRevision = marker?.revision ?? cutoverRevision;
+      if (!marker?.active && cutoverRevision === undefined) throw new Error("Missing cutover revision.");
+      if (cutoverRevision !== undefined) {
+        if (board && board.ownerId !== context.ownerId) throw new storage.AccountOwnershipError();
+        // Fence the archived request on the server before reopening the legacy queue.
+        const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
+        if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
+          || (pendingLegacy(records) && !marker)
+          || (!marker && (planning || records.snapshot.value.revision !== cutoverRevision))) {
+          throw new Error("Drain pending changes before cutover.");
+        }
+        request.cutoverRevision = cutoverRevision;
+        if (pendingLegacy(records)) request.cancelCutover = true;
+        return { request, cutover: beginAttempt(marker, context.ownerId, cutoverRevision) };
+      }
+      return { request };
+    }, true);
+    try {
+      return await sendPage(database, context, postMutation, coreCall, request, cutover);
+    } catch (error) {
+      // Account changes invalidate the transaction context. Let its attempt expire.
+      if (cutover && !(error instanceof storage.AccountOwnershipError)) {
+        try {
+          await retireAttempt(database, context, cutover.attempt);
+        } catch (cleanup) {
+          // Bootstrap can take ownership mid-request. Its lock also prevents cleanup.
+          if (!(cleanup instanceof storage.BootstrapGateError || cleanup instanceof storage.AccountOwnershipError)) {
+            throw new AggregateError([error, cleanup], error.message);
+          }
+        }
+      }
+      throw error;
+    }
+  }
+
+  async function sendPage(database, context, postMutation, coreCall, request, cutover) {
+    context.assertCurrent();
+    const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
+    await checkResponse(database, context, cutover?.attempt, response);
+    const page = await response.json();
+    sync.assertResponseAccount(page, context.ownerId);
+    validatePage(page, request);
+    return transact(database, context, (entry, records, board) => {
+      const { state } = entry;
+      if (cutover && pendingLegacy(records)) {
+        throw new Error("Account already switched. Recover pending legacy changes before continuing.");
+      }
+      if (records.eventLogCutover?.value.revision !== request.cutoverRevision) {
+        throw new Error("Another tab changed the cutover state.");
+      }
+      if (state.lastSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
+        throw new Error("Another tab advanced the event log.");
+      }
+      const sent = new Map(request.push.map(event => [event.id, event]));
+      const result = log.applySyncResponse(state, page, coreCall);
+      // Reserve origins only after seeing every page, including this device's older events.
+      const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
+      for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
+      const projection = log.reduceState(coreCall, state, page.serverTimeMs);
+      return { write: true, transferred, cutover: cutover && result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
+        projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
+        rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
+    }, true);
+  }
+
+  return Object.freeze({ exchangePage, transact: (db, context, change) => transact(db, context, change) });
+});

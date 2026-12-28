@@ -525,6 +525,78 @@ test("migration saved legacy claim without request body is retained instead of r
   assert.deepEqual(await dump(client.use.database()), before);
 });
 
+test("cutover session guard permits only the v2 sync route after activation", async t => {
+  const { client } = await prepared(t);
+  const context = client.use.captureAccountContext();
+  await seedMeta(client.use.database(), { eventLogCutover: { ownerId: context.ownerId, active: true } });
+  const { postMutation } = require("./app-session.js").create(client);
+  client.state.csrfToken = "test";
+  const urls = [];
+  client.external.host.fetch = async url => { urls.push(url); return Response.json({}); };
+  await assert.rejects(postMutation("/api/v1/sync", "{}", context.ownerId, context), /event log/i);
+  await postMutation("/api/v2/sync", "{}", context.ownerId, context);
+  assert.deepEqual(urls, ["/api/v2/sync"]);
+});
+
+test("cutover aborts a stalled response body without releasing legacy writes", async t => {
+  const { client } = await prepared(t);
+  const context = client.use.captureAccountContext();
+  const { postMutation } = require("./app-session.js").create(client);
+  const db = client.use.database();
+  client.state.csrfToken = "test";
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", ms => {
+    assert.ok(ms > 0 && ms < 120000);
+    return deadline.signal;
+  });
+  client.external.host.fetch = async (_, { signal }) => {
+    assert.equal(signal, deadline.signal);
+    return { ok: true, status: 200, json: async () => {
+      deadline.abort(new DOMException("Stalled body", "TimeoutError"));
+      signal.throwIfAborted();
+    } };
+  };
+  const revision = meta(await dump(db), "snapshot").revision;
+  const exchange = require("./event-log-exchange.js");
+  await assert.rejects(exchange.exchangePage(db, context, postMutation, () => ({}), revision), { name: "TimeoutError" });
+  assert.equal(meta(await dump(db), "eventLogCutover").revision, revision);
+  await assert.rejects(postMutation("/api/v1/sync", "{}", context.ownerId, context), /event log/i);
+});
+
+test("cutover sends through the bound session while blocking legacy posts", async t => {
+  const { client } = await prepared(t);
+  const context = client.use.captureAccountContext();
+  const { postMutation } = require("./app-session.js").create(client);
+  const db = client.use.database();
+  client.state.csrfToken = "test";
+  const urls = [];
+  client.external.host.fetch = async url => {
+    urls.push(url);
+    return Response.json({ accountIncarnation: user.accountIncarnation, serverTimeMs: nowMs,
+      baseSeq: 0, headSeq: 0, logEpoch: 1, reset: false, hasMore: false });
+  };
+  const revision = meta(await dump(db), "snapshot").revision;
+  await require("./event-log-exchange.js").exchangePage(db, context, postMutation, () => ({}), revision);
+  await assert.rejects(postMutation("/api/v1/sync", "{}", context.ownerId, context), /event log/i);
+  assert.deepEqual(urls, ["/api/v2/sync"]);
+});
+
+test("cutover waits for settings durations and fences restart imports", async t => {
+  const { client } = await prepared(t);
+  const db = client.use.database();
+  const context = mutationInput(client, {});
+  const settings = { pendingDurationOperations: [{ id: "old-duration", phase: "focus", durationMs: 1800000 }] };
+  await seedMeta(db, { settings });
+  const revision = meta(await dump(db), "snapshot").revision;
+  const send = () => { throw new Error("sent before drain"); };
+  await assert.rejects(require("./event-log-exchange.js").exchangePage(db, context, send, null, revision), /Drain pending/);
+  await seedMeta(db, { eventLogCutover: { ownerId: context.ownerId, revision } });
+  await client.use.migrateDurationQueueFromSettings();
+  const saved = await dump(db);
+  assert.deepEqual(saved.pendingDurations, []);
+  assert.deepEqual(meta(saved, "settings"), settings);
+});
+
 test("migration legacy settings transfer keeps possibly delivered occurrence and outgoing bytes exact", async (t) => {
   const { client } = await prepared(t);
   const settings = meta(await dump(client.use.database()), "settings");
