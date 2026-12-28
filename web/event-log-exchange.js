@@ -29,6 +29,13 @@
           if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
           if (!exchanging && !marker?.active) throw new Error("Event log cutover incomplete.");
           outcome.value = change(entry, records, planning.result?.value);
+          if (outcome.value.recoveredPreferences) {
+            for (const name of ["pendingAutoStarts", "pendingDurations", "pendingSelectedTasks"]) {
+              transaction.objectStore(name).clear();
+            }
+            meta.delete("deliveryProof");
+            meta.delete("projectionPending");
+          }
           if (outcome.value.transferred) meta.put(planning.result);
           if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
           if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
@@ -68,10 +75,11 @@
     if (pending.size) throw new Error("Missing event receipt.");
   }
 
-  async function checkResponse(database, context, attempt, response) {
+  async function checkResponse(database, context, attempt, response, cancelling) {
     if (response.ok) return;
     const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
     if (conflict?.error === "account incarnation changed") throw new storage.AccountOwnershipError();
+    if (cancelling && conflict?.error === "sync v2 required") return true;
     if (attempt && conflict?.error === "revision conflict") {
       await retireAttempt(database, context, attempt, true);
     }
@@ -184,19 +192,56 @@
     }
   }
 
-  async function sendPage(database, context, postMutation, coreCall, request, cutover) {
+  function recoverPreferences(state, records, page) {
+    if (records.outgoing || records.commands.length || records.taskOperations.length
+      || needsPreferenceMigration(records.settings?.value)) {
+      throw new Error("Account already switched. Recover pending legacy changes before continuing.");
+    }
+    const actions = {
+      autoStartOperations: row => ({ type: "pref.autoStart", enabled: row.enabled }),
+      durationOperations: row => ({ type: "pref.duration", phase: row.phase, durationMs: row.durationMs }),
+      selectedTaskOperations: row => ({ type: "pref.selectedTask", taskId: row.taskId })
+    };
+    for (const [domain, action] of Object.entries(actions)) {
+      const proof = new Set(records.deliveryProof?.value?.[domain]);
+      const rows = records[domain].sort((a, b) => a.hlcWallMs - b.hlcWallMs || a.hlcCounter - b.hlcCounter);
+      let previous = 0;
+      for (const row of rows) {
+        const { id, deviceId } = row;
+        if (!proof.has(id) || deviceId !== state.deviceId || Object.hasOwn(state.syncedEvents, id)
+          || Object.hasOwn(state.pendingEvents, id)) throw new Error("Unverified legacy preference.");
+        const atMs = Math.max(previous + 1, row.hlcWallMs || Date.parse(row.occurredAt));
+        if (!Number.isSafeInteger(atMs) || atMs > page.serverTimeMs + 300_000) {
+          throw new Error("Invalid offline preference timestamp.");
+        }
+        previous = atMs;
+        if (page.hasMore) continue;
+        state.pendingEvents[id] = { id, deviceId, originSeq: state.nextOriginSeq++, atMs, action: action(row) };
+        state.maxAtMs = Math.max(state.maxAtMs, atMs);
+      }
+    }
+    return !page.hasMore;
+  }
+
+  async function sendPage(database, context, postMutation, coreCall, request, cutover, recovering = false) {
     context.assertCurrent();
     const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
-    await checkResponse(database, context, cutover?.attempt, response);
+    if (await checkResponse(database, context, cutover?.attempt, response, request.cancelCutover)) {
+      const { cancelCutover, cutoverRevision, ...pull } = request;
+      return sendPage(database, context, postMutation, coreCall, pull, cutover, true);
+    }
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
     validatePage(page, request);
+    if (recovering && (page.reset || page.logEpoch !== 1)) {
+      throw new Error("Account reset. Review offline changes before replay.");
+    }
     return transact(database, context, (entry, records, board) => {
       const { state } = entry;
-      if (cutover && pendingLegacy(records)) {
+      if (cutover && pendingLegacy(records) && !recovering) {
         throw new Error("Account already switched. Recover pending legacy changes before continuing.");
       }
-      if (records.eventLogCutover?.value.revision !== request.cutoverRevision) {
+      if (records.eventLogCutover?.value.revision !== cutover?.revision) {
         throw new Error("Another tab changed the cutover state.");
       }
       if (state.lastSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
@@ -204,12 +249,13 @@
       }
       const sent = new Map(request.push.map(event => [event.id, event]));
       const result = log.applySyncResponse(state, page, coreCall);
+      const recoveredPreferences = recovering && recoverPreferences(state, records, page);
       // Reserve origins only after seeing every page, including this device's older events.
       const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
       const projection = log.reduceState(coreCall, state, page.serverTimeMs);
       return { write: true, transferred, cutover: cutover && result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
-        projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
+        recoveredPreferences, projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
     }, true);
   }

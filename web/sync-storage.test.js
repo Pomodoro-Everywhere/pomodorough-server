@@ -511,6 +511,140 @@ test("cutover preserves adopted guest plans while resolving an archived attempt"
   assert.deepEqual(await readMeta(db.database, "taskPlanning"), { ownerId, pendingPlans });
 });
 
+for (const scenario of ["unverified", "reset", "partial", "skew"]) {
+  test(`cutover preserves uncertain offline changes (${scenario})`, async t => {
+    const reset = scenario === "reset", partial = scenario === "partial";
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64);
+    const ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const core = await authoritativeCore();
+    const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
+    const operation = { ...autoStartOperation(id, true, now), deviceId: context.deviceId };
+    await seedMeta(db.database, {
+      deliveryProof: { ...sync.emptyNeverSent(), autoStartOperations: reset || scenario === "skew" ? [id] : [] },
+      deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
+      eventLogCutover: { ownerId, revision: 4, attempt: "lost" }
+    });
+    await seedQueues(db.database, { autoStartOperations: [operation] });
+    const post = async (_, body) => {
+      const request = JSON.parse(body);
+      assert.deepEqual(request.push, []);
+      if (request.cancelCutover) return { response: new Response('{"error":"sync v2 required"}', { status: 409 }) };
+      return { response: { ok: true, json: async () => ({ accountIncarnation, logEpoch: reset ? 2 : 1,
+        baseSeq: 0, headSeq: partial ? 2 : 0, reset, hasMore: partial,
+        serverTimeMs: scenario === "skew" ? now - 300001 : now + 1,
+        events: partial ? [{ id: crypto.randomUUID(), deviceId: "peer", originSeq: 1, seq: 1,
+          atMs: now, action: { type: "pref.autoStart", enabled: false } }] : [] }) } };
+    };
+    await assert.rejects(exchange.exchangePage(db.database, context, post, (op, input) => core.call(op, input)),
+      reset ? /reset/ : scenario === "skew" ? /timestamp/ : /Unverified legacy preference/);
+    assert.equal(await readMeta(db.database, "eventLog"), undefined);
+    assert.equal((await readMeta(db.database, "eventLogCutover")).revision, 4);
+    const tx = db.database.transaction("pendingAutoStarts", "readonly");
+    const request = tx.objectStore("pendingAutoStarts").getAll();
+    await storage.transactionDone(tx);
+    assert.deepEqual(request.result, [operation]);
+  });
+}
+
+for (const newer of [false, true]) {
+  test(`cutover resumes on page two and preserves preference ordering (newer=${newer})`, async t => {
+    const exchange = require("./event-log-exchange.js");
+    const db = await fixture();
+    t.after(() => db.close());
+    const accountIncarnation = "a".repeat(64), ownerId = `account:v1:${accountIncarnation}`;
+    const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+    const core = await authoritativeCore();
+    const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
+    const operation = { ...autoStartOperation(id, true, now), deviceId: context.deviceId };
+    const deliveryProof = { ...sync.emptyNeverSent(), autoStartOperations: [id] };
+    await seedMeta(db.database, {
+      deliveryProof, deviceId: context.deviceId, eventLogCutover: { ownerId, revision: 4 },
+      snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } }
+    });
+    await seedQueues(db.database, { autoStartOperations: [operation] });
+    const post = async (_, body) => {
+      const request = JSON.parse(body);
+      if (request.cancelCutover) return { response: new Response('{"error":"sync v2 required"}', { status: 409 }) };
+      const baseSeq = request.afterSeq, seq = baseSeq + 1, reset = baseSeq === 2;
+      assert.deepEqual(request.push.map(row => row.id), reset ? [id] : []);
+      return { response: { ok: true, json: async () => ({
+        accountIncarnation, logEpoch: reset ? 2 : request.expectedLogEpoch, serverTimeMs: now + 5,
+        baseSeq: reset ? 0 : baseSeq, headSeq: reset || baseSeq === 0 && request.expectedLogEpoch === 2 ? 0 : 2,
+        reset, hasMore: request.expectedLogEpoch === 1 && seq === 1,
+        events: reset || request.expectedLogEpoch === 2 ? [] : [{
+          id: crypto.randomUUID(), deviceId: seq === 1 ? "peer" : context.deviceId, originSeq: 1,
+          seq, atMs: seq === 1 ? now - 3 : now + (newer ? -1 : 1), action: { type: "pref.autoStart", enabled: false }
+        }],
+        acks: reset ? [{ id, status: "rejected", reason: "log epoch mismatch" }] : []
+      }) } };
+    };
+    const pull = () => exchange.exchangePage(db.database, context, post, (op, input) => core.call(op, input));
+    assert.equal((await pull()).lastSeq, 1);
+    assert.deepEqual((await readMeta(db.database, "eventLog")).state.pendingEvents, {});
+    assert.deepEqual((await storage.readQueues(db.database)).autoStartOperations, [operation]);
+    assert.deepEqual(await readMeta(db.database, "deliveryProof"), deliveryProof);
+    db.database.close();
+    db.database = await db.secondConnection();
+    const final = await pull();
+    assert.equal(final.lastSeq, 2);
+    assert.equal(final.projection.autoStartBreaks, newer);
+    const event = { id, deviceId: context.deviceId, originSeq: 2, atMs: now, action: { type: "pref.autoStart", enabled: true } };
+    assert.deepEqual((await readMeta(db.database, "eventLog")).state.pendingEvents, { [id]: event });
+    assert.deepEqual((await storage.readQueues(db.database)).autoStartOperations, []);
+    assert.equal(await readMeta(db.database, "deliveryProof"), undefined);
+    assert.deepEqual((await pull()).rejected.map(row => row.event), [event]);
+    db.database.close();
+    db.database = await db.secondConnection();
+    assert.deepEqual((await pull()).rejected.map(row => row.event), [event]);
+  });
+}
+
+test("cutover recovers an offline preference after a peer switched and a reply was lost", async t => {
+  const exchange = require("./event-log-exchange.js");
+  const db = await fixture();
+  t.after(() => db.close());
+  const accountIncarnation = "a".repeat(64);
+  const ownerId = `account:v1:${accountIncarnation}`;
+  const context = { ownerId, deviceId: "device-1", assertCurrent() {} };
+  const core = await authoritativeCore();
+  const call = (op, input) => core.call(op, input);
+  const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
+  const operation = { ...autoStartOperation(id, true, now), deviceId: context.deviceId };
+  await seedMeta(db.database, {
+    deliveryProof: { ...sync.emptyNeverSent(), autoStartOperations: [id] },
+    projectionPending: { commands: [], taskOperations: [], durationOperations: [],
+      autoStartOperations: [operation], selectedTaskOperations: [] },
+    deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
+    eventLogCutover: { ownerId, revision: 4, attempt: "lost" }
+  });
+  await seedQueues(db.database, { autoStartOperations: [operation] });
+  const event = { id, deviceId: context.deviceId, atMs: now, originSeq: 1,
+    action: { type: "pref.autoStart", enabled: true } };
+  let lost = false;
+  const post = async (_, body) => {
+    const request = JSON.parse(body);
+    if (request.cancelCutover) return { response: new Response('{"error":"sync v2 required"}', { status: 409 }) };
+    const pushing = request.push.length > 0;
+    if (pushing) {
+      assert.deepEqual(request.push, [event]);
+      if (!lost) { lost = true; throw new Error("Lost receipt"); }
+    }
+    return { response: { ok: true, json: async () => ({ accountIncarnation, logEpoch: 1,
+      baseSeq: 0, headSeq: pushing ? 1 : 0, reset: false, hasMore: false, serverTimeMs: now + 1,
+      events: pushing ? [{ ...event, seq: 1 }] : [], acks: pushing ? [{ id, status: "duplicate", seq: 1 }] : [] }) } };
+  };
+  assert.equal((await exchange.exchangePage(db.database, context, post, call)).more, true);
+  await assert.rejects(exchange.exchangePage(db.database, context, post, call), /Lost receipt/);
+  db.database.close();
+  db.database = await db.secondConnection();
+  assert.equal((await exchange.exchangePage(db.database, context, post, call)).more, false);
+  assert.deepEqual((await readMeta(db.database, "eventLog")).state.pendingEvents, {});
+});
+
 for (const revision of [4, 5]) {
   test(`cutover transfers adopted planning edits after successful retry at revision ${revision}`, async t => {
     const exchange = require("./event-log-exchange.js");
