@@ -511,8 +511,9 @@ test("cutover preserves adopted guest plans while resolving an archived attempt"
   assert.deepEqual(await readMeta(db.database, "taskPlanning"), { ownerId, pendingPlans });
 });
 
-for (const reset of [false, true]) {
-  test(`cutover preserves uncertain offline changes (reset=${reset})`, async t => {
+for (const scenario of ["unverified", "reset", "partial", "skew"]) {
+  test(`cutover preserves uncertain offline changes (${scenario})`, async t => {
+    const reset = scenario === "reset", partial = scenario === "partial";
     const exchange = require("./event-log-exchange.js");
     const db = await fixture();
     t.after(() => db.close());
@@ -523,7 +524,7 @@ for (const reset of [false, true]) {
     const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
     const operation = { ...autoStartOperation(id, true, now), deviceId: context.deviceId };
     await seedMeta(db.database, {
-      deliveryProof: { ...sync.emptyNeverSent(), autoStartOperations: reset ? [id] : [] },
+      deliveryProof: { ...sync.emptyNeverSent(), autoStartOperations: reset || scenario === "skew" ? [id] : [] },
       deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
       eventLogCutover: { ownerId, revision: 4, attempt: "lost" }
     });
@@ -533,10 +534,14 @@ for (const reset of [false, true]) {
       assert.deepEqual(request.push, []);
       if (request.cancelCutover) return { response: new Response('{"error":"sync v2 required"}', { status: 409 }) };
       return { response: { ok: true, json: async () => ({ accountIncarnation, logEpoch: reset ? 2 : 1,
-        baseSeq: 0, headSeq: 0, reset, hasMore: false, serverTimeMs: now + 1, events: [] }) } };
+        baseSeq: 0, headSeq: partial ? 2 : 0, reset, hasMore: partial,
+        serverTimeMs: scenario === "skew" ? now - 300001 : now + 1,
+        events: partial ? [{ id: crypto.randomUUID(), deviceId: "peer", originSeq: 1, seq: 1,
+          atMs: now, action: { type: "pref.autoStart", enabled: false } }] : [] }) } };
     };
     await assert.rejects(exchange.exchangePage(db.database, context, post, (op, input) => core.call(op, input)),
-      reset ? /reset/ : /Unverified legacy preference/);
+      reset ? /reset/ : scenario === "skew" ? /timestamp/ : /Unverified legacy preference/);
+    assert.equal(await readMeta(db.database, "eventLog"), undefined);
     assert.equal((await readMeta(db.database, "eventLogCutover")).revision, 4);
     const tx = db.database.transaction("pendingAutoStarts", "readonly");
     const request = tx.objectStore("pendingAutoStarts").getAll();
@@ -555,14 +560,15 @@ test("cutover recovers an offline preference after a peer switched and a reply w
   const core = await authoritativeCore();
   const call = (op, input) => core.call(op, input);
   const id = crypto.randomUUID(), now = Date.parse("2026-07-22T12:00:00Z");
+  const operation = { ...autoStartOperation(id, true, now), deviceId: context.deviceId };
   await seedMeta(db.database, {
     deliveryProof: { ...sync.emptyNeverSent(), autoStartOperations: [id] },
+    projectionPending: { commands: [], taskOperations: [], durationOperations: [],
+      autoStartOperations: [operation], selectedTaskOperations: [] },
     deviceId: context.deviceId, snapshot: { ...snapshot(4), user: { id: "user-1", accountIncarnation } },
     eventLogCutover: { ownerId, revision: 4, attempt: "lost" }
   });
-  await seedQueues(db.database, { autoStartOperations: [
-    { ...autoStartOperation(id, true, now), deviceId: context.deviceId }
-  ] });
+  await seedQueues(db.database, { autoStartOperations: [operation] });
   const event = { id, deviceId: context.deviceId, atMs: now, originSeq: 1,
     action: { type: "pref.autoStart", enabled: true } };
   let lost = false;
