@@ -42,7 +42,7 @@ func (failure *readinessFailure) Error() string { return failure.err.Error() }
 func (failure *readinessFailure) Unwrap() error { return failure.err }
 
 var readinessAssets = []readinessAsset{
-	{"index.html", "2c56dd8f698dd2f2b57a9077550908bfcc7b849d71230ac8467c5db6593c4a2a", false},
+	{"index.html", "222608efc86d4c736ce4e1849c1a2a2075a93d1deab95c3fe1b5348d51664d0a", false},
 	{"privacy.html", "e936a5e4f7a6d2f743811229a8d0b20a7aafb43e87a8e3e8ce41dc7258baa0a9", false},
 	{"signed-out.html", "c1fca8b5e82429919a5b90f4ffb4dbd5387b569ff5f1b13ce8c09740893416ec", false},
 	{"not-found.html", "9a7ce217f962a9be63f9083200491f498c1662c987750672c65c232ec8849880", false},
@@ -51,13 +51,13 @@ var readinessAssets = []readinessAsset{
 	{"landing.js", "7c830868b98815a58d9c3aee09257f57a0dd267aa1bf7134ea0dc65c9eae2960", false},
 	{"landing-dial.js", "c98429d9d994bb4b8873f1cb82ea4d29636506d89ccd17fb11fb217273d784fb", false},
 	{"sentry-client.js", "236759321bf8525140e846b56f52fa2a7be54c1c7298874cb0719fca48df5e78", false},
-	{"app.html", "bb431f60cebffc8843fb7273c2ea84c133dd6a54fcb5f741567cf3fe2f0f2481", false},
+	{"app.html", "48b97935d89a904ddd2443e571aec6d7809f020dd67a6e375dfc37cf5593b848", false},
 	{"dial-spec.css", "1fe8fca1dba26080a8a36be7efd94058eaf3f89e1bd027cc7dfa6b9e44fc3042", false},
 	{"dial.css", "fe66a9e7ca6e665fc14a25cad7549a5c09f919e3a035f0772421cf97214f8d15", false},
 	{"app.css", "ca3a541ca3d03c7c95ed2a73cc3a884c04a92e9583b6851136cb1221fd3d74aa", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "162ec9c37166569fa79b6f15da58a794f73f33721a9893837dda94c4807af497", false},
-	{"pomodorough_core.wasm", "6a580f5ac3ed00072a0208d7b4819bcb597bcf8540b7683a7633ba12a60fe49f", true},
+	{"pomodorough_core.wasm", "2f2c1fb2d8ce47cdb0ac7d587afd07d22b4bea5d48c45a442d758670c6eddc70", true},
 	{"sync-core.js", "b8dff83f63e44a404e2dd61a7612be8a351c9c2f8839e2ab895b7477b2ab9712", false},
 	{"sync-authority.js", "56c505663ec47ad1980976b65164da73c7d127be0272dc55bb4d35127af515d4", false},
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},

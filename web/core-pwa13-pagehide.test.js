@@ -85,8 +85,8 @@ async function prepared(t, timing = "before transaction") {
   const current = await fixture(t, "running");
   const bytes = fs.readFileSync(path.join(__dirname, "pomodorough_core.wasm"));
   assert.equal(current.core.call("core.version", {}).coreVersion, "0.65.0");
-  assert.equal(bytes.length, 4489121);
-  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "6a580f5ac3ed00072a0208d7b4819bcb597bcf8540b7683a7633ba12a60fe49f");
+  assert.equal(bytes.length, 4489200);
+  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "2f2c1fb2d8ce47cdb0ac7d587afd07d22b4bea5d48c45a442d758670c6eddc70");
   Object.assign(current, { entered: deferred(), release: deferred(), completed: deferred(), releases: [], events: [], scopes: [],
     originalDatabase: current.stale.use.database() });
   const capture = current.stale.use.captureDatabaseContext;
