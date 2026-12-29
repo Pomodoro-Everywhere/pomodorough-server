@@ -131,11 +131,10 @@ func (s *Store) syncV2Locked(
 		return SyncV2Result{}, err
 	}
 	if request.IncludeFingerprint && !result.HasMore {
-		fp, err := computeSyncV2Fingerprint(ctx, db, nowMs)
-		if err != nil {
-			return SyncV2Result{}, err
+		// Fingerprint is optional telemetry after commit; never fail a committed sync or drop side effects.
+		if fp, fpErr := computeSyncV2Fingerprint(ctx, db, nowMs); fpErr == nil {
+			result.Fingerprint = fp
 		}
-		result.Fingerprint = fp
 	}
 	return result, nil
 }
@@ -163,7 +162,7 @@ func executeSyncV2Tx(
 	if err != nil {
 		return SyncV2Result{}, err
 	}
-	acks, changed, timerChanged, needsCompact, err := ingestSyncV2InTx(ctx, tx, state, request, prepared, policy)
+	acks, changed, timerChanged, needsCompact, err := ingestSyncV2InTx(ctx, tx, state, request, prepared, nowMs, policy)
 	if err != nil {
 		return SyncV2Result{}, err
 	}
@@ -185,6 +184,7 @@ func ingestSyncV2InTx(
 	state syncLogStateRow,
 	request SyncV2Request,
 	prepared []prevalidatedSyncV2Event,
+	nowMs int64,
 	policy CompactionPolicy,
 ) ([]SyncV2Ack, bool, bool, bool, error) {
 	if request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch {
@@ -194,7 +194,7 @@ func ingestSyncV2InTx(
 	if err != nil {
 		return nil, false, false, false, err
 	}
-	needsCompact, err := syncNeedsCompactionTx(ctx, tx, policy)
+	needsCompact, err := syncNeedsCompactionTx(ctx, tx, state, nowMs, policy)
 	if err != nil {
 		return nil, false, false, false, err
 	}

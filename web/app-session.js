@@ -505,7 +505,7 @@
           context.assertCurrent();
           await this.syncStorage.guardedMutation(this.use.database(), [], () => {}, {
             ...context, allowBootstrap: url === "/api/v1/bootstrap/resolve",
-            eventLogExchange: url === "/api/v2/sync"
+            eventLogExchange: url === "/api/v2/sync" || url === "/api/v2/sync/divergence"
           });
           context.assertCurrent();
           if (signal) args[1].signal = signal;

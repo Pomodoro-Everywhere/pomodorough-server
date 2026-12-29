@@ -255,6 +255,8 @@
       // Reserve origins only after seeing every page, including this device's older events.
       const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
+      // Compute projection BEFORE resetting confirmed cursor for heal so UI stays intact if offline.
+      const projection = log.reduceState(coreCall, state, page.serverTimeMs);
       const divergence = result.fingerprintMismatch ?? null;
       let healedRefetch = false;
       if (divergence && !entry.divergenceHealing) {
@@ -264,13 +266,13 @@
         state.snapshot = null;
         state.syncedEvents = {};
         healedRefetch = true;
-      } else if (!divergence && !result.hasMore) {
+      } else if (!divergence && !result.hasMore && page.fingerprint) {
         entry.divergenceHealing = false;
       }
-      const projection = log.reduceState(coreCall, state, page.serverTimeMs);
       return { write: true, transferred, cutover: cutover && result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
         recoveredPreferences, projection,
         more: result.hasMore || healedRefetch || result.retrySuggested || Object.keys(state.pendingEvents).length > 0,
+        healedRefetch,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch,
         serverTimeMs: page.serverTimeMs, timing: timing ?? null, divergence, restampedCount: result.restampedCount || 0 };
     }, true);

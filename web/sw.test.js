@@ -136,7 +136,7 @@ test("shell entry assets use cache-busting version URLs", () => {
   }
   const scriptVersions = {
     "app-state.js": 17, "app-storage.js": 19, "app-actions.js": 17, "task-planning.js": 5, "app-sync.js": 16,
-    "app-bootstrap.js": 10, "app-session.js": 18, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 48
+    "app-bootstrap.js": 10, "app-session.js": 19, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 48
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;

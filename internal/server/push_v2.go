@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -116,27 +117,30 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 // httpPushNotifier sends silent wake pushes via configured FCM/APNs endpoints.
 // When neither endpoint is configured it acts as a safe no-op.
 type httpPushNotifier struct {
-	client       *http.Client
-	fcmEndpoint  string
-	fcmBearer    string
-	apnsEndpoint string
-	apnsBearer   string
-	apnsTopic    string
+	client              *http.Client
+	fcmEndpoint         string
+	fcmBearer           string
+	apnsEndpoint        string
+	apnsSandboxEndpoint string
+	apnsBearer          string
+	apnsTopic           string
 }
 
 func newDefaultPushNotifier() PushNotifier {
 	fcmURL := strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_ENDPOINT"))
 	apnsURL := strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_ENDPOINT"))
-	if fcmURL == "" && apnsURL == "" {
+	apnsSandboxURL := strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_SANDBOX_ENDPOINT"))
+	if fcmURL == "" && apnsURL == "" && apnsSandboxURL == "" {
 		return nil
 	}
 	return &httpPushNotifier{
-		client:       &http.Client{Timeout: 5 * time.Second},
-		fcmEndpoint:  fcmURL,
-		fcmBearer:    strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_BEARER")),
-		apnsEndpoint: strings.TrimRight(apnsURL, "/"),
-		apnsBearer:   strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_BEARER")),
-		apnsTopic:    strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_TOPIC")),
+		client:              &http.Client{Timeout: 3 * time.Second},
+		fcmEndpoint:         fcmURL,
+		fcmBearer:           strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_BEARER")),
+		apnsEndpoint:        strings.TrimRight(apnsURL, "/"),
+		apnsSandboxEndpoint: strings.TrimRight(apnsSandboxURL, "/"),
+		apnsBearer:          strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_BEARER")),
+		apnsTopic:           strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_TOPIC")),
 	}
 }
 
@@ -192,7 +196,11 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 }
 
 func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
-	if n.apnsEndpoint == "" {
+	endpoint := n.apnsEndpoint
+	if reg.Sandbox {
+		endpoint = n.apnsSandboxEndpoint
+	}
+	if endpoint == "" {
 		return nil
 	}
 	body, err := json.Marshal(map[string]any{
@@ -202,7 +210,8 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.apnsEndpoint+"/3/device/"+reg.Token, bytes.NewReader(body))
+	targetURL := endpoint + "/3/device/" + url.PathEscape(reg.Token)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

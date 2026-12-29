@@ -46,6 +46,16 @@ func (s *Store) UpsertPushRegistrationForGeneration(
 			   updated_at_ms = excluded.updated_at_ms`,
 			reg.DeviceID, reg.Platform, reg.Token, sandbox, nowMs,
 		)
+		if execErr != nil {
+			return struct{}{}, execErr
+		}
+		_, execErr = db.ExecContext(
+			ctx,
+			`DELETE FROM push_registrations
+			 WHERE device_id NOT IN (
+			   SELECT device_id FROM push_registrations ORDER BY updated_at_ms DESC LIMIT 64
+			 )`,
+		)
 		return struct{}{}, execErr
 	})
 	return err
@@ -79,7 +89,9 @@ func (s *Store) ListPushRegistrationsForGeneration(
 			`SELECT p.device_id, p.platform, p.push_token, p.sandbox, p.updated_at_ms
 			 FROM push_registrations p
 			 LEFT JOIN devices d ON d.id = p.device_id
-			 WHERE p.device_id != ? AND (d.revoked_at_ms IS NULL)`,
+			 WHERE p.device_id != ? AND (d.revoked_at_ms IS NULL)
+			 ORDER BY p.updated_at_ms DESC
+			 LIMIT 64`,
 			excludeDeviceID,
 		)
 		if err != nil {
@@ -110,5 +122,24 @@ func validatePushRegistration(reg PushRegistration) error {
 	if len(reg.Token) < 16 || len(reg.Token) > 4096 || strings.TrimSpace(reg.Token) != reg.Token {
 		return fmt.Errorf("%w: invalid push token", ErrInvalidPushRegistration)
 	}
+	if reg.Platform == "apns" && !isHexToken(reg.Token) {
+		return fmt.Errorf("%w: invalid apns device token", ErrInvalidPushRegistration)
+	}
 	return nil
+}
+
+func isHexToken(token string) bool {
+	if len(token) < 32 || len(token) > 512 || len(token)%2 != 0 {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		isDigit := c >= '0' && c <= '9'
+		isHexLower := c >= 'a' && c <= 'f'
+		isHexUpper := c >= 'A' && c <= 'F'
+		if !isDigit && !isHexLower && !isHexUpper {
+			return false
+		}
+	}
+	return true
 }

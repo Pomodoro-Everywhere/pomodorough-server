@@ -495,10 +495,10 @@
       let result = null;
       do {
         context.assertCurrent();
-        const includeFingerprint = pages === 0 && (this.state.eventLogPendingCount || 0) === 0;
+        const includeFingerprint = (pages === 0 || Boolean(result?.healedRefetch)) && (this.state.eventLogPendingCount || 0) === 0;
         result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision, { includeFingerprint });
         context.assertCurrent();
-        this.calibrateEventLogClock(result);
+        await this.calibrateEventLogClock(result, context);
         revision = undefined;
         pages += 1;
       } while (result.more && pages < 100);
@@ -514,10 +514,14 @@
       }
     }
 
-    calibrateEventLogClock(result) {
+    async calibrateEventLogClock(result, context) {
       if (!Number.isSafeInteger(result?.serverTimeMs) || result.serverTimeMs < 1 || !result?.timing) return;
       const serverTime = new Date(result.serverTimeMs).toISOString();
-      this.state.clockOffset = this.syncStorage.sampleClock(this.state.clockOffset, serverTime, result.timing);
+      const sample = this.syncStorage.sampleClock(this.state.clockOffset, serverTime, result.timing);
+      this.state.clockOffset = sample;
+      if (sample && typeof this.syncStorage.saveClockOffset === "function") {
+        await this.syncStorage.saveClockOffset(this.use.database(), sample, context);
+      }
     }
 
     async performSync(context = this.captureSyncContext()) {

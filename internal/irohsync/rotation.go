@@ -123,13 +123,27 @@ func DecodeEpochFrame(reader io.Reader, secret []byte, keyEpoch uint64) ([]byte,
 	return body, nil
 }
 
+func validateRoomKeyRotation(rotation RoomKeyRotation, expectedFromEpoch uint64) error {
+	if rotation.Type != "room_key_rotate" || strings.TrimSpace(rotation.RoomID) != rotation.RoomID || rotation.RoomID == "" {
+		return errors.New("invalid room_key_rotate metadata")
+	}
+	if rotation.FromKeyEpoch < 1 || rotation.FromKeyEpoch != expectedFromEpoch || rotation.ToKeyEpoch != expectedFromEpoch+1 {
+		return errors.New("invalid room key rotation epoch")
+	}
+	if strings.TrimSpace(rotation.RotatedByDeviceID) != rotation.RotatedByDeviceID || rotation.RotatedByDeviceID == "" || rotation.RotatedAtMs < 1 {
+		return errors.New("incomplete room key rotation")
+	}
+	secret, err := base64.RawURLEncoding.DecodeString(rotation.NewRoomSecret)
+	if err != nil || len(secret) != 32 {
+		return errors.New("invalid newRoomSecret")
+	}
+	return nil
+}
+
 func EncodeRoomKeyRotation(oldSecret []byte, rotation RoomKeyRotation) ([]byte, error) {
 	rotation.Type = "room_key_rotate"
-	if rotation.RoomID == "" || rotation.FromKeyEpoch < 1 || rotation.ToKeyEpoch <= rotation.FromKeyEpoch {
-		return nil, errors.New("invalid room key rotation epoch")
-	}
-	if rotation.NewRoomSecret == "" || rotation.RotatedByDeviceID == "" || rotation.RotatedAtMs < 1 {
-		return nil, errors.New("incomplete room key rotation")
+	if err := validateRoomKeyRotation(rotation, rotation.FromKeyEpoch); err != nil {
+		return nil, err
 	}
 	if rotation.RevokedPeerIDs == nil {
 		rotation.RevokedPeerIDs = []string{}
@@ -150,8 +164,8 @@ func DecodeRoomKeyRotation(reader io.Reader, oldSecret []byte, currentKeyEpoch u
 	if err := decodeStrictJSON(body, &rotation); err != nil {
 		return RoomKeyRotation{}, err
 	}
-	if rotation.Type != "room_key_rotate" || rotation.FromKeyEpoch != currentKeyEpoch || rotation.ToKeyEpoch <= currentKeyEpoch {
-		return RoomKeyRotation{}, errors.New("invalid room_key_rotate payload")
+	if err := validateRoomKeyRotation(rotation, currentKeyEpoch); err != nil {
+		return RoomKeyRotation{}, err
 	}
 	return rotation, nil
 }

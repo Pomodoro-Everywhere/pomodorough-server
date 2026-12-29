@@ -301,8 +301,9 @@ test("web sync v2: Core engine handles clock skew restamp, unverified_compacted 
   const rebased = eventLogSync.rotateDeviceId(coreCall, state, "web-restored-2");
   assert.equal(rebased, 1);
   assert.equal(state.deviceId, "web-restored-2");
-  assert.equal(state.pendingEvents[restored.id].deviceId, "web-restored-2");
-  assert.equal(state.pendingEvents[restored.id].originSeq, 1);
+  const rotatedPending = Object.values(state.pendingEvents)[0];
+  assert.equal(rotatedPending.deviceId, "web-restored-2");
+  assert.equal(rotatedPending.originSeq, 1);
 
   // Divergence check detects mismatched projection fingerprint at same Core version.
   const divOutcome = eventLogSync.applySyncResponse(

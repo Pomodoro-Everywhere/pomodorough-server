@@ -68,7 +68,7 @@ func (s *Store) CompactSyncV2ForGeneration(
 	})
 }
 
-func syncNeedsCompactionTx(ctx context.Context, tx *sql.Tx, policy CompactionPolicy) (bool, error) {
+func syncNeedsCompactionTx(ctx context.Context, tx *sql.Tx, state syncLogStateRow, nowMs int64, policy CompactionPolicy) (bool, error) {
 	if policy.TriggerRowCount <= 0 {
 		return false, nil
 	}
@@ -76,7 +76,14 @@ func syncNeedsCompactionTx(ctx context.Context, tx *sql.Tx, policy CompactionPol
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sync_events`).Scan(&rowCount); err != nil {
 		return false, err
 	}
-	return rowCount >= policy.TriggerRowCount, nil
+	if rowCount < policy.TriggerRowCount {
+		return false, nil
+	}
+	cutoff, err := computeCompactionCutoff(ctx, tx, state.compactedSeq, rowCount, nowMs, policy)
+	if err != nil {
+		return false, err
+	}
+	return cutoff > state.compactedSeq, nil
 }
 
 func maybeCompactSyncEventsTx(
