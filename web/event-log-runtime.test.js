@@ -632,6 +632,14 @@ test("bootstrap 409 sync v2 required adopts cleanly on empty workspace and rejec
   const user = incarnationFixture.accountUser("user-v2");
   const ownerId = syncCore.accountOwnerId(user);
   try {
+    // Seed a guest taskPlanning board (ownerId: null) as rendered before sign-in.
+    const guestTx = db.transaction(["meta"], "readwrite");
+    guestTx.objectStore("meta").put({
+      key: "taskPlanning",
+      value: { ownerId: null, version: 1, edits: {}, pending: {}, plans: {}, pendingPlans: {} }
+    });
+    await transactionDone(guestTx);
+
     await syncStorage.acquireBootstrapGate(db, {
       token: "tab-1", nowMs: Date.now(), leaseMs: 60_000, currentUserId: ownerId
     });
@@ -641,11 +649,14 @@ test("bootstrap 409 sync v2 required adopts cleanly on empty workspace and rejec
     assert.equal(ok, true);
     const synced = await syncStorage.readSyncState(db);
     assert.equal(syncCore.accountOwnerId(synced.snapshot.user), ownerId);
+    assert.deepEqual(synced.eventLogCutover, { ownerId, revision: 0, active: false });
+    assert.equal(synced.taskPlanning, null);
     const gate = await syncStorage.readBootstrapState(db);
     assert.equal(gate.gate, null);
 
     // Dirty local workspace (existing local task) must fail closed.
     const tx = db.transaction(["meta"], "readwrite");
+    tx.objectStore("meta").delete("eventLogCutover");
     tx.objectStore("meta").put({
       key: "snapshot",
       value: { ...synced.snapshot, user: null, tasks: [{ id: "t1", title: "Local" }] }

@@ -2002,8 +2002,18 @@
     }, { ...context, expectedUserId: context.ownerId });
   }
 
+  function hasUnmigratedLocalSettings(settings = {}) {
+    return Boolean(
+      settings.pendingDurationOperations?.length
+      || (!settings.durationSyncBootstrapped && Object.hasOwn(settings, "durations"))
+      || (!settings.autoStartSyncBootstrapped && ("autoStartBreaks" in settings || "autoStartBreaksExplicit" in settings))
+      || (!settings.selectedTaskSyncBootstrapped && ("selectedTaskId" in settings || "selectedTaskIdExplicit" in settings))
+    );
+  }
+
   function isCleanLocalBootstrapWorkspace(results, board) {
     const hasQueues = Boolean(results.outgoing?.value)
+      || hasUnmigratedLocalSettings(results.settings?.value)
       || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
         .some((key) => results[key]?.length);
     const snap = results.snapshot?.value;
@@ -2015,43 +2025,41 @@
   }
 
   function adoptBootstrapForEventLog(database, token, user, input = {}) {
-    return new Promise((resolve, reject) => {
-      const transaction = database.transaction(workspaceTransaction.STORES, "readwrite");
-      let failure = null;
-      const metaStore = transaction.objectStore(META_STORE);
-      const requests = {
-        ...syncResponseRequests(transaction, metaStore),
-        taskPlanning: metaStore.get("taskPlanning")
-      };
-      collectRequestResults(requests, (results) => {
-        try {
-          if (results.resolution) throw new BootstrapGateError("Saved history resolution still requires completion.");
-          if (results.gate?.value?.token !== token) throw new BootstrapGateError("Bootstrap gate is owned by another tab.");
-          const existingOwner = core.accountOwnerId(results.snapshot?.value?.user) || null;
-          const targetOwner = core.accountOwnerId(user) || null;
-          if (!targetOwner || (existingOwner && existingOwner !== targetOwner)) throw new AccountOwnershipError();
-          if (!results.eventLogCutover?.value?.active) {
-            if (!isCleanLocalBootstrapWorkspace(results, results.taskPlanning?.value)) {
-              throw new Error("Drain pending changes before cutover.");
-            }
-            const nextSnapshot = results.snapshot?.value
-              ? { ...results.snapshot.value, user }
-              : {
-                revision: 0, canonicalTimer: null, history: [], tasks: [],
-                durationsMs: input.defaultDurationsMs, autoStartBreaks: false, selectedTaskId: null, user
-              };
-            metaStore.put({ key: "snapshot", value: nextSnapshot });
-          }
-          metaStore.delete(GATE_KEY);
-        } catch (error) {
-          failure = error;
-          transaction.abort();
+    const targetOwner = core.accountOwnerId(user) || null;
+    if (!targetOwner) return Promise.reject(new AccountOwnershipError());
+    return accountMetadataMutation(
+      database,
+      { ...input, currentUserId: targetOwner },
+      ["taskPlanning"],
+      (metaStore, results) => {
+        if (results.resolution) throw new BootstrapGateError("Saved history resolution still requires completion.");
+        if (results.gate?.value?.token !== token) throw new BootstrapGateError("Bootstrap gate is owned by another tab.");
+        const existingOwner = core.accountOwnerId(results.snapshot?.value?.user) || null;
+        const cutoverOwner = results.eventLogCutover?.value?.ownerId || null;
+        const board = results.taskPlanning?.value || null;
+        if ((existingOwner && existingOwner !== targetOwner)
+          || (cutoverOwner && cutoverOwner !== targetOwner)
+          || (board && board.ownerId != null && board.ownerId !== targetOwner)) {
+          throw new AccountOwnershipError();
         }
-      });
-      transaction.oncomplete = () => resolve(true);
-      transaction.onabort = () => reject(failure || transaction.error || new Error("Storage transaction aborted."));
-      transaction.onerror = () => {};
-    });
+        if (!results.eventLogCutover?.value?.active) {
+          if (!isCleanLocalBootstrapWorkspace(results, board)) {
+            throw new Error("Drain pending changes before cutover.");
+          }
+          if (board && board.ownerId == null) metaStore.delete("taskPlanning");
+          const nextSnapshot = results.snapshot?.value
+            ? { ...results.snapshot.value, user }
+            : {
+              revision: 0, canonicalTimer: null, history: [], tasks: [],
+              durationsMs: input.defaultDurationsMs, autoStartBreaks: false, selectedTaskId: null, user
+            };
+          metaStore.put({ key: "snapshot", value: nextSnapshot });
+          metaStore.put({ key: "eventLogCutover", value: { ownerId: targetOwner, revision: 0, active: false } });
+        }
+        metaStore.delete(GATE_KEY);
+        return true;
+      }
+    );
   }
 
   async function readSyncState(database) {

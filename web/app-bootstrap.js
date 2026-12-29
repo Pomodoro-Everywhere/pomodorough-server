@@ -453,6 +453,9 @@
           this.use.renderBootstrapDialog();
           const preview = await this.loadBootstrapPreview(context);
           context.assertCurrent();
+          if (preview?.syncV2Required) {
+            throw new Error(this.use.tr("bootstrap.failed", { status: 409 }, "Bootstrap failed (409)."));
+          }
           this.state.bootstrapPreview = preview;
           await this.persistBootstrapResolution(strategy, true, context);
           context.assertCurrent();
@@ -682,7 +685,7 @@
       this.use.render();
       await this.use.syncNow(true, context);
       context.assertCurrent();
-      this.use.openRevisionStream(context);
+      if (this.state.eventLogCutover?.active) this.use.openRevisionStream(context);
     }
 
     async buildBootstrapPlan(context = this.use.captureAccountContext()) {
