@@ -16,6 +16,8 @@ const appSessionModule = require("./app-session.js");
 const runtimeModule = require("./app-runtime.js");
 const syncCore = require("./sync-core.js");
 const syncStorage = require("./sync-storage.js");
+const eventLogExchange = require("./event-log-exchange.js");
+const taskPlanning = require("./task-planning.js");
 
 function requestResult(request) {
   return new Promise((resolve, reject) => {
@@ -567,4 +569,98 @@ test("active Sync v2 plans local pause and rename against peer-pulled eventLog s
   await runtime.call("syncNow", true);
   assert.deepEqual(pushed.map((ev) => ev.action.type), ["timer.pause", "task.rename"]);
   runtime.call("database").close();
+});
+
+test("projectToSnapshot normalizes backfilled legacy:plan editIds to UUIDv4 for task.planDay.v1", async () => {
+  const core = loadWasmCore();
+  syncStorage.setSharedCore(core);
+  const taskId = core.call("task.identity.v1", { title: "Migrated Web Plan" }).id;
+  const entry = {
+    ownerId: "user-1",
+    state: {
+      deviceId: "dev-1",
+      logEpoch: 1,
+      lastSeq: 2,
+      nextOriginSeq: 1,
+      maxAtMs: 1_750_000_002_000,
+      snapshot: null,
+      syncedEvents: {
+        [`legacy:task:${taskId}`]: {
+          id: `legacy:task:${taskId}`,
+          seq: 1,
+          deviceId: "legacy-backfill",
+          originSeq: 1,
+          atMs: 1_750_000_001_000,
+          action: { type: "task.upsert", taskId, title: "Migrated Web Plan" }
+        },
+        [`legacy:plan:${taskId}:legacy-edit-1`]: {
+          id: `legacy:plan:${taskId}:legacy-edit-1`,
+          seq: 2,
+          deviceId: "legacy-backfill",
+          originSeq: 2,
+          atMs: 1_750_000_002_000,
+          action: { type: "task.plan", taskId, day: "2026-12-29", rank: 1000, estimate: 2 }
+        }
+      },
+      pendingEvents: {},
+      peerCursors: {}
+    }
+  };
+  const projected = eventLogExchange.projectToSnapshot(
+    (op, input) => syncStorage.callCore(op, input),
+    entry,
+    1_750_000_010_000,
+    null
+  );
+  const plan = projected.taskPlanning.plans[taskId];
+  assert.match(plan.editId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const dayList = taskPlanning.dayPlanList(
+    syncStorage,
+    projected.taskPlanning,
+    projected.snapshot.tasks,
+    "2026-12-29"
+  );
+  assert.equal(dayList.today.length, 1);
+  assert.equal(dayList.today[0].taskId, taskId);
+});
+
+test("bootstrap 409 sync v2 required adopts cleanly on empty workspace and rejects dirty local state", async () => {
+  await deleteTestDb();
+  const openedStreams = [];
+  const { runtime } = await buildRuntime({ openedStreams });
+  const db = await runtime.call("openDatabase");
+  const user = incarnationFixture.accountUser("user-v2");
+  const ownerId = syncCore.accountOwnerId(user);
+  try {
+    await syncStorage.acquireBootstrapGate(db, {
+      token: "tab-1", nowMs: Date.now(), leaseMs: 60_000, currentUserId: ownerId
+    });
+    const ok = await syncStorage.adoptBootstrapForEventLog(db, "tab-1", user, {
+      defaultDurationsMs: { focus: 1_500_000, short_break: 300_000, long_break: 900_000 }
+    });
+    assert.equal(ok, true);
+    const synced = await syncStorage.readSyncState(db);
+    assert.equal(syncCore.accountOwnerId(synced.snapshot.user), ownerId);
+    const gate = await syncStorage.readBootstrapState(db);
+    assert.equal(gate.gate, null);
+
+    // Dirty local workspace (existing local task) must fail closed.
+    const tx = db.transaction(["meta"], "readwrite");
+    tx.objectStore("meta").put({
+      key: "snapshot",
+      value: { ...synced.snapshot, user: null, tasks: [{ id: "t1", title: "Local" }] }
+    });
+    await transactionDone(tx);
+    await syncStorage.acquireBootstrapGate(db, {
+      token: "tab-1", nowMs: Date.now(), leaseMs: 60_000, currentUserId: ownerId
+    });
+    await assert.rejects(
+      syncStorage.adoptBootstrapForEventLog(db, "tab-1", user, {
+        defaultDurationsMs: { focus: 1_500_000, short_break: 300_000, long_break: 900_000 }
+      }),
+      /Drain pending changes before cutover/
+    );
+  } finally {
+    db.close();
+  }
 });

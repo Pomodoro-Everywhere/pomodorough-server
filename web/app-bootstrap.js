@@ -142,6 +142,13 @@
         this.use.redirectToLogin();
         return;
       }
+      if (response.status === 409) {
+        const conflict = typeof response.json === "function"
+          ? await response.json().catch(() => ({}))
+          : {};
+        context.assertCurrent();
+        if (conflict?.error === "sync v2 required") return { syncV2Required: true };
+      }
       if (!response.ok) throw new Error(this.use.tr(
         "bootstrap.failed", { status: response.status }, `Bootstrap failed (${response.status}).`
       ));
@@ -656,6 +663,28 @@
       return true;
     }
 
+    async adoptEventLogFromBootstrap(context) {
+      accountOperation.requireBound(context);
+      await this.syncStorage.adoptBootstrapForEventLog(
+        this.use.database(), this.use.tabId(), this.state.user,
+        { ...context, defaultDurationsMs: this.use.defaultDurationsMs() }
+      );
+      context.assertCurrent();
+      const persisted = await this.syncStorage.readSyncState(this.use.database());
+      context.assertCurrent();
+      await this.use.reloadPersistedState(persisted, context);
+      context.assertCurrent();
+      this.state.quarantinedLocal = null;
+      Object.assign(this.state, {
+        bootstrapPending: null, bootstrapGatePersisted: false,
+        bootstrapGateOwned: false, bootstrapBlocked: false, retrying: false
+      });
+      this.use.render();
+      await this.use.syncNow(true, context);
+      context.assertCurrent();
+      this.use.openRevisionStream(context);
+    }
+
     async buildBootstrapPlan(context = this.use.captureAccountContext()) {
       accountOperation.requireBound(context);
       const records = await this.syncStorage.readSyncState(this.use.database());
@@ -672,6 +701,10 @@
       accountOperation.requireBound(context);
       const preview = await this.submission.loadBootstrapPreview(context);
       context.assertCurrent();
+      if (preview?.syncV2Required) {
+        await this.adoptEventLogFromBootstrap(context);
+        return true;
+      }
       this.state.bootstrapPreview = preview;
       const plan = await this.buildBootstrapPlan(context);
       context.assertCurrent();

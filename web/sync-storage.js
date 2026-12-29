@@ -2002,6 +2002,58 @@
     }, { ...context, expectedUserId: context.ownerId });
   }
 
+  function isCleanLocalBootstrapWorkspace(results, board) {
+    const hasQueues = Boolean(results.outgoing?.value)
+      || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
+        .some((key) => results[key]?.length);
+    const snap = results.snapshot?.value;
+    const hasLocalDomain = Boolean(snap?.canonicalTimer || snap?.history?.length || snap?.tasks?.length);
+    const hasPendingBoard = Boolean(
+      Object.keys(board?.pending || {}).length || Object.keys(board?.pendingPlans || {}).length
+    );
+    return !hasQueues && !hasLocalDomain && !hasPendingBoard;
+  }
+
+  function adoptBootstrapForEventLog(database, token, user, input = {}) {
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(workspaceTransaction.STORES, "readwrite");
+      let failure = null;
+      const metaStore = transaction.objectStore(META_STORE);
+      const requests = {
+        ...syncResponseRequests(transaction, metaStore),
+        taskPlanning: metaStore.get("taskPlanning")
+      };
+      collectRequestResults(requests, (results) => {
+        try {
+          if (results.resolution) throw new BootstrapGateError("Saved history resolution still requires completion.");
+          if (results.gate?.value?.token !== token) throw new BootstrapGateError("Bootstrap gate is owned by another tab.");
+          const existingOwner = core.accountOwnerId(results.snapshot?.value?.user) || null;
+          const targetOwner = core.accountOwnerId(user) || null;
+          if (!targetOwner || (existingOwner && existingOwner !== targetOwner)) throw new AccountOwnershipError();
+          if (!results.eventLogCutover?.value?.active) {
+            if (!isCleanLocalBootstrapWorkspace(results, results.taskPlanning?.value)) {
+              throw new Error("Drain pending changes before cutover.");
+            }
+            const nextSnapshot = results.snapshot?.value
+              ? { ...results.snapshot.value, user }
+              : {
+                revision: 0, canonicalTimer: null, history: [], tasks: [],
+                durationsMs: input.defaultDurationsMs, autoStartBreaks: false, selectedTaskId: null, user
+              };
+            metaStore.put({ key: "snapshot", value: nextSnapshot });
+          }
+          metaStore.delete(GATE_KEY);
+        } catch (error) {
+          failure = error;
+          transaction.abort();
+        }
+      });
+      transaction.oncomplete = () => resolve(true);
+      transaction.onabort = () => reject(failure || transaction.error || new Error("Storage transaction aborted."));
+      transaction.onerror = () => {};
+    });
+  }
+
   async function readSyncState(database) {
     const transaction = database.transaction(
       [META_STORE, PENDING_STORE, TASK_PENDING_STORE, DURATION_PENDING_STORE, AUTO_START_PENDING_STORE, SELECTED_TASK_PENDING_STORE],
@@ -2204,6 +2256,7 @@
     renewTimerOwnership,
     callCore,
     clearEmptyOutgoingClaim,
+    adoptBootstrapForEventLog,
     saveClockOffset,
     setSharedCore,
     transactionDone,
