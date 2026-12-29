@@ -439,3 +439,132 @@ test("active Sync v2 routes workspace and task-planning mutations exclusively to
   assert.ok(!requestedUrls.includes("/api/v1/task-plans"));
   runtime.call("database").close();
 });
+
+test("active Sync v2 plans local pause and rename against peer-pulled eventLog state", async (t) => {
+  await deleteTestDb();
+  t.after(deleteTestDb);
+  const openedStreams = [];
+  const user = incarnationFixture.accountUser("user-v2-peer");
+  const { state, host, runtime } = await buildRuntime({ openedStreams });
+  const db = await runtime.call("openDatabase");
+  await seedV1Account(db, user, 0);
+  db.close();
+
+  await runtime.call("loadLocalState");
+  if (state.quarantinedLocal) runtime.call("restoreOwnerState", state.quarantinedLocal);
+  await syncStorage.clearBootstrapGate(runtime.call("database"), state.tabId);
+  state.ready = true;
+  state.authenticated = true;
+  state.sessionIdentityValidated = true;
+  state.bootstrapBlocked = false;
+  state.bootstrapGatePersisted = false;
+  state.csrfToken = "csrf-1";
+  state.user = user;
+  state.localOwnerId = syncCore.accountOwnerId(user);
+
+  const core = loadWasmCore();
+  const peerTask = core.taskIdentity({ title: "Peer task" });
+  const peerTimerId = nodeCrypto.randomUUID();
+  const peerStartMs = Date.now() - 5_000;
+  let syncCount = 0;
+  const pushed = [];
+  host.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || "{}");
+    if (url === "/api/v1/sync") {
+      return { ok: false, status: 409, headers: new Headers(), json: async () => ({ error: "sync v2 required" }) };
+    }
+    if (url === "/api/v2/sync") {
+      syncCount += 1;
+      if (syncCount === 1) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            accountIncarnation: user.accountIncarnation,
+            logEpoch: 1,
+            baseSeq: 0,
+            headSeq: 2,
+            serverTimeMs: peerStartMs + 5_000,
+            hasMore: false,
+            reset: false,
+            acks: [],
+            events: [
+              {
+                seq: 1,
+                id: nodeCrypto.randomUUID(),
+                deviceId: "peer-dev-1",
+                originSeq: 1,
+                atMs: peerStartMs - 1_000,
+                action: { type: "task.upsert", taskId: peerTask.id, title: peerTask.title }
+              },
+              {
+                seq: 2,
+                id: nodeCrypto.randomUUID(),
+                deviceId: "peer-dev-1",
+                originSeq: 2,
+                atMs: peerStartMs,
+                action: {
+                  type: "timer.start",
+                  timerId: peerTimerId,
+                  phase: "focus",
+                  plannedDurationMs: 1_500_000,
+                  taskId: peerTask.id
+                }
+              }
+            ]
+          })
+        };
+      }
+      const acks = [];
+      const events = [];
+      let seq = 2;
+      for (const ev of body.push || []) {
+        seq += 1;
+        pushed.push(ev);
+        acks.push({ id: ev.id, status: "accepted", seq });
+        events.push({ ...ev, seq });
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          accountIncarnation: user.accountIncarnation,
+          logEpoch: 1,
+          baseSeq: body.afterSeq,
+          headSeq: seq,
+          serverTimeMs: Date.now(),
+          hasMore: false,
+          reset: false,
+          acks,
+          events
+        })
+      };
+    }
+    throw new Error(`unexpected url: ${url}`);
+  };
+
+  await runtime.call("syncNow", true);
+  assert.equal(state.timer.id, peerTimerId);
+  assert.equal(state.timer.status, "running");
+  assert.deepEqual(state.tasks.map((task) => task.title), ["Peer task"]);
+
+  // Local pause and rename must plan against the peer-pulled eventLog state, not stale meta.snapshot.
+  const ctx = () => runtime.call("captureAccountContext");
+  const pausePlan = await runtime.call("persistWorkspaceIntent", { kind: "pause" }, { context: ctx() });
+  assert.equal(pausePlan.outcome, "planned");
+  assert.equal(state.timer.status, "paused");
+
+  const renamePlan = await runtime.call(
+    "persistWorkspaceIntent",
+    { kind: "renameTask", taskId: peerTask.id, title: "Renamed peer task" },
+    { preference: true, context: ctx() }
+  );
+  assert.equal(renamePlan.outcome, "planned");
+  assert.deepEqual(state.tasks.map((task) => task.title), ["Renamed peer task"]);
+
+  await runtime.call("syncNow", true);
+  assert.deepEqual(pushed.map((ev) => ev.action.type), ["timer.pause", "task.rename"]);
+  runtime.call("database").close();
+});

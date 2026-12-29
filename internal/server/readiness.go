@@ -63,7 +63,7 @@ var readinessAssets = []readinessAsset{
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},
 	{"workspace-core.js", "a3e0281f194b3f761ac0b2726352902a80f36c7a2b3e4ac63a011a5603d040bb", false},
 	{"workspace-transaction.js", "a65e0c093a8e6ef156ac965c70740bc62949962d63c377884a7386ffd5482875", false},
-	{"sync-storage.js", "b02a146de69b289f10fc0e58d0aad0f65f97bf3664ff69b74737600df08cb533", false},
+	{"sync-storage.js", "51d0526c2c1c87c396605da5173cd0d070cce1c6ab4731bf247b6842e718d0f9", false},
 	{"event-log-sync.js", "e730037aad619b7034fb4319d536523dd623c5c52dd26eec125a62998d12eeff", false},
 	{"event-log-exchange.js", "5dc80fba24dbfa2c2e6859188a348618bef570c9aeeabb92f7bbe5b2e9ab0868", false},
 	{"i18n.js", "76f384d094e9dad9bfc3615470b5e339aad51eccbe97c14c147de1faa3d4dfcd", false},

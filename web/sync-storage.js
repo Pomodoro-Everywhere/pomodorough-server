@@ -231,6 +231,34 @@
       : globalThis.PomodoroughEventLogSync;
   }
 
+  function eventLogSnapshot(projection, user = null) {
+    return {
+      revision: 0,
+      canonicalTimer: projection.canonicalTimer ?? null,
+      history: Array.isArray(projection.history) ? projection.history : [],
+      tasks: Array.isArray(projection.tasks) ? projection.tasks : [],
+      durationsMs: projection.durationsMs,
+      autoStartBreaks: projection.autoStartBreaks === true,
+      selectedTaskId: projection.selectedTaskId ?? null,
+      user
+    };
+  }
+
+  function hydrateEventLogSnapshot(records, input, coreRuntime) {
+    const ownerId = records.eventLogCutover?.ownerId ?? null;
+    const expectedOwnerId = Object.hasOwn(input, "ownerId") ? input.ownerId : input.expectedUserId ?? null;
+    if (ownerId !== expectedOwnerId) throw new AccountOwnershipError();
+    const saved = records.eventLog;
+    if (!saved) return;
+    if (saved.ownerId !== ownerId || saved.state?.deviceId !== records.deviceId) {
+      throw new AccountOwnershipError();
+    }
+    const eventLogSync = loadEventLogSync();
+    const coreCall = (operation, payload) => callWorkspaceCore(operation, payload, coreRuntime);
+    const projection = eventLogSync.reduceState(coreCall, saved.state, input.nowMs);
+    records.snapshot = eventLogSnapshot(projection, records.snapshot?.user || null);
+  }
+
   function applyEventLogMutation(records, plan, input, coreRuntime) {
     const eventLogSync = loadEventLogSync();
     const ownerId = records.eventLogCutover?.ownerId ?? null;
@@ -252,17 +280,7 @@
       const outcome = projection.outcomes?.[event.id];
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
     }
-    const snapshot = {
-      revision: 0,
-      canonicalTimer: projection.canonicalTimer ?? null,
-      history: Array.isArray(projection.history) ? projection.history : [],
-      tasks: Array.isArray(projection.tasks) ? projection.tasks : [],
-      durationsMs: projection.durationsMs,
-      autoStartBreaks: projection.autoStartBreaks === true,
-      selectedTaskId: projection.selectedTaskId ?? null,
-      user: records.snapshot?.user || null
-    };
-    return { eventLogEntry: entry, snapshot };
+    return { eventLogEntry: entry, snapshot: eventLogSnapshot(projection, records.snapshot?.user || null) };
   }
 
   function planWorkspaceMutation(database, input) {
@@ -272,8 +290,9 @@
       const newIdentity = records.deviceId == null;
       if (newIdentity) records.deviceId = input.deviceId;
       assertPersistedDisplayContext(records, input.deviceId);
-      if (!records.eventLogCutover?.active) migrateDependencyMetadata(records, input, transaction);
       const coreRuntime = input.sharedCore || sharedCore;
+      if (records.eventLogCutover?.active) hydrateEventLogSnapshot(records, input, coreRuntime);
+      else migrateDependencyMetadata(records, input, transaction);
       const request = workspaceMutationRequest(records, input);
       let plan;
       if (input.stage) {
