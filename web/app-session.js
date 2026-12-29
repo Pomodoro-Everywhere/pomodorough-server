@@ -194,6 +194,7 @@
       this.eventSource = null;
       this.streamContext = null;
       this.receiveRevision = this.receiveRevision.bind(this);
+      this.receiveEventLogHead = this.receiveEventLogHead.bind(this);
     }
 
     actions() {
@@ -214,19 +215,36 @@
       this.emit("revision-hint", { revision: Number.isFinite(revision) ? revision : null });
     }
 
+    receiveEventLogHead(event) {
+      try {
+        const payload = JSON.parse(event.data);
+        const logEpoch = Number(payload.logEpoch);
+        const headSeq = Number(payload.headSeq);
+        if (Number.isFinite(logEpoch) && Number.isFinite(headSeq)) {
+          this.emit("revision-hint", { revision: null, logEpoch, headSeq });
+          return;
+        }
+      } catch { /* fall back to forced pull */ }
+      this.emit("revision-hint", { revision: null });
+    }
+
     openRevisionStream(context = this.use.captureAccountContext()) {
       if (!accountOperation.isCurrent(context)) return;
       if (this.eventSource && !accountOperation.isCurrent(this.streamContext)) this.closeRevisionStream();
       if (!this.state.sessionIdentityValidated || !this.state.authenticated
         || this.use.needsBootstrapResolution() || !this.host.navigator.onLine || this.eventSource) return;
-      this.eventSource = new this.host.EventSource("/api/v1/stream");
+      const useEventLog = Boolean(this.state.eventLogCutover?.active);
+      this.eventSource = useEventLog
+        ? new this.host.EventSource("/api/v2/stream")
+        : new this.host.EventSource("/api/v1/stream");
       const stream = this.eventSource;
       this.streamContext = context;
+      const handler = useEventLog ? this.receiveEventLogHead : this.receiveRevision;
       const receive = (event) => {
-        if (stream === this.eventSource && accountOperation.isCurrent(context)) this.receiveRevision(event);
+        if (stream === this.eventSource && accountOperation.isCurrent(context)) handler(event);
       };
       this.eventSource.onmessage = receive;
-      this.eventSource.addEventListener("revision", receive);
+      this.eventSource.addEventListener(useEventLog ? "head" : "revision", receive);
       this.eventSource.onerror = (event) => {
         if (stream !== this.eventSource || !accountOperation.isCurrent(context)) return;
         const failure = event instanceof Error ? event : new Error("revision stream error");

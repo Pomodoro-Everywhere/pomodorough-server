@@ -85,7 +85,8 @@
       deliveryProof: null, canonicalHead: null, projectionPending: null, outgoingSync: null,
       timerDependencies: null, workspaceObservation: null, workspaceBlocked: false,
       readModel: null, readModelNowMs: null,
-      completionState: null
+      completionState: null,
+      eventLogCutover: null, eventLogLastSeq: 0, eventLogLogEpoch: 1, eventLogPendingCount: 0
     };
   }
 
@@ -362,7 +363,9 @@
         deliveryProof: clone(this.state.deliveryProof), canonicalHead: clone(this.state.canonicalHead),
         projectionPending: clone(this.state.projectionPending), outgoingSync: clone(this.state.outgoingSync),
         timerDependencies: clone(this.state.timerDependencies), workspaceObservation: clone(this.state.workspaceObservation),
-        workspaceBlocked: this.state.workspaceBlocked, completionState: clone(this.state.completionState)
+        workspaceBlocked: this.state.workspaceBlocked, completionState: clone(this.state.completionState),
+        eventLogCutover: clone(this.state.eventLogCutover), eventLogLastSeq: this.state.eventLogLastSeq,
+        eventLogLogEpoch: this.state.eventLogLogEpoch, eventLogPendingCount: this.state.eventLogPendingCount
       };
     }
 
@@ -423,7 +426,8 @@
         "pendingTaskOperations", "pendingDurationOperations", "pendingAutoStartOperations",
         "pendingSelectedTaskOperations", "user",
         "deliveryProof", "canonicalHead", "projectionPending", "outgoingSync",
-        "timerDependencies", "workspaceObservation", "workspaceBlocked", "completionState"
+        "timerDependencies", "workspaceObservation", "workspaceBlocked", "completionState",
+        "eventLogCutover", "eventLogLastSeq", "eventLogLogEpoch", "eventLogPendingCount"
       ];
       for (const field of fields) this.state[field] = local[field];
     }

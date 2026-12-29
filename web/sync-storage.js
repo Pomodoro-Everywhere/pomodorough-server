@@ -1921,13 +1921,27 @@
     };
   }
 
+  function callCore(operation, input) {
+    return callWorkspaceCore(operation, input);
+  }
+
+  function clearEmptyOutgoingClaim(database, claimId, context) {
+    return guardedMutation(database, [], (transaction, outcome, _abort, records) => {
+      const saved = records.outgoing?.value;
+      if (!saved || saved.claimId !== claimId) return;
+      if (workspaceCore.DOMAINS.some((domain) => saved.sent?.[domain]?.length)) return;
+      transaction.objectStore(META_STORE).delete(OUTGOING_KEY);
+      outcome.value = true;
+    }, { ...context, expectedUserId: context.ownerId });
+  }
+
   async function readSyncState(database) {
     const transaction = database.transaction(
       [META_STORE, PENDING_STORE, TASK_PENDING_STORE, DURATION_PENDING_STORE, AUTO_START_PENDING_STORE, SELECTED_TASK_PENDING_STORE],
       "readonly"
     );
     const metaStore = transaction.objectStore(META_STORE);
-    const [snapshot, hlc, clockOffset, commands, taskOperations, durationOperations, autoStartOperations, selectedTaskOperations, proof, outgoing, head, projectionPending, dependencies, observation, settings, deviceSequence, completionState, sourceAcknowledgements, deviceId, taskPlanning] = await Promise.all([
+    const [snapshot, hlc, clockOffset, commands, taskOperations, durationOperations, autoStartOperations, selectedTaskOperations, proof, outgoing, head, projectionPending, dependencies, observation, settings, deviceSequence, completionState, sourceAcknowledgements, deviceId, taskPlanning, eventLog, eventLogCutover] = await Promise.all([
       requestResult(metaStore.get("snapshot")),
       requestResult(metaStore.get("hlc")),
       requestResult(metaStore.get(CLOCK_OFFSET_KEY)),
@@ -1943,11 +1957,15 @@
       requestResult(metaStore.get("timerDependencies")), requestResult(metaStore.get("workspaceObservation")),
       requestResult(metaStore.get("settings")), requestResult(metaStore.get("deviceSequence")),
       requestResult(metaStore.get("completionState")), requestResult(metaStore.get("sourceAcknowledgements")), requestResult(metaStore.get("deviceId")),
-      requestResult(metaStore.get("taskPlanning"))
+      requestResult(metaStore.get("taskPlanning")),
+      requestResult(metaStore.get("eventLog")),
+      requestResult(metaStore.get("eventLogCutover"))
     ]);
     return {
       snapshot: snapshot?.value || null,
       taskPlanning: taskPlanning?.value ?? null,
+      eventLog: eventLog?.value ?? null,
+      eventLogCutover: eventLogCutover?.value ?? null,
       hlc: hlc?.value || null,
       clockOffset: core.validClockSample(clockOffset?.value) ? clockOffset.value : null,
       commands,
@@ -2117,6 +2135,8 @@
     readSyncState,
     requestResult,
     renewTimerOwnership,
+    callCore,
+    clearEmptyOutgoingClaim,
     saveClockOffset,
     setSharedCore,
     transactionDone,

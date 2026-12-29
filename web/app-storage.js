@@ -7,6 +7,8 @@
 
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
+  const eventLogExchange = typeof module === "object" && module.exports
+    ? require("./event-log-exchange.js") : globalThis.PomodoroughEventLogExchange;
 
   const DB_NAME = "pomodorough";
   const DB_VERSION = 5;
@@ -407,13 +409,16 @@
         this.connection.requestResult(metaStore.get("outgoingSync")),
         this.connection.requestResult(metaStore.get("timerDependencies")),
         this.connection.requestResult(metaStore.get("workspaceObservation")),
-        this.connection.requestResult(metaStore.get("completionState"))
+        this.connection.requestResult(metaStore.get("completionState")),
+        this.connection.requestResult(metaStore.get("eventLog")),
+        this.connection.requestResult(metaStore.get("eventLogCutover"))
       ]);
       const names = [
         "deviceId", "deviceSequence", "hlc", "clockOffset", "settings", "snapshot",
         "bootstrapResolution", "pending", "pendingTaskOperations", "pendingDurationOperations",
         "pendingAutoStartOperations", "pendingSelectedTaskOperations",
-        "deliveryProof", "canonicalHead", "projectionPending", "outgoingSync", "timerDependencies", "workspaceObservation", "completionState"
+        "deliveryProof", "canonicalHead", "projectionPending", "outgoingSync", "timerDependencies", "workspaceObservation", "completionState",
+        "eventLog", "eventLogCutover"
       ];
       return Object.fromEntries(names.map((name, index) => [name, values[index]]));
     }
@@ -460,6 +465,7 @@
       if (settings?.value) this.state.selectedPhase = this.use.phaseConfig()[settings.value.selectedPhase]
         ? settings.value.selectedPhase : "focus";
       this.restoreLocalSnapshot(snapshot?.value);
+      this.installEventLogProjection(records.eventLogCutover?.value, records.eventLog?.value, snapshot?.value?.user || null);
       const highest = this.state.pending.reduce(
         (value, command) => Math.max(value, Number(command.deviceSequence) || 0), 0
       );
@@ -514,7 +520,7 @@
       const database = this.connection.database();
       const bootstrapState = await this.syncStorage.readBootstrapState(database);
       context.assertCurrent();
-      if (this.state.bootstrapGateOwned && !bootstrapState.resolution) {
+      if (this.state.bootstrapGateOwned && !bootstrapState.resolution && !initial.eventLogCutover) {
         await this.syncStorage.migrateLegacyDependencies(database, {
           ...context, deviceId: initial.deviceId || this.state.deviceId, nowMs: Date.now()
         });
@@ -643,7 +649,42 @@
       this.state.completionState = syncState.completionState ?? null;
       if (syncState.settings) this.state.selectedPhase = syncState.settings.selectedPhase;
       if (syncState.deviceSequence != null) this.state.deviceSequence = syncState.deviceSequence;
+      this.installEventLogProjection(syncState.eventLogCutover, syncState.eventLog, snapshot.user || this.state.user);
       this.use.rebuildOptimisticState();
+    }
+
+    installEventLogProjection(cutover, entry, user) {
+      this.state.eventLogCutover = cutover ?? null;
+      if (!cutover?.active || !entry?.state || typeof this.syncStorage.callCore !== "function" || !eventLogExchange?.projectToSnapshot) {
+        this.state.eventLogLastSeq = 0;
+        this.state.eventLogLogEpoch = 1;
+        this.state.eventLogPendingCount = 0;
+        return;
+      }
+      const ownerId = this.syncCore.accountOwnerId(user) || this.state.localOwnerId || null;
+      if (ownerId && entry.ownerId && entry.ownerId !== ownerId) return;
+      const projected = eventLogExchange.projectToSnapshot(
+        (operation, input) => this.syncStorage.callCore(operation, input),
+        entry, this.use.trustedNow(), user || null
+      );
+      this.state.baseDurationsMs = this.use.clone(projected.snapshot.durationsMs);
+      this.state.durationsMs = this.use.clone(this.state.baseDurationsMs);
+      this.state.baseAutoStartBreaks = projected.snapshot.autoStartBreaks;
+      this.state.baseSelectedTaskId = projected.snapshot.selectedTaskId;
+      this.state.baseTimer = projected.snapshot.canonicalTimer ? this.use.clone(projected.snapshot.canonicalTimer)
+        : this.use.emptyTimer(this.state.selectedPhase, this.state.baseDurationsMs[this.state.selectedPhase]);
+      this.state.baseHistory = projected.snapshot.history;
+      this.state.baseTasks = projected.snapshot.tasks;
+      const nextVersion = Number(this.state.taskPlanning?.version || 0) + 1;
+      this.state.taskPlanning = { ...projected.taskPlanning, version: nextVersion };
+      this.state.pending = [];
+      this.state.pendingTaskOperations = [];
+      this.state.pendingDurationOperations = [];
+      this.state.pendingAutoStartOperations = [];
+      this.state.pendingSelectedTaskOperations = [];
+      this.state.eventLogLastSeq = projected.lastSeq;
+      this.state.eventLogLogEpoch = projected.logEpoch;
+      this.state.eventLogPendingCount = projected.pendingCount;
     }
   }
 

@@ -28,7 +28,8 @@ test("account continuation contracts require branded context without recapturing
       reconcileBootstrapAccount: "context", acquireBootstrapPreparationGate: "context",
       submitMatchingBootstrapResolution: "context", reconcilePersistedBootstrapState: "context",
       prepareBootstrapPlan: "context", persistAutomaticBootstrapResolution: "context", prepareBootstrapOnce: "context" },
-    "app-sync.js": { acceptSyncResponse: "payload, sent, expectedUserId, timing, context, capturedClaim" },
+    "app-sync.js": { acceptSyncResponse: "payload, sent, expectedUserId, timing, context, capturedClaim",
+      performEventLogSync: "context, cutoverRevision = undefined" },
     "app-actions.js": { executeWorkspaceEffects: "effects, context" },
     "app-storage.js": { refreshMigratedPreferences: "gate, context" }
   };
@@ -50,6 +51,8 @@ test("PWA mutation, session retry and clock entrypoints retain explicit operatio
   const mutations = [...production.matchAll(/\.postMutation\(([\s\S]*?)\);/g)];
   assert.equal(mutations.length, 2, "all PWA mutation transports must be audited");
   for (const [, argumentsText] of mutations) assert.match(argumentsText, /, context\s*$/);
+  assert.match(source("event-log-exchange.js"), /postMutation\("\/api\/v2\/sync", JSON\.stringify\(request\), context\.ownerId, context\)/);
+  assert.match(sync, /eventLogExchange\.exchangePage\(this\.use\.database\(\), context, this\.use\.postMutation,/);
   assert.match(sync, /restoreSessionAndSync\(context\)/);
   assert.doesNotMatch(production, /restoreSessionAndSync\(\)/);
   assert.doesNotMatch(production, /fetchSessionPayload\(\)/);
