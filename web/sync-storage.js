@@ -170,11 +170,13 @@
     });
   }
 
-  function assertWorkspaceContext(records, input) {
+  function assertWorkspaceContext(records, input, allowActiveEventLog = false) {
     input.assertCurrent?.();
     const expectedOwnerId = Object.hasOwn(input, "ownerId") ? input.ownerId : input.expectedUserId ?? null;
     assertAccountOwnership(records.snapshot, expectedOwnerId);
-    if (records.eventLogCutover) throw new Error("Workspace switched to the event log.");
+    if (records.eventLogCutover && !(allowActiveEventLog && records.eventLogCutover.active)) {
+      throw new Error("Workspace switched to the event log.");
+    }
     if (records.bootstrapGate || records.bootstrapResolution) throw new BootstrapGateError();
     if (records.deviceId != null && records.deviceId !== input.deviceId) throw new AccountOwnershipError();
     if (typeof input.deviceId !== "string" || !input.deviceId) throw new AccountOwnershipError();
@@ -223,28 +225,74 @@
     };
   }
 
+  function loadEventLogSync() {
+    return typeof module === "object" && module.exports
+      ? require("./event-log-sync.js")
+      : globalThis.PomodoroughEventLogSync;
+  }
+
+  function applyEventLogMutation(records, plan, input, coreRuntime) {
+    const eventLogSync = loadEventLogSync();
+    const ownerId = records.eventLogCutover?.ownerId ?? null;
+    const expectedOwnerId = Object.hasOwn(input, "ownerId") ? input.ownerId : input.expectedUserId ?? null;
+    if (ownerId !== expectedOwnerId) throw new AccountOwnershipError();
+    const saved = records.eventLog;
+    if (saved && (saved.ownerId !== ownerId || saved.state?.deviceId !== records.deviceId)) {
+      throw new AccountOwnershipError();
+    }
+    const actions = eventLogSync.planToEventActions(plan, input.intent);
+    if (actions.length === 0) return { eventLogEntry: null, snapshot: null };
+    const entry = saved
+      ? JSON.parse(JSON.stringify(saved))
+      : { ownerId, state: eventLogSync.createEmptyState(records.deviceId), rejected: [] };
+    const recorded = actions.map((action) => eventLogSync.recordLocalAction(entry.state, action, input.nowMs));
+    const coreCall = (operation, payload) => callWorkspaceCore(operation, payload, coreRuntime);
+    const projection = eventLogSync.reduceState(coreCall, entry.state, recorded[recorded.length - 1].atMs);
+    for (const event of recorded) {
+      const outcome = projection.outcomes?.[event.id];
+      if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
+    }
+    const snapshot = {
+      revision: 0,
+      canonicalTimer: projection.canonicalTimer ?? null,
+      history: Array.isArray(projection.history) ? projection.history : [],
+      tasks: Array.isArray(projection.tasks) ? projection.tasks : [],
+      durationsMs: projection.durationsMs,
+      autoStartBreaks: projection.autoStartBreaks === true,
+      selectedTaskId: projection.selectedTaskId ?? null,
+      user: records.snapshot?.user || null
+    };
+    return { eventLogEntry: entry, snapshot };
+  }
+
   function planWorkspaceMutation(database, input) {
     input = { ...input };
     return workspaceTransaction.run(database, "readwrite", (records, transaction) => {
-      assertWorkspaceContext(records, input);
+      assertWorkspaceContext(records, input, true);
       const newIdentity = records.deviceId == null;
       if (newIdentity) records.deviceId = input.deviceId;
       assertPersistedDisplayContext(records, input.deviceId);
-      migrateDependencyMetadata(records, input, transaction);
+      if (!records.eventLogCutover?.active) migrateDependencyMetadata(records, input, transaction);
+      const coreRuntime = input.sharedCore || sharedCore;
       const request = workspaceMutationRequest(records, input);
       let plan;
       if (input.stage) {
         Object.assign(request, { stage: input.stage, ownership: records.timerOwner ?? null,
           localTabId: input.tabId, leaseNowMs: input.localNowMs, leaseDurationMs: input.leaseMs });
-        plan = callWorkspaceCore("workspace.completionMutation.v1", request, input.sharedCore || sharedCore);
+        plan = callWorkspaceCore("workspace.completionMutation.v1", request, coreRuntime);
       } else {
         if (input.preference) Object.assign(request, mutationDurability(records, input));
         request.intent = input.intent;
-        plan = callWorkspaceCore("workspace.intent.v1", request, input.sharedCore || sharedCore);
+        plan = callWorkspaceCore("workspace.intent.v1", request, coreRuntime);
       }
       input.assertCurrent?.();
-      workspaceTransaction.writePlan(transaction, records, plan,
-        { tabId: input.tabId, nowMs: input.localNowMs, durationMs: input.leaseMs });
+      const lease = { tabId: input.tabId, nowMs: input.localNowMs, durationMs: input.leaseMs };
+      if (records.eventLogCutover?.active) {
+        const applied = plan.outcome === "planned" ? applyEventLogMutation(records, plan, input, coreRuntime) : {};
+        workspaceTransaction.writeEventLogPlan(transaction, records, plan, lease, applied.eventLogEntry, applied.snapshot);
+        return plan;
+      }
+      workspaceTransaction.writePlan(transaction, records, plan, lease);
       if (newIdentity && plan.outcome === "planned") {
         const meta = transaction.objectStore(META_STORE);
         workspaceTransaction.put(meta, "deviceId", input.deviceId);

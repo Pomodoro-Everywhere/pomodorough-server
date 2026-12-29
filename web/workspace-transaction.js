@@ -16,7 +16,7 @@
     "snapshot", "settings", "deviceId", "deviceSequence", "hlc", "uuidV7", "clockOffset",
     "canonicalHead", "deliveryProof", "projectionPending", "outgoingSync", "timerDependencies",
     "workspaceObservation", "workspaceGroups", "completionRecords", "completionState", "displayHistory", "timerOwner", "batchNextDomain", "bootstrapGate", "bootstrapResolution",
-    "sourceAcknowledgements", "eventLogCutover"
+    "sourceAcknowledgements", "eventLog", "eventLogCutover"
   ]);
   const STORES = Object.freeze(["meta", ...Object.values(QUEUE_STORES)]);
 
@@ -113,5 +113,17 @@
     return { completionRecords, workspaceGroups };
   }
 
-  return Object.freeze({ QUEUE_STORES, STORES, run, put, writePlan, writeOwnership, writeLegacyPreferences });
+  function writeEventLogPlan(transaction, records, plan, lease, eventLogEntry, snapshot) {
+    if (plan.outcome === "noop") return;
+    if (plan.outcome !== "planned") throw new Error("Invalid workspace mutation outcome.");
+    const meta = transaction.objectStore("meta");
+    if (eventLogEntry) put(meta, "eventLog", eventLogEntry);
+    if (snapshot) put(meta, "snapshot", snapshot);
+    put(meta, "settings", { ...(records.settings || {}), selectedPhase: plan.selection.phase });
+    if (Object.hasOwn(plan, "lifecycle")) put(meta, "completionState", { selection: plan.selection, lifecycle: plan.lifecycle });
+    if (plan.observation) put(meta, "workspaceObservation", { ...plan.observation, commandTimes: {} });
+    writeOwnership(meta, plan.ownershipWrites, lease);
+  }
+
+  return Object.freeze({ QUEUE_STORES, STORES, run, put, writePlan, writeEventLogPlan, writeOwnership, writeLegacyPreferences });
 });
