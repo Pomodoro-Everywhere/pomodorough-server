@@ -47,10 +47,10 @@ function watchEffects(t, current) {
 
 async function prepared(t, timing = "before transaction") {
   const current = await fixture(t, "running");
-  assert.equal(current.core.call("core.version", {}).coreVersion, "0.64.0");
+  assert.equal(current.core.call("core.version", {}).coreVersion, "0.65.0");
   const artifact = fs.readFileSync(path.join(__dirname, "pomodorough_core.wasm"));
-  assert.equal(artifact.length, 4173436);
-  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), "d08fc831b9331f4672853345babd59fd503b24402f0ce7a5988a8505ee882a94");
+  assert.equal(artifact.length, 4489200);
+  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), "2f2c1fb2d8ce47cdb0ac7d587afd07d22b4bea5d48c45a442d758670c6eddc70");
   const entered = deferred();
   const release = deferred();
   const completed = deferred();

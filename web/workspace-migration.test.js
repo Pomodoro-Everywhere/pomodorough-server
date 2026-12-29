@@ -703,7 +703,7 @@ test("migration ownership change after planning aborts every member before effec
   await assert.rejects(storage.planWorkspaceMutation(client.use.database(), input), storage.AccountOwnershipError);
   assert.deepEqual(await dump(client.use.database()), before);
   assert.equal(checks, 2);
-  assert.equal(call("core.version", {}).coreVersion, "0.64.0");
+  assert.equal(call("core.version", {}).coreVersion, "0.65.0");
 });
 
 test("migration claimed head-covered timer survives reload and permits a scoped Pause without rewriting its claim", async (t) => {
@@ -743,6 +743,6 @@ test("migration timer and preference routes invoke official workspace planners",
 
 test("migration uses the pinned Core version and canonical artifact size", async (t) => {
   const { core } = await prepared(t);
-  assert.equal(core.call("core.version", {}).coreVersion, "0.64.0");
-  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 4173436);
+  assert.equal(core.call("core.version", {}).coreVersion, "0.65.0");
+  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 4489200);
 });

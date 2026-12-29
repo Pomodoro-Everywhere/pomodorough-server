@@ -495,8 +495,10 @@
       let result = null;
       do {
         context.assertCurrent();
-        result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision);
+        const includeFingerprint = (this.state.eventLogPendingCount || 0) === 0;
+        result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision, { includeFingerprint });
         context.assertCurrent();
+        await this.calibrateEventLogClock(result, context);
         revision = undefined;
         pages += 1;
       } while (result.more && pages < 100);
@@ -509,6 +511,16 @@
       if (!wasActive && this.state.eventLogCutover?.active) {
         this.use.closeRevisionStream();
         this.use.openRevisionStream(context);
+      }
+    }
+
+    async calibrateEventLogClock(result, context) {
+      if (!Number.isSafeInteger(result?.serverTimeMs) || result.serverTimeMs < 1 || !result?.timing) return;
+      const serverTime = new Date(result.serverTimeMs).toISOString();
+      const sample = this.syncStorage.sampleClock(this.state.clockOffset, serverTime, result.timing);
+      this.state.clockOffset = sample;
+      if (sample && typeof this.syncStorage.saveClockOffset === "function") {
+        await this.syncStorage.saveClockOffset(this.use.database(), sample, context);
       }
     }
 

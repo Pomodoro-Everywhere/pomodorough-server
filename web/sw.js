@@ -1,13 +1,13 @@
 "use strict";
 
-importScripts("/shared-core-metadata.js?v=16");
+importScripts("/shared-core-metadata.js?v=17");
 
 const CORE_METADATA = self.PomodoroughSharedCoreMetadata;
 if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v154-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v155-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -22,7 +22,7 @@ const SHELL = [
   "/dial-spec.css?v=1",
   "/dial.css?v=2",
   "/app.css?v=60",
-  "/shared-core-metadata.js?v=16",
+  "/shared-core-metadata.js?v=17",
   "/shared-core.js?v=11",
   CORE_METADATA.wasmURL,
   "/sync-core.js?v=33",
@@ -31,8 +31,8 @@ const SHELL = [
   "/workspace-core.js?v=2",
   "/workspace-transaction.js?v=6",
   "/sync-storage.js?v=48",
-  "/event-log-sync.js?v=3",
-  "/event-log-exchange.js?v=18",
+  "/event-log-sync.js?v=4",
+  "/event-log-exchange.js?v=19",
   "/i18n.js?v=26",
   "/locales/en.json?v=25",
   "/locales/ar-XB.json?v=25",
@@ -42,9 +42,9 @@ const SHELL = [
   "/app-storage.js?v=19",
   "/app-actions.js?v=17",
   "/task-planning.js?v=5",
-  "/app-sync.js?v=15",
+  "/app-sync.js?v=16",
   "/app-bootstrap.js?v=10",
-  "/app-session.js?v=18",
+  "/app-session.js?v=19",
   "/history-view.js?v=5",
   "/timer-preferences.js?v=3",
   "/dial-spec.js?v=1",

@@ -24,6 +24,16 @@ func defaultCompactionPolicy() CompactionPolicy {
 	}
 }
 
+// CompactSyncV2DefaultForGeneration runs log compaction with the default policy.
+func (s *Store) CompactSyncV2DefaultForGeneration(
+	ctx context.Context,
+	userID string,
+	generation int64,
+	now time.Time,
+) (int64, error) {
+	return s.CompactSyncV2ForGeneration(ctx, userID, generation, now, defaultCompactionPolicy())
+}
+
 // CompactSyncV2ForGeneration runs log compaction explicitly under a given policy.
 func (s *Store) CompactSyncV2ForGeneration(
 	ctx context.Context,
@@ -56,6 +66,24 @@ func (s *Store) CompactSyncV2ForGeneration(
 			return updated.compactedSeq, nil
 		})
 	})
+}
+
+func syncNeedsCompactionTx(ctx context.Context, tx *sql.Tx, state syncLogStateRow, nowMs int64, policy CompactionPolicy) (bool, error) {
+	if policy.TriggerRowCount <= 0 {
+		return false, nil
+	}
+	var rowCount int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sync_events`).Scan(&rowCount); err != nil {
+		return false, err
+	}
+	if rowCount < policy.TriggerRowCount {
+		return false, nil
+	}
+	cutoff, err := computeCompactionCutoff(ctx, tx, state.compactedSeq, rowCount, nowMs, policy)
+	if err != nil {
+		return false, err
+	}
+	return cutoff > state.compactedSeq, nil
 }
 
 func maybeCompactSyncEventsTx(
@@ -158,9 +186,12 @@ func executeCompactionTx(
 	if err := callAccountSharedCore(ctx, "eventLog.compact.v1", payload, &out); err != nil {
 		return state, fmt.Errorf("compact sync events via core: %w", err)
 	}
-	compactedSeqs, nextCompactedSeq := selectCompactedEventSeqs(events, out.UncompactedEventIDs, state.compactedSeq)
+	compactedEvents, compactedSeqs, nextCompactedSeq := selectCompactedEvents(events, out.UncompactedEventIDs, state.compactedSeq)
 	if len(compactedSeqs) == 0 {
 		return state, nil
+	}
+	if err := recordCompactedReceiptsTx(ctx, tx, compactedEvents); err != nil {
+		return state, err
 	}
 	if _, err := tx.ExecContext(
 		ctx,
@@ -178,23 +209,25 @@ func executeCompactionTx(
 	return state, nil
 }
 
-func selectCompactedEventSeqs(events []SyncV2Event, uncompactedIDs []string, prevCompactedSeq int64) ([]int64, int64) {
+func selectCompactedEvents(events []SyncV2Event, uncompactedIDs []string, prevCompactedSeq int64) ([]SyncV2Event, []int64, int64) {
 	keep := make(map[string]struct{}, len(uncompactedIDs))
 	for _, id := range uncompactedIDs {
 		keep[id] = struct{}{}
 	}
+	compacted := make([]SyncV2Event, 0, len(events))
 	seqs := make([]int64, 0, len(events))
 	maxSeq := prevCompactedSeq
 	for _, ev := range events {
 		if _, retained := keep[ev.ID]; retained {
 			continue
 		}
+		compacted = append(compacted, ev)
 		seqs = append(seqs, ev.Seq)
 		if ev.Seq > maxSeq {
 			maxSeq = ev.Seq
 		}
 	}
-	return seqs, maxSeq
+	return compacted, seqs, maxSeq
 }
 
 func deleteSyncEventsBySeq(ctx context.Context, tx *sql.Tx, seqs []int64) error {
