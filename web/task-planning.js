@@ -230,15 +230,57 @@
     board.plans = nextPlans;
   }
 
+  function recordEventLogBoardEdits(syncStorage, value, savedEventLog, ownerId, deviceId) {
+    const eventLogSync = typeof module === "object" && module.exports
+      ? require("./event-log-sync.js") : globalThis.PomodoroughEventLogSync;
+    if (savedEventLog && (savedEventLog.ownerId !== ownerId || savedEventLog.state?.deviceId !== deviceId)) {
+      throw new syncStorage.AccountOwnershipError();
+    }
+    const actions = [];
+    for (const [taskId, editId] of Object.entries(value.pending || {})) {
+      const row = value.edits?.[taskId];
+      if (!row || row.editId !== editId) throw new Error("Invalid task completion edit.");
+      actions.push({ type: "task.complete", taskId, done: row.done === true });
+      delete value.pending[taskId];
+    }
+    for (const [taskId, editId] of Object.entries(value.pendingPlans || {})) {
+      const row = value.plans?.[taskId];
+      if (!row || row.editId !== editId) throw new Error("Invalid task plan edit.");
+      actions.push({ type: "task.plan", taskId, day: row.day ?? null, rank: row.rank, estimate: row.estimate ?? null });
+      delete value.pendingPlans[taskId];
+    }
+    if (!actions.length) return null;
+    const entry = savedEventLog
+      ? JSON.parse(JSON.stringify(savedEventLog))
+      : { ownerId, state: eventLogSync.createEmptyState(deviceId), rejected: [] };
+    const nowMs = Date.now();
+    const recorded = actions.map((action) => eventLogSync.recordLocalAction(entry.state, action, nowMs));
+    const coreCall = (operation, payload) => syncStorage.callCore(operation, payload);
+    const projection = eventLogSync.reduceState(coreCall, entry.state, recorded[recorded.length - 1].atMs);
+    for (const event of recorded) {
+      const outcome = projection.outcomes?.[event.id];
+      if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
+    }
+    return entry;
+  }
+
   // The same transaction guards both account incarnation and the outbox.
   // Never persist an in-memory board over a newer edit from another tab.
   async function update(client, context, mutate) {
     const { state, syncStorage, use, host } = client;
     const ownerId = context.ownerId ?? null;
-    const board = await syncStorage.guardedMutation(use.database(), [], (transaction, outcome, abort) => {
+    const allowEventLog = Boolean(state.eventLogCutover?.active);
+    let pendingEventCount = null;
+    const board = await syncStorage.guardedMutation(use.database(), [], (transaction, outcome, abort, records) => {
+      const marker = records.eventLogCutover?.value;
+      if (marker && !marker.active) { abort(new Error("Event log cutover incomplete.")); return; }
       const store = transaction.objectStore("meta");
       const request = store.get(KEY);
-      request.onsuccess = () => {
+      const eventLogRequest = marker?.active ? store.get("eventLog") : null;
+      let boardReady = false;
+      let eventLogReady = !eventLogRequest;
+      const finish = () => {
+        if (!boardReady || !eventLogReady) return;
         try {
           context.assertCurrent();
           const stored = request.result?.value;
@@ -246,6 +288,15 @@
           if (value.ownerId !== ownerId) throw new syncStorage.AccountOwnershipError();
           const before = stored ? JSON.stringify(value) : null;
           if (mutate) mutate(value);
+          if (marker?.active && mutate) {
+            const entry = recordEventLogBoardEdits(
+              syncStorage, value, eventLogRequest.result?.value, ownerId, records.deviceId?.value
+            );
+            if (entry) {
+              store.put({ key: "eventLog", value: entry });
+              pendingEventCount = Object.keys(entry.state.pendingEvents || {}).length;
+            }
+          }
           if (!stored || (mutate && JSON.stringify(value) !== before)) {
             value.version++;
             store.put({ key: KEY, value });
@@ -255,8 +306,11 @@
           abort(error);
         }
       };
-    }, { ...context, expectedUserId: ownerId });
+      request.onsuccess = () => { boardReady = true; finish(); };
+      if (eventLogRequest) eventLogRequest.onsuccess = () => { eventLogReady = true; finish(); };
+    }, { ...context, expectedUserId: ownerId, eventLogExchange: allowEventLog });
     context.assertCurrent();
+    if (pendingEventCount !== null) state.eventLogPendingCount = pendingEventCount;
     if (state.taskPlanning?.ownerId !== ownerId || state.taskPlanning.version <= board.version) {
       state.taskPlanning = board;
     }
@@ -303,6 +357,7 @@
   }
 
   async function synchronizePlans(client, context) {
+    if (client.state.eventLogCutover?.active) return false;
     const board = await update(client, context);
     context.assertCurrent();
     const { changes, more } = planBatch(board, client.state.baseTasks, client.state.tasks);
@@ -319,6 +374,7 @@
   }
 
   async function synchronize(client, context) {
+    if (client.state.eventLogCutover?.active) return false;
     const board = await update(client, context);
     context.assertCurrent();
     const { changes, more } = batch(board, client.state.baseTasks);

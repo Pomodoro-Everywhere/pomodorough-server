@@ -291,6 +291,66 @@
     return true;
   }
 
+  function commandToEventAction(command, finishTimerByCommandId) {
+    const type = command.type;
+    if (type === "start") {
+      const action = {
+        type: "timer.start",
+        timerId: command.timerId,
+        phase: command.phase,
+        plannedDurationMs: command.plannedDurationMs
+      };
+      if (command.taskId) action.taskId = command.taskId;
+      if (command.openEnded === true) action.openEnded = true;
+      const afterTimerId = command.dependsOnCommandId ? finishTimerByCommandId.get(command.dependsOnCommandId) : null;
+      if (afterTimerId) action.afterTimerId = afterTimerId;
+      return action;
+    }
+    if (type === "pause" || type === "resume" || type === "cancel") {
+      return { type: `timer.${type}`, timerId: command.timerId, observedElapsedMs: command.observedElapsedMs };
+    }
+    if (type === "finish" || type === "clear") return { type: `timer.${type}`, timerId: command.timerId };
+    if (type === "retarget") return { type: "timer.retarget", timerId: command.timerId, taskId: command.taskId ?? null };
+    throw new Error(`Unsupported timer command for event log: ${type}`);
+  }
+
+  function planToEventActions(plan, intent = null) {
+    const operations = plan?.durableOperations || { commands: plan?.durableCommands || plan?.commands || [] };
+    const actions = [];
+    let renameNewTaskId = null;
+    if (intent?.kind === "renameTask") {
+      const upsert = (operations.taskOperations || []).find((op) => op.type === "upsert");
+      if (!upsert) throw new Error("Rename plan missing target task.");
+      renameNewTaskId = upsert.taskId;
+      actions.push({ type: "task.rename", taskId: intent.taskId, newTaskId: upsert.taskId, title: upsert.title });
+    } else {
+      for (const op of operations.taskOperations || []) {
+        if (op.type === "upsert") actions.push({ type: "task.upsert", taskId: op.taskId, title: op.title });
+        else if (op.type === "delete") actions.push({ type: "task.delete", taskId: op.taskId });
+        else throw new Error(`Unsupported task operation for event log: ${op.type}`);
+      }
+    }
+    for (const op of operations.durationOperations || []) {
+      actions.push({ type: "pref.duration", phase: op.phase, durationMs: op.durationMs });
+    }
+    for (const op of operations.autoStartOperations || []) {
+      actions.push({ type: "pref.autoStart", enabled: op.enabled === true });
+    }
+    for (const op of operations.selectedTaskOperations || []) {
+      if (renameNewTaskId && op.taskId === renameNewTaskId) continue;
+      actions.push({ type: "pref.selectedTask", taskId: op.taskId ?? null });
+    }
+    const commands = operations.commands || [];
+    const finishTimerByCommandId = new Map(
+      commands.filter((cmd) => cmd.type === "finish").map((cmd) => [cmd.id, cmd.timerId])
+    );
+    for (const command of commands) {
+      if (renameNewTaskId && command.type === "retarget" && command.taskId === renameNewTaskId) continue;
+      actions.push(commandToEventAction(command, finishTimerByCommandId));
+    }
+    return actions;
+  }
+
   return Object.freeze({
     createEmptyState,
     currentVectorClock,
@@ -301,6 +361,7 @@
     buildIrohHello,
     buildIrohDelta,
     applyIrohDelta,
-    maybeCompactLocalLog
+    maybeCompactLocalLog,
+    planToEventActions
   });
 });

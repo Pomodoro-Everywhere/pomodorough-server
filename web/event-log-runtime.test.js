@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const nodeCrypto = require("node:crypto");
 const { indexedDB, IDBKeyRange } = require("fake-indexeddb");
 
 const { SharedCore } = require("./shared-core.js");
@@ -68,7 +69,7 @@ async function buildRuntime({ openedStreams }) {
   const timers = [];
   const host = {
     indexedDB, IDBKeyRange,
-    crypto: { randomUUID: () => `rt-uuid-${++seq}` },
+    crypto: { randomUUID: () => nodeCrypto.randomUUID() },
     navigator: { onLine: true },
     location: { search: "", pathname: "/app", assign() {} },
     sessionStorage: { getItem: () => "tab-1", setItem() {}, removeItem() {} },
@@ -298,5 +299,272 @@ test("409 sync v2 required fails closed when a non-empty v1 claim is retained", 
   assert.equal(state.pending.length, 1);
   const persisted = await syncStorage.readSyncState(runtime.call("database"));
   assert.ok(persisted.outgoing?.sent?.commands?.length === 1);
+  runtime.call("database").close();
+});
+
+test("active Sync v2 routes workspace and task-planning mutations exclusively to eventLog", async (t) => {
+  await deleteTestDb();
+  t.after(deleteTestDb);
+  const taskPlanning = require("./task-planning.js");
+  const openedStreams = [];
+  const user = incarnationFixture.accountUser("user-v2-mutations");
+  const { state, host, runtime } = await buildRuntime({ openedStreams });
+  const db = await runtime.call("openDatabase");
+  await seedV1Account(db, user, 0);
+  db.close();
+
+  await runtime.call("loadLocalState");
+  if (state.quarantinedLocal) runtime.call("restoreOwnerState", state.quarantinedLocal);
+  await syncStorage.clearBootstrapGate(runtime.call("database"), state.tabId);
+  state.ready = true;
+  state.authenticated = true;
+  state.sessionIdentityValidated = true;
+  state.bootstrapBlocked = false;
+  state.bootstrapGatePersisted = false;
+  state.csrfToken = "csrf-1";
+  state.user = user;
+  state.localOwnerId = syncCore.accountOwnerId(user);
+
+  let serverSeq = 0;
+  const pushedEvents = [];
+  const requestedUrls = [];
+  host.fetch = async (url, init) => {
+    requestedUrls.push(url);
+    const body = JSON.parse(init?.body || "{}");
+    if (url === "/api/v1/sync") {
+      return { ok: false, status: 409, headers: new Headers(), json: async () => ({ error: "sync v2 required" }) };
+    }
+    if (url === "/api/v2/sync") {
+      const acks = [];
+      const events = [];
+      for (const ev of body.push || []) {
+        serverSeq += 1;
+        pushedEvents.push(ev);
+        acks.push({ id: ev.id, status: "accepted", seq: serverSeq });
+        events.push({ ...ev, seq: serverSeq });
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          accountIncarnation: user.accountIncarnation,
+          logEpoch: 1,
+          baseSeq: body.afterSeq,
+          headSeq: serverSeq,
+          serverTimeMs: 1_766_728_900_000,
+          hasMore: false,
+          reset: false,
+          acks,
+          events
+        })
+      };
+    }
+    throw new Error(`unexpected url: ${url}`);
+  };
+
+  // Adopt Sync v2.
+  await runtime.call("syncNow", true);
+  assert.equal(state.eventLogCutover?.active, true);
+
+  // Task upsert, rename, preferences, timer lifecycle, and selectPhase.
+  const ctx = () => runtime.call("captureAccountContext");
+  await runtime.call("persistWorkspaceIntent", { kind: "addAndSelectTask", title: "Draft spec" }, { preference: true, context: ctx() });
+  assert.deepEqual(state.tasks.map((task) => task.title), ["Draft spec"]);
+  const firstTask = state.tasks[0];
+
+  await runtime.call("persistWorkspaceIntent", { kind: "renameTask", taskId: firstTask.id, title: "Review spec" }, { preference: true, context: ctx() });
+  assert.deepEqual(state.tasks.map((task) => task.title), ["Review spec"]);
+  const renamedTask = state.tasks[0];
+
+  await runtime.call("persistWorkspaceIntent", { kind: "setDuration", phase: "focus", minutes: 30 }, { preference: true, context: ctx() });
+  await runtime.call("persistWorkspaceIntent", { kind: "setAutoStart", enabled: true }, { preference: true, context: ctx() });
+  assert.equal(state.durationsMs.focus, 30 * 60_000);
+  assert.equal(state.autoStartBreaks, true);
+
+  await runtime.call("persistWorkspaceIntent", { kind: "start" }, { context: ctx() });
+  assert.equal(state.timer.status, "running");
+  await runtime.call("persistWorkspaceIntent", { kind: "pause" }, { context: ctx() });
+  assert.equal(state.timer.status, "paused");
+  await runtime.call("persistWorkspaceIntent", { kind: "resume" }, { context: ctx() });
+  assert.equal(state.timer.status, "running");
+  await runtime.call("persistWorkspaceCompletion", "finishCommit", state.timer, ctx());
+  assert.equal(state.timer.status, "running");
+  assert.equal(state.timer.phase, "short_break");
+  assert.equal(state.history.length, 1);
+  await runtime.call("persistWorkspaceIntent", { kind: "cancelAndClear" }, { requestedTimer: state.timer, context: ctx() });
+  assert.equal(state.timer.id, null);
+  await runtime.call("persistWorkspaceIntent", { kind: "selectPhase", phase: "short_break" }, { context: ctx() });
+  assert.equal(state.selectedPhase, "short_break");
+
+  // Task completion and day plan mutations route to eventLog too.
+  const planningClient = {
+    state,
+    syncStorage,
+    host,
+    use: {
+      database: () => runtime.call("database"),
+      scheduleSync: () => {},
+      postMutation: () => { throw new Error("legacy v1 task-planning endpoint must not be called"); }
+    }
+  };
+  await taskPlanning.update(planningClient, ctx(), (board) => {
+    taskPlanning.changeCompletion(board, renamedTask.id, true, host.crypto.randomUUID(), 1_766_728_905_000);
+  });
+  await taskPlanning.mutatePlan(planningClient, ctx(), { type: "plan", taskId: renamedTask.id, position: "last", anchorTaskId: null }, "2026-12-29");
+  assert.equal(await taskPlanning.synchronize(planningClient, ctx()), false);
+  assert.equal(await taskPlanning.synchronizePlans(planningClient, ctx()), false);
+
+  // Zero rows in any legacy queue!
+  const beforeSync = await syncStorage.readSyncState(runtime.call("database"));
+  assert.equal(beforeSync.commands.length, 0);
+  assert.equal(beforeSync.taskOperations.length, 0);
+  assert.equal(beforeSync.durationOperations.length, 0);
+  assert.equal(beforeSync.autoStartOperations.length, 0);
+  assert.equal(beforeSync.selectedTaskOperations.length, 0);
+  assert.ok(Object.keys(beforeSync.eventLog.state.pendingEvents).length >= 10);
+
+  // Pushing via /api/v2/sync drains all pending events and keeps legacy routes unused.
+  await runtime.call("syncNow", true);
+  assert.equal(state.eventLogPendingCount, 0);
+  const actionTypes = pushedEvents.map((ev) => ev.action.type);
+  for (const expected of [
+    "task.upsert", "pref.selectedTask", "task.rename", "pref.duration", "pref.autoStart",
+    "timer.start", "timer.pause", "timer.resume", "timer.finish", "timer.clear",
+    "task.complete", "task.plan"
+  ]) {
+    assert.ok(actionTypes.includes(expected), `missing ${expected} in ${JSON.stringify(actionTypes)}`);
+  }
+  assert.ok(!requestedUrls.includes("/api/v1/task-completions"));
+  assert.ok(!requestedUrls.includes("/api/v1/task-plans"));
+  runtime.call("database").close();
+});
+
+test("active Sync v2 plans local pause and rename against peer-pulled eventLog state", async (t) => {
+  await deleteTestDb();
+  t.after(deleteTestDb);
+  const openedStreams = [];
+  const user = incarnationFixture.accountUser("user-v2-peer");
+  const { state, host, runtime } = await buildRuntime({ openedStreams });
+  const db = await runtime.call("openDatabase");
+  await seedV1Account(db, user, 0);
+  db.close();
+
+  await runtime.call("loadLocalState");
+  if (state.quarantinedLocal) runtime.call("restoreOwnerState", state.quarantinedLocal);
+  await syncStorage.clearBootstrapGate(runtime.call("database"), state.tabId);
+  state.ready = true;
+  state.authenticated = true;
+  state.sessionIdentityValidated = true;
+  state.bootstrapBlocked = false;
+  state.bootstrapGatePersisted = false;
+  state.csrfToken = "csrf-1";
+  state.user = user;
+  state.localOwnerId = syncCore.accountOwnerId(user);
+
+  const core = loadWasmCore();
+  const peerTask = core.taskIdentity({ title: "Peer task" });
+  const peerTimerId = nodeCrypto.randomUUID();
+  const peerStartMs = Date.now() - 5_000;
+  let syncCount = 0;
+  const pushed = [];
+  host.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || "{}");
+    if (url === "/api/v1/sync") {
+      return { ok: false, status: 409, headers: new Headers(), json: async () => ({ error: "sync v2 required" }) };
+    }
+    if (url === "/api/v2/sync") {
+      syncCount += 1;
+      if (syncCount === 1) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            accountIncarnation: user.accountIncarnation,
+            logEpoch: 1,
+            baseSeq: 0,
+            headSeq: 2,
+            serverTimeMs: peerStartMs + 5_000,
+            hasMore: false,
+            reset: false,
+            acks: [],
+            events: [
+              {
+                seq: 1,
+                id: nodeCrypto.randomUUID(),
+                deviceId: "peer-dev-1",
+                originSeq: 1,
+                atMs: peerStartMs - 1_000,
+                action: { type: "task.upsert", taskId: peerTask.id, title: peerTask.title }
+              },
+              {
+                seq: 2,
+                id: nodeCrypto.randomUUID(),
+                deviceId: "peer-dev-1",
+                originSeq: 2,
+                atMs: peerStartMs,
+                action: {
+                  type: "timer.start",
+                  timerId: peerTimerId,
+                  phase: "focus",
+                  plannedDurationMs: 1_500_000,
+                  taskId: peerTask.id
+                }
+              }
+            ]
+          })
+        };
+      }
+      const acks = [];
+      const events = [];
+      let seq = 2;
+      for (const ev of body.push || []) {
+        seq += 1;
+        pushed.push(ev);
+        acks.push({ id: ev.id, status: "accepted", seq });
+        events.push({ ...ev, seq });
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          accountIncarnation: user.accountIncarnation,
+          logEpoch: 1,
+          baseSeq: body.afterSeq,
+          headSeq: seq,
+          serverTimeMs: Date.now(),
+          hasMore: false,
+          reset: false,
+          acks,
+          events
+        })
+      };
+    }
+    throw new Error(`unexpected url: ${url}`);
+  };
+
+  await runtime.call("syncNow", true);
+  assert.equal(state.timer.id, peerTimerId);
+  assert.equal(state.timer.status, "running");
+  assert.deepEqual(state.tasks.map((task) => task.title), ["Peer task"]);
+
+  // Local pause and rename must plan against the peer-pulled eventLog state, not stale meta.snapshot.
+  const ctx = () => runtime.call("captureAccountContext");
+  const pausePlan = await runtime.call("persistWorkspaceIntent", { kind: "pause" }, { context: ctx() });
+  assert.equal(pausePlan.outcome, "planned");
+  assert.equal(state.timer.status, "paused");
+
+  const renamePlan = await runtime.call(
+    "persistWorkspaceIntent",
+    { kind: "renameTask", taskId: peerTask.id, title: "Renamed peer task" },
+    { preference: true, context: ctx() }
+  );
+  assert.equal(renamePlan.outcome, "planned");
+  assert.deepEqual(state.tasks.map((task) => task.title), ["Renamed peer task"]);
+
+  await runtime.call("syncNow", true);
+  assert.deepEqual(pushed.map((ev) => ev.action.type), ["timer.pause", "task.rename"]);
   runtime.call("database").close();
 });
