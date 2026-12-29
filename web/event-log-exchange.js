@@ -184,6 +184,9 @@
         entry.divergenceHealing = Boolean(divergence || !page.fingerprint);
       } else {
         entry.healingStaging = { lastSeq: target.lastSeq, snapshot: target.snapshot, syncedEvents: target.syncedEvents };
+        for (const id of Object.keys(state.pendingEvents)) {
+          if (Object.hasOwn(target.syncedEvents, id)) state.syncedEvents[id] = target.syncedEvents[id];
+        }
         Object.assign(state, {
           logEpoch: target.logEpoch, nextOriginSeq: target.nextOriginSeq, maxAtMs: target.maxAtMs,
           pendingEvents: target.pendingEvents, rejectedEvents: target.rejectedEvents,

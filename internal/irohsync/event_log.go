@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
+	"unicode/utf8"
 )
 
 const (
@@ -143,6 +145,9 @@ func decodeEventLogDeltaBody(body []byte, expectedEpoch uint64) (EventLogDelta, 
 }
 
 func decodeStrictJSON(body []byte, target any) error {
+	if err := validateStrictJSON(body); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -150,6 +155,118 @@ func decodeStrictJSON(body []byte, target any) error {
 	}
 	if decoder.Decode(&struct{}{}) != io.EOF {
 		return errors.New("trailing json payload")
+	}
+	return nil
+}
+
+func validateStrictJSON(body []byte) error {
+	if !utf8.Valid(body) {
+		return errors.New("invalid UTF-8 in json payload")
+	}
+	if err := rejectUnpairedSurrogates(body); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if err := validateJSONValue(dec, 0); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("trailing json payload")
+	}
+	return nil
+}
+
+func validateJSONValue(dec *json.Decoder, depth int) error {
+	if depth > 64 {
+		return errors.New("json nesting too deep")
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	if delim == '{' {
+		seen := make(map[string]struct{})
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyTok.(string)
+			if !ok {
+				return errors.New("expected json object key")
+			}
+			if _, dup := seen[key]; dup {
+				return errors.New("duplicate json object key")
+			}
+			seen[key] = struct{}{}
+			if err := validateJSONValue(dec, depth+1); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	if delim == '[' {
+		for dec.More() {
+			if err := validateJSONValue(dec, depth+1); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	return errors.New("unexpected json delimiter")
+}
+
+func rejectUnpairedSurrogates(body []byte) error {
+	inString := false
+	for i := 0; i < len(body); i++ {
+		b := body[i]
+		if !inString {
+			if b == '"' {
+				inString = true
+			}
+			continue
+		}
+		if b == '"' {
+			inString = false
+			continue
+		}
+		if b != '\\' {
+			continue
+		}
+		i++
+		if i >= len(body) {
+			return errors.New("truncated json escape")
+		}
+		if body[i] != 'u' {
+			continue
+		}
+		if i+4 >= len(body) {
+			return errors.New("truncated unicode escape")
+		}
+		code, err := strconv.ParseUint(string(body[i+1:i+5]), 16, 16)
+		if err != nil {
+			return errors.New("invalid unicode escape")
+		}
+		i += 4
+		if code >= 0xDC00 && code <= 0xDFFF {
+			return errors.New("unpaired low surrogate")
+		}
+		if code >= 0xD800 && code <= 0xDBFF {
+			if i+6 >= len(body) || body[i+1] != '\\' || body[i+2] != 'u' {
+				return errors.New("unpaired high surrogate")
+			}
+			low, err := strconv.ParseUint(string(body[i+3:i+7]), 16, 16)
+			if err != nil || low < 0xDC00 || low > 0xDFFF {
+				return errors.New("invalid surrogate pair")
+			}
+			i += 6
+		}
 	}
 	return nil
 }
