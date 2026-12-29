@@ -127,21 +127,56 @@ type httpPushNotifier struct {
 }
 
 func newDefaultPushNotifier() PushNotifier {
-	fcmURL := strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_ENDPOINT"))
-	apnsURL := strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_ENDPOINT"))
-	apnsSandboxURL := strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_SANDBOX_ENDPOINT"))
+	fcmURL := validateHTTPSPushEndpoint(os.Getenv("POMODOROUGH_FCM_ENDPOINT"))
+	apnsURL := strings.TrimRight(validateHTTPSPushEndpoint(os.Getenv("POMODOROUGH_APNS_ENDPOINT")), "/")
+	apnsSandboxURL := strings.TrimRight(validateHTTPSPushEndpoint(os.Getenv("POMODOROUGH_APNS_SANDBOX_ENDPOINT")), "/")
 	if fcmURL == "" && apnsURL == "" && apnsSandboxURL == "" {
 		return nil
 	}
 	return &httpPushNotifier{
-		client:              &http.Client{Timeout: 3 * time.Second},
+		client:              newPushHTTPClient(),
 		fcmEndpoint:         fcmURL,
 		fcmBearer:           strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_BEARER")),
-		apnsEndpoint:        strings.TrimRight(apnsURL, "/"),
-		apnsSandboxEndpoint: strings.TrimRight(apnsSandboxURL, "/"),
+		apnsEndpoint:        apnsURL,
+		apnsSandboxEndpoint: apnsSandboxURL,
 		apnsBearer:          strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_BEARER")),
 		apnsTopic:           strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_TOPIC")),
 	}
+}
+
+func validateHTTPSPushEndpoint(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
+		return ""
+	}
+	return parsed.String()
+}
+
+func newPushHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 3 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if !strings.EqualFold(req.URL.Scheme, "https") {
+				return errors.New("refusing non-HTTPS push redirect")
+			}
+			return nil
+		},
+	}
+}
+
+func sanitizeTransportError(platform string, err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Errorf("%s transport %s failed: %w", platform, urlErr.Op, urlErr.Err)
+	}
+	return fmt.Errorf("%s transport failed", platform)
 }
 
 func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
@@ -186,7 +221,7 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return err
+		return sanitizeTransportError("fcm", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
@@ -226,7 +261,7 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return err
+		return sanitizeTransportError("apns", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

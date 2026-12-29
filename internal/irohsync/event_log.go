@@ -52,6 +52,9 @@ func EncodeEventLogHello(secret []byte, hello EventLogHello) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if hello.KeyEpoch > 0 {
+		return EncodeEpochFrame(secret, hello.KeyEpoch, body)
+	}
 	return EncodeFrame(secret, body)
 }
 
@@ -60,12 +63,27 @@ func DecodeEventLogHello(reader io.Reader, secret []byte) (EventLogHello, error)
 	if err != nil {
 		return EventLogHello{}, err
 	}
+	return decodeEventLogHelloBody(body, 0)
+}
+
+func DecodeEventLogHelloV3(reader io.Reader, secret []byte, keyEpoch uint64) (EventLogHello, error) {
+	body, err := DecodeEpochFrame(reader, secret, keyEpoch)
+	if err != nil {
+		return EventLogHello{}, err
+	}
+	return decodeEventLogHelloBody(body, keyEpoch)
+}
+
+func decodeEventLogHelloBody(body []byte, expectedEpoch uint64) (EventLogHello, error) {
 	var hello EventLogHello
 	if err := decodeStrictJSON(body, &hello); err != nil {
 		return EventLogHello{}, err
 	}
 	if hello.Type != "event_log_hello" || hello.RoomID == "" || hello.DeviceID == "" {
 		return EventLogHello{}, errors.New("invalid event_log_hello message")
+	}
+	if expectedEpoch > 0 && hello.KeyEpoch != expectedEpoch {
+		return EventLogHello{}, errors.New("event_log_hello keyEpoch mismatch")
 	}
 	return hello, nil
 }
@@ -88,6 +106,9 @@ func EncodeEventLogDelta(secret []byte, delta EventLogDelta) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if delta.KeyEpoch > 0 {
+		return EncodeEpochFrame(secret, delta.KeyEpoch, body)
+	}
 	return EncodeFrame(secret, body)
 }
 
@@ -96,12 +117,27 @@ func DecodeEventLogDelta(reader io.Reader, secret []byte) (EventLogDelta, error)
 	if err != nil {
 		return EventLogDelta{}, err
 	}
+	return decodeEventLogDeltaBody(body, 0)
+}
+
+func DecodeEventLogDeltaV3(reader io.Reader, secret []byte, keyEpoch uint64) (EventLogDelta, error) {
+	body, err := DecodeEpochFrame(reader, secret, keyEpoch)
+	if err != nil {
+		return EventLogDelta{}, err
+	}
+	return decodeEventLogDeltaBody(body, keyEpoch)
+}
+
+func decodeEventLogDeltaBody(body []byte, expectedEpoch uint64) (EventLogDelta, error) {
 	var delta EventLogDelta
 	if err := decodeStrictJSON(body, &delta); err != nil {
 		return EventLogDelta{}, err
 	}
 	if delta.Type != "event_log_delta" || delta.RoomID == "" || delta.DeviceID == "" {
 		return EventLogDelta{}, errors.New("invalid event_log_delta message")
+	}
+	if expectedEpoch > 0 && delta.KeyEpoch != expectedEpoch {
+		return EventLogDelta{}, errors.New("event_log_delta keyEpoch mismatch")
 	}
 	return delta, nil
 }

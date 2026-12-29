@@ -532,6 +532,9 @@ func RevokeDevice(ctx context.Context, db *sql.DB, deviceID string, now time.Tim
 		WHERE session_id IN (SELECT id FROM auth_sessions WHERE device_id = ?)`, now.UnixMilli(), deviceID); err != nil {
 		return fmt.Errorf("revoke device tokens: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM push_registrations WHERE device_id = ?`, deviceID); err != nil {
+		return fmt.Errorf("revoke push registrations: %w", err)
+	}
 	return tx.Commit()
 }
 

@@ -120,14 +120,34 @@ func DecodeEpochFrame(reader io.Reader, secret []byte, keyEpoch uint64) ([]byte,
 	if !hmac.Equal(header[4:], epochFrameMAC(secret, keyEpoch, body)) {
 		return nil, errors.New("epoch frame authentication failed")
 	}
+	if err := requireStreamEOF(reader); err != nil {
+		return nil, err
+	}
 	return body, nil
+}
+
+func requireStreamEOF(reader io.Reader) error {
+	var extra [1]byte
+	for {
+		n, err := reader.Read(extra[:])
+		if n > 0 {
+			return errors.New("trailing bytes after epoch frame")
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("verify epoch frame EOF: %w", err)
+		}
+	}
 }
 
 func validateRoomKeyRotation(rotation RoomKeyRotation, expectedFromEpoch uint64) error {
 	if rotation.Type != "room_key_rotate" || strings.TrimSpace(rotation.RoomID) != rotation.RoomID || rotation.RoomID == "" {
 		return errors.New("invalid room_key_rotate metadata")
 	}
-	if rotation.FromKeyEpoch < 1 || rotation.FromKeyEpoch != expectedFromEpoch || rotation.ToKeyEpoch != expectedFromEpoch+1 {
+	if expectedFromEpoch < 1 || expectedFromEpoch == ^uint64(0) ||
+		rotation.FromKeyEpoch != expectedFromEpoch || rotation.ToKeyEpoch != expectedFromEpoch+1 {
 		return errors.New("invalid room key rotation epoch")
 	}
 	if strings.TrimSpace(rotation.RotatedByDeviceID) != rotation.RotatedByDeviceID || rotation.RotatedByDeviceID == "" || rotation.RotatedAtMs < 1 {

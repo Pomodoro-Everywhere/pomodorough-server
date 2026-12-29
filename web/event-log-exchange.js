@@ -153,10 +153,75 @@
     return { ownerId, revision, attempt, attempts: [...attempts, attempt], expires };
   }
 
+  function stateForSyncRequest(entry) {
+    if (!entry.healingStaging) return entry.state;
+    return {
+      ...entry.state,
+      lastSeq: entry.healingStaging.lastSeq,
+      snapshot: entry.healingStaging.snapshot,
+      syncedEvents: entry.healingStaging.syncedEvents
+    };
+  }
+
+  function applyPageToEntry(entry, page, request, records, board, context, coreCall, recovering) {
+    const { state } = entry;
+    const expectedAfterSeq = entry.healingStaging ? entry.healingStaging.lastSeq : state.lastSeq;
+    if (expectedAfterSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
+      throw new Error("Another tab advanced the event log.");
+    }
+    const sent = new Map(request.push.map(event => [event.id, event]));
+    const target = entry.healingStaging ? { ...state, lastSeq: entry.healingStaging.lastSeq, snapshot: entry.healingStaging.snapshot, syncedEvents: { ...entry.healingStaging.syncedEvents } } : state;
+    const result = log.applySyncResponse(target, page, coreCall);
+    const recoveredPreferences = recovering && recoverPreferences(target, records, page);
+    const transferred = !result.hasMore && transferPlanning(target, board, context.ownerId);
+    for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
+    const divergence = result.fingerprintMismatch ?? null;
+    let healedRefetch = false;
+    if (entry.healingStaging) {
+      if (!result.hasMore) {
+        Object.assign(state, target);
+        entry.healingStaging = null;
+        entry.divergenceHealing = Boolean(divergence || !page.fingerprint);
+      } else {
+        entry.healingStaging = { lastSeq: target.lastSeq, snapshot: target.snapshot, syncedEvents: target.syncedEvents };
+        Object.assign(state, {
+          logEpoch: target.logEpoch, nextOriginSeq: target.nextOriginSeq, maxAtMs: target.maxAtMs,
+          pendingEvents: target.pendingEvents, rejectedEvents: target.rejectedEvents,
+          peerCursors: target.peerCursors, restampAttempts: target.restampAttempts
+        });
+      }
+    } else if (divergence && !entry.divergenceHealing) {
+      entry.lastDivergence = divergence;
+      entry.divergenceHealing = true;
+      entry.healingStaging = { lastSeq: 0, snapshot: null, syncedEvents: {} };
+      healedRefetch = true;
+    } else if (!divergence && !result.hasMore && page.fingerprint) {
+      entry.divergenceHealing = false;
+    }
+    const projection = log.reduceState(coreCall, state, page.serverTimeMs);
+    return { result, recoveredPreferences, transferred, divergence, healedRefetch, projection };
+  }
+
+  function migrateLegacyRejected(entry) {
+    if (!Array.isArray(entry.rejected) || !entry.rejected.length) return;
+    if (!Array.isArray(entry.state.rejectedEvents)) entry.state.rejectedEvents = [];
+    const known = new Set(entry.state.rejectedEvents.map(item => item.id));
+    for (const item of entry.rejected) {
+      if (!item?.id || known.has(item.id)) continue;
+      known.add(item.id);
+      entry.state.rejectedEvents.push({
+        id: item.id, status: item.status || "rejected", code: item.code ?? null,
+        reason: item.reason ?? null, event: item.event ?? null,
+        rejectedAtMs: Number(item.rejectedAtMs || item.event?.atMs || entry.state.maxAtMs || 1),
+        logEpoch: Number(item.logEpoch || entry.state.logEpoch || 1)
+      });
+    }
+  }
+
   async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision, options = null) {
-    const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
+    const { request, cutover } = await transact(database, context, (entry, records, board) => {
       const wantFingerprint = Boolean(options?.includeFingerprint);
-      const request = log.buildSyncRequest(state, undefined, { includeFingerprint: wantFingerprint });
+      const request = log.buildSyncRequest(stateForSyncRequest(entry), undefined, { includeFingerprint: wantFingerprint });
       const marker = records.eventLogCutover?.value;
       if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
       cutoverRevision = marker?.revision ?? cutoverRevision;
@@ -239,42 +304,22 @@
       throw new Error("Account reset. Review offline changes before replay.");
     }
     const outcome = await transact(database, context, (entry, records, board) => {
-      const { state } = entry;
       if (cutover && pendingLegacy(records) && !recovering) {
         throw new Error("Account already switched. Recover pending legacy changes before continuing.");
       }
       if (records.eventLogCutover?.value.revision !== cutover?.revision) {
         throw new Error("Another tab changed the cutover state.");
       }
-      if (state.lastSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
-        throw new Error("Another tab advanced the event log.");
-      }
-      const sent = new Map(request.push.map(event => [event.id, event]));
-      const result = log.applySyncResponse(state, page, coreCall);
-      const recoveredPreferences = recovering && recoverPreferences(state, records, page);
-      // Reserve origins only after seeing every page, including this device's older events.
-      const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
-      for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
-      // Compute projection BEFORE resetting confirmed cursor for heal so UI stays intact if offline.
-      const projection = log.reduceState(coreCall, state, page.serverTimeMs);
-      const divergence = result.fingerprintMismatch ?? null;
-      let healedRefetch = false;
-      if (divergence && !entry.divergenceHealing) {
-        entry.lastDivergence = divergence;
-        entry.divergenceHealing = true;
-        state.lastSeq = 0;
-        state.snapshot = null;
-        state.syncedEvents = {};
-        healedRefetch = true;
-      } else if (!divergence && !result.hasMore && page.fingerprint) {
-        entry.divergenceHealing = false;
-      }
-      return { write: true, transferred, cutover: cutover && result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
-        recoveredPreferences, projection,
-        more: result.hasMore || healedRefetch || result.retrySuggested || Object.keys(state.pendingEvents).length > 0,
-        healedRefetch,
+      const applied = applyPageToEntry(entry, page, request, records, board, context, coreCall, recovering);
+      const { state } = entry;
+      return { write: true, transferred: applied.transferred,
+        cutover: cutover && applied.result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
+        recoveredPreferences: applied.recoveredPreferences, projection: applied.projection,
+        more: applied.result.hasMore || applied.healedRefetch || applied.result.retrySuggested || Object.keys(state.pendingEvents).length > 0,
+        healedRefetch: applied.healedRefetch,
         rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch,
-        serverTimeMs: page.serverTimeMs, timing: timing ?? null, divergence, restampedCount: result.restampedCount || 0 };
+        serverTimeMs: page.serverTimeMs, timing: timing ?? null,
+        divergence: applied.divergence, restampedCount: applied.result.restampedCount || 0 };
     }, true);
     if (outcome.divergence && typeof postMutation === "function") {
       const report = JSON.stringify({
@@ -288,6 +333,7 @@
 
   function restoreRejected(database, context, coreCall, eventId, nowMs) {
     return transact(database, context, (entry) => {
+      migrateLegacyRejected(entry);
       const restored = log.restoreRejectedEdit(coreCall, entry.state, eventId, nowMs);
       entry.rejected = entry.rejected.filter(item => item.id !== eventId);
       const projection = log.reduceState(coreCall, entry.state, restored.atMs);
@@ -297,6 +343,7 @@
 
   function dismissRejected(database, context, coreCall, eventId) {
     return transact(database, context, (entry) => {
+      migrateLegacyRejected(entry);
       const dismissed = log.dismissRejectedEdit(coreCall, entry.state, eventId);
       entry.rejected = entry.rejected.filter(item => item.id !== eventId);
       return { write: true, dismissed, rejected: entry.rejected };

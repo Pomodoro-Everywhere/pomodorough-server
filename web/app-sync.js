@@ -495,7 +495,7 @@
       let result = null;
       do {
         context.assertCurrent();
-        const includeFingerprint = (pages === 0 || Boolean(result?.healedRefetch)) && (this.state.eventLogPendingCount || 0) === 0;
+        const includeFingerprint = (this.state.eventLogPendingCount || 0) === 0;
         result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision, { includeFingerprint });
         context.assertCurrent();
         await this.calibrateEventLogClock(result, context);
