@@ -165,7 +165,7 @@
         const planning = Object.keys(board?.pending ?? {}).length || Object.keys(board?.pendingPlans ?? {}).length;
         if (!Number.isSafeInteger(cutoverRevision) || cutoverRevision < 0 || request.push.length
           || (pendingLegacy(records) && !marker)
-          || (!marker && (planning || records.snapshot.value.revision !== cutoverRevision))) {
+          || (!marker && (planning || (records.snapshot?.value?.revision ?? 0) !== cutoverRevision))) {
           throw new Error("Drain pending changes before cutover.");
         }
         request.cutoverRevision = cutoverRevision;
@@ -270,10 +270,48 @@
     });
   }
 
+  const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  function deterministicUuidV4(raw) {
+    const seeds = [0x811c9dc5, 0x9e3779b1, 0x85ebca77, 0xc2b2ae3d];
+    const encoded = new TextEncoder().encode(String(raw || ""));
+    for (let index = 0; index < encoded.length; index += 1) {
+      const byte = encoded[index];
+      for (let lane = 0; lane < 4; lane += 1) {
+        seeds[lane] = Math.imul(seeds[lane] ^ ((byte + lane * 31) & 0xff), 0x01000193) >>> 0;
+      }
+    }
+    const bytes = new Uint8Array(16);
+    for (let lane = 0; lane < 4; lane += 1) {
+      const value = seeds[lane];
+      bytes[lane * 4] = (value >>> 24) & 0xff;
+      bytes[lane * 4 + 1] = (value >>> 16) & 0xff;
+      bytes[lane * 4 + 2] = (value >>> 8) & 0xff;
+      bytes[lane * 4 + 3] = value & 0xff;
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  function normalizeEditId(item) {
+    if (!item) return item;
+    if (typeof item.editId === "string" && UUID_V4_RE.test(item.editId)) {
+      const lower = item.editId.toLowerCase();
+      return lower === item.editId ? item : { ...item, editId: lower };
+    }
+    return { ...item, editId: deterministicUuidV4(item.editId || item.taskId) };
+  }
+
   function projectToSnapshot(coreCall, entry, nowMs, user = null) {
     const projection = log.reduceState(coreCall, entry.state, nowMs);
-    const edits = Object.fromEntries((projection.taskCompletions || []).map((item) => [item.taskId, item]));
-    const plans = Object.fromEntries((projection.taskPlans || []).map((item) => [item.taskId, item]));
+    const edits = Object.fromEntries(
+      (projection.taskCompletions || []).map((item) => [item.taskId, normalizeEditId(item)])
+    );
+    const plans = Object.fromEntries(
+      (projection.taskPlans || []).map((item) => [item.taskId, normalizeEditId(item)])
+    );
     return {
       projection,
       snapshot: {

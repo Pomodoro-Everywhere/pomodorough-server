@@ -2002,6 +2002,66 @@
     }, { ...context, expectedUserId: context.ownerId });
   }
 
+  function hasUnmigratedLocalSettings(settings = {}) {
+    return Boolean(
+      settings.pendingDurationOperations?.length
+      || (!settings.durationSyncBootstrapped && Object.hasOwn(settings, "durations"))
+      || (!settings.autoStartSyncBootstrapped && ("autoStartBreaks" in settings || "autoStartBreaksExplicit" in settings))
+      || (!settings.selectedTaskSyncBootstrapped && ("selectedTaskId" in settings || "selectedTaskIdExplicit" in settings))
+    );
+  }
+
+  function isCleanLocalBootstrapWorkspace(results, board) {
+    const hasQueues = Boolean(results.outgoing?.value)
+      || hasUnmigratedLocalSettings(results.settings?.value)
+      || ["commands", "taskOperations", "durationOperations", "autoStartOperations", "selectedTaskOperations"]
+        .some((key) => results[key]?.length);
+    const snap = results.snapshot?.value;
+    const hasLocalDomain = Boolean(snap?.canonicalTimer || snap?.history?.length || snap?.tasks?.length);
+    const hasPendingBoard = Boolean(
+      Object.keys(board?.pending || {}).length || Object.keys(board?.pendingPlans || {}).length
+    );
+    return !hasQueues && !hasLocalDomain && !hasPendingBoard;
+  }
+
+  function adoptBootstrapForEventLog(database, token, user, input = {}) {
+    const targetOwner = core.accountOwnerId(user) || null;
+    if (!targetOwner) return Promise.reject(new AccountOwnershipError());
+    return accountMetadataMutation(
+      database,
+      { ...input, currentUserId: targetOwner },
+      ["taskPlanning"],
+      (metaStore, results) => {
+        if (results.resolution) throw new BootstrapGateError("Saved history resolution still requires completion.");
+        if (results.gate?.value?.token !== token) throw new BootstrapGateError("Bootstrap gate is owned by another tab.");
+        const existingOwner = core.accountOwnerId(results.snapshot?.value?.user) || null;
+        const cutoverOwner = results.eventLogCutover?.value?.ownerId || null;
+        const board = results.taskPlanning?.value || null;
+        if ((existingOwner && existingOwner !== targetOwner)
+          || (cutoverOwner && cutoverOwner !== targetOwner)
+          || (board && board.ownerId != null && board.ownerId !== targetOwner)) {
+          throw new AccountOwnershipError();
+        }
+        if (!results.eventLogCutover?.value?.active) {
+          if (!isCleanLocalBootstrapWorkspace(results, board)) {
+            throw new Error("Drain pending changes before cutover.");
+          }
+          if (board && board.ownerId == null) metaStore.delete("taskPlanning");
+          const nextSnapshot = results.snapshot?.value
+            ? { ...results.snapshot.value, user }
+            : {
+              revision: 0, canonicalTimer: null, history: [], tasks: [],
+              durationsMs: input.defaultDurationsMs, autoStartBreaks: false, selectedTaskId: null, user
+            };
+          metaStore.put({ key: "snapshot", value: nextSnapshot });
+          metaStore.put({ key: "eventLogCutover", value: { ownerId: targetOwner, revision: 0, active: false } });
+        }
+        metaStore.delete(GATE_KEY);
+        return true;
+      }
+    );
+  }
+
   async function readSyncState(database) {
     const transaction = database.transaction(
       [META_STORE, PENDING_STORE, TASK_PENDING_STORE, DURATION_PENDING_STORE, AUTO_START_PENDING_STORE, SELECTED_TASK_PENDING_STORE],
@@ -2204,6 +2264,7 @@
     renewTimerOwnership,
     callCore,
     clearEmptyOutgoingClaim,
+    adoptBootstrapForEventLog,
     saveClockOffset,
     setSharedCore,
     transactionDone,
