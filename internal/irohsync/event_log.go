@@ -21,6 +21,7 @@ type EventLogHello struct {
 	DeviceID       string           `json:"deviceId"`
 	VectorClock    map[string]int64 `json:"vectorClock"`
 	CompactedClock map[string]int64 `json:"compactedClock"`
+	KeyEpoch       uint64           `json:"keyEpoch,omitempty"`
 }
 
 // EventLogDelta carries the optional CRDT compacted snapshot and missing tail
@@ -33,6 +34,7 @@ type EventLogDelta struct {
 	Events         []json.RawMessage `json:"events"`
 	VectorClock    map[string]int64  `json:"vectorClock"`
 	CompactedClock map[string]int64  `json:"compactedClock"`
+	KeyEpoch       uint64            `json:"keyEpoch,omitempty"`
 }
 
 func EncodeEventLogHello(secret []byte, hello EventLogHello) ([]byte, error) {

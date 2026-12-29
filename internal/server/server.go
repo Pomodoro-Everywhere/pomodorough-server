@@ -34,6 +34,8 @@ type Server struct {
 	webVerifier             *oidc.IDTokenVerifier
 	nativeVerifier          *oidc.IDTokenVerifier
 	hub                     *revisionHub
+	compaction              *compactionWorker
+	push                    *pushDispatcher
 	streamKeepaliveInterval time.Duration
 	authIPLimiter           *windowRateLimiter
 	clientIPs               clientIPPolicy
@@ -79,6 +81,8 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		readinessTimeout:        readinessCheckTimeout,
 		logger:                  logger,
 		hub:                     newRevisionHub(),
+		compaction:              newCompactionWorker(userStore, logger),
+		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(), logger),
 		streamKeepaliveInterval: 20 * time.Second,
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),
 		clientIPs:               clientIPs,
@@ -119,6 +123,8 @@ func NewForTraffic(cfg config.Config, userStore *store.Store, logger *slog.Logge
 
 func (s *Server) Shutdown() {
 	s.hub.shutdown()
+	s.compaction.close()
+	s.push.close()
 }
 
 func (s *Server) Handler() http.Handler {
@@ -142,6 +148,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/sync", s.requireMutation(s.handleSync))
 	mux.Handle("POST /api/v2/sync", s.requireMutation(s.handleSyncV2))
 	mux.Handle("POST /api/v2/sync/reset", s.requireMutation(s.handleSyncV2Reset))
+	mux.Handle("POST /api/v2/sync/divergence", s.requireMutation(s.handleSyncV2Divergence))
+	mux.Handle("POST /api/v2/push/register", s.requireMutation(s.handleRegisterPush))
+	mux.Handle("DELETE /api/v2/push/register", s.requireMutation(s.handleUnregisterPush))
 	mux.Handle("GET /api/v1/bootstrap", s.requireAuth(s.handleBootstrap))
 	mux.Handle("POST /api/v1/bootstrap/resolve", s.requireMutation(s.handleBootstrapResolve))
 	mux.Handle("GET /api/v1/history", s.requireAuth(s.handleHistory))

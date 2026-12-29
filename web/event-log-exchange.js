@@ -68,7 +68,8 @@
     }
     const pending = new Set(request.push.map(event => event.id));
     for (const ack of page.acks ?? []) {
-      if (!pending.delete(ack.id) || !["accepted", "duplicate", "rejected"].includes(ack.status)) {
+      if (!pending.delete(ack.id)
+        || !["accepted", "duplicate", "rejected", "unverified_compacted"].includes(ack.status)) {
         throw new Error("Unexpected event receipt.");
       }
     }
@@ -121,8 +122,8 @@
     return transferred;
   }
 
-  function exchangePage(database, context, postMutation, coreCall, cutoverRevision) {
-    const run = () => exchangeLocked(database, context, postMutation, coreCall, cutoverRevision);
+  function exchangePage(database, context, postMutation, coreCall, cutoverRevision, options = null) {
+    const run = () => exchangeLocked(database, context, postMutation, coreCall, cutoverRevision, options);
     // Browser locks expire on tab death, so a crashed tab cannot strand an attempt.
     const locks = globalThis.window?.navigator?.locks;
     return locks ? locks.request(`event-log:${database.name}`, () => run()) : run();
@@ -152,9 +153,10 @@
     return { ownerId, revision, attempt, attempts: [...attempts, attempt], expires };
   }
 
-  async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision) {
+  async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision, options = null) {
     const { request, cutover } = await transact(database, context, ({ state }, records, board) => {
-      const request = log.buildSyncRequest(state);
+      const wantFingerprint = Boolean(options?.includeFingerprint);
+      const request = log.buildSyncRequest(state, undefined, { includeFingerprint: wantFingerprint });
       const marker = records.eventLogCutover?.value;
       if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
       cutoverRevision = marker?.revision ?? cutoverRevision;
@@ -225,7 +227,7 @@
 
   async function sendPage(database, context, postMutation, coreCall, request, cutover, recovering = false) {
     context.assertCurrent();
-    const { response } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
+    const { response, timing } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
     if (await checkResponse(database, context, cutover?.attempt, response, request.cancelCutover)) {
       const { cancelCutover, cutoverRevision, ...pull } = request;
       return sendPage(database, context, postMutation, coreCall, pull, cutover, true);
@@ -236,7 +238,7 @@
     if (recovering && (page.reset || page.logEpoch !== 1)) {
       throw new Error("Account reset. Review offline changes before replay.");
     }
-    return transact(database, context, (entry, records, board) => {
+    const outcome = await transact(database, context, (entry, records, board) => {
       const { state } = entry;
       if (cutover && pendingLegacy(records) && !recovering) {
         throw new Error("Account already switched. Recover pending legacy changes before continuing.");
@@ -253,11 +255,50 @@
       // Reserve origins only after seeing every page, including this device's older events.
       const transferred = !result.hasMore && transferPlanning(state, board, context.ownerId);
       for (const ack of result.rejected) entry.rejected.push({ ...ack, event: ack.event ?? sent.get(ack.id) });
+      const divergence = result.fingerprintMismatch ?? null;
+      let healedRefetch = false;
+      if (divergence && !entry.divergenceHealing) {
+        entry.lastDivergence = divergence;
+        entry.divergenceHealing = true;
+        state.lastSeq = 0;
+        state.snapshot = null;
+        state.syncedEvents = {};
+        healedRefetch = true;
+      } else if (!divergence && !result.hasMore) {
+        entry.divergenceHealing = false;
+      }
       const projection = log.reduceState(coreCall, state, page.serverTimeMs);
       return { write: true, transferred, cutover: cutover && result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
-        recoveredPreferences, projection, more: result.hasMore || Object.keys(state.pendingEvents).length > 0,
-        rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch };
+        recoveredPreferences, projection,
+        more: result.hasMore || healedRefetch || result.retrySuggested || Object.keys(state.pendingEvents).length > 0,
+        rejected: entry.rejected, lastSeq: state.lastSeq, logEpoch: state.logEpoch,
+        serverTimeMs: page.serverTimeMs, timing: timing ?? null, divergence, restampedCount: result.restampedCount || 0 };
     }, true);
+    if (outcome.divergence && typeof postMutation === "function") {
+      const report = JSON.stringify({
+        deviceId: request.deviceId, logEpoch: outcome.divergence.logEpoch, headSeq: outcome.divergence.headSeq,
+        expectedFingerprint: outcome.divergence.expected, localFingerprint: outcome.divergence.actual
+      });
+      Promise.resolve(postMutation("/api/v2/sync/divergence", report, context.ownerId, context)).catch(() => {});
+    }
+    return outcome;
+  }
+
+  function restoreRejected(database, context, coreCall, eventId, nowMs) {
+    return transact(database, context, (entry) => {
+      const restored = log.restoreRejectedEdit(coreCall, entry.state, eventId, nowMs);
+      entry.rejected = entry.rejected.filter(item => item.id !== eventId);
+      const projection = log.reduceState(coreCall, entry.state, restored.atMs);
+      return { write: true, event: restored, projection, rejected: entry.rejected };
+    });
+  }
+
+  function dismissRejected(database, context, coreCall, eventId) {
+    return transact(database, context, (entry) => {
+      const dismissed = log.dismissRejectedEdit(coreCall, entry.state, eventId);
+      entry.rejected = entry.rejected.filter(item => item.id !== eventId);
+      return { write: true, dismissed, rejected: entry.rejected };
+    });
   }
 
   function commitAction(database, context, coreCall, action, nowMs) {
@@ -332,7 +373,7 @@
   }
 
   return Object.freeze({
-    exchangePage, commitAction, projectToSnapshot,
+    exchangePage, commitAction, projectToSnapshot, restoreRejected, dismissRejected,
     transact: (db, context, change) => transact(db, context, change)
   });
 });

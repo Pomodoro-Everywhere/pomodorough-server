@@ -5,9 +5,9 @@
   if (typeof module === "object" && module.exports) module.exports = metadata;
   if (root) root.PomodoroughSharedCoreMetadata = metadata;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const sha256 = "d08fc831b9331f4672853345babd59fd503b24402f0ce7a5988a8505ee882a94";
+  const sha256 = "d0d213ab1b3ee97bbaba2d00bdf4b58227b3e64e9e4ed1997ff409b0010b5138";
   return Object.freeze({
-    coreCommit: "fbfffddf4dd324a78e9569343b951f31883e867a",
+    coreCommit: "f54727baa8e41d36ce44e93bdb72a8e56854938f",
     sha256,
     wasmURL: `/pomodorough_core.wasm?sha256=${sha256}`,
     cacheVersion: `core-${sha256.slice(0, 16)}`

@@ -1,3 +1,3 @@
 package server
 
-const readinessSharedCoreMetadataDigest = "01bfbb8014e8e6c1b4d6a316e4236a698e88e7d82597ea0de48b9d754c6bfe58"
+const readinessSharedCoreMetadataDigest = "5bcbb6ed5a7306f21e5e9bd339de6a2a01ae1a4f414370870a32b2e646e93733"

@@ -27,8 +27,19 @@ func (s *Server) handleSyncV2(w http.ResponseWriter, r *http.Request, identity p
 	if s.writeSyncV2Error(w, r, err) {
 		return
 	}
+	if result.NeedsCompaction {
+		s.compaction.schedule(identity.UserID, identity.Generation)
+	}
 	if result.Changed || request.CutoverRevision != nil {
 		s.hub.notifyEventLog(identity)
+	}
+	if result.Changed {
+		s.push.enqueue(identity.UserID, identity.Generation, request.DeviceID, PushWakePayload{
+			Type:         "sync_v2_head",
+			LogEpoch:     result.LogEpoch,
+			HeadSeq:      result.HeadSeq,
+			TimerChanged: result.HasTimerChange,
+		})
 	}
 	writeEventLogPage(w, r, identity, result)
 }
@@ -52,6 +63,12 @@ func (s *Server) handleSyncV2Reset(w http.ResponseWriter, r *http.Request, ident
 		return
 	}
 	s.hub.notifyEventLog(identity)
+	s.push.enqueue(identity.UserID, identity.Generation, request.DeviceID, PushWakePayload{
+		Type:         "sync_v2_head",
+		LogEpoch:     result.LogEpoch,
+		HeadSeq:      result.HeadSeq,
+		TimerChanged: true,
+	})
 	writeEventLogPage(w, r, identity, result)
 }
 

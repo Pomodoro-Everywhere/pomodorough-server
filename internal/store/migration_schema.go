@@ -199,6 +199,27 @@ var incrementalMigrations = []schemaMigration{
 		`UPDATE sync_log_state SET protocol = CASE WHEN (SELECT revision FROM account_state WHERE singleton=1) > 0 THEN 0 ELSE 2 END
 		 WHERE EXISTS (SELECT 1 FROM sync_device_cursors) OR log_epoch > 1 OR compacted_seq > 0`,
 	}},
+	{version: 14, statements: syncV2ResilienceStatements()},
+}
+
+func syncV2ResilienceStatements() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS sync_compacted_receipts (
+			seq INTEGER PRIMARY KEY,
+			device_id TEXT NOT NULL CHECK (length(device_id) BETWEEN 1 AND 128),
+			origin_seq INTEGER NOT NULL CHECK (origin_seq BETWEEN 1 AND 9007199254740991),
+			event_id TEXT NOT NULL CHECK (length(event_id) BETWEEN 1 AND 128),
+			payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
+			UNIQUE(device_id, origin_seq)
+		) STRICT`,
+		`CREATE TABLE IF NOT EXISTS push_registrations (
+			device_id TEXT PRIMARY KEY CHECK (length(device_id) BETWEEN 1 AND 128),
+			platform TEXT NOT NULL CHECK (platform IN ('apns', 'fcm')),
+			push_token TEXT NOT NULL CHECK (length(push_token) BETWEEN 16 AND 4096),
+			sandbox INTEGER NOT NULL DEFAULT 0 CHECK (sandbox IN (0, 1)),
+			updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 1 AND 9007199254740991)
+		) STRICT`,
+	}
 }
 
 // canonicalHLCHeadStatements add the persisted canonical HLC head. Bootstrap

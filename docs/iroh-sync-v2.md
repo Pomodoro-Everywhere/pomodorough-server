@@ -334,3 +334,13 @@ These fixed values are shared regression vectors for all clients. Hex uses lower
   `{"deviceId":"device-test0001","domain":"autoStart","operation":{"enabled":true,"hlcCounter":0,"hlcWallMs":1000000,"id":"auto-start-operation-peer0001","occurredAt":"1970-01-01T00:16:40Z"}}`.
 - Canonical record SHA-256 base64url digest:
   `ViRTrF---kkCpXCRyxUvXbeZSas4Iyal_dtSbi4TTzE`.
+
+
+## Sync v3: Unified Event Log & Member Revocation (Key Rotation)
+
+Iroh protocol v3 (`ALPN = "me.egigoka.pomodorough/sync/3"`, `Version = 3`) unifies P2P rooms on the same append-only Event Log and CRDT snapshot model as HTTP Sync v2, and adds cryptographic member removal via key rotation:
+
+- **V3 Invites (`pomodorough3.<base64url-json>`)**: Carry `{ v: 3, roomId, keyEpoch, roomName?, endpointTicket, roomSecret }`. `roomId` stays stable across key rotations (derived from the genesis secret); `keyEpoch` starts at `1` and increments on every member removal.
+- **Epoch-Bound Frame MAC**: MAC input is `"pomodorough-iroh-frame-v3\0" || be64(keyEpoch) || body` keyed with the active epoch's 32-byte `roomSecret`. Frames signed under older epochs fail authentication immediately after rotation.
+- **Anti-Entropy Messages**: `event_log_hello` and `event_log_delta` carry optional `keyEpoch` alongside `vectorClock`, `compactedClock`, optional CRDT `snapshot`, and delta `events`, planned and applied by `pomodorough-core` (`eventLog.engine.*`).
+- **Member Revocation (`room_key_rotate`)**: Any active member calls Core's `iroh.planRotation.v1` with a freshly generated 32-byte secret and the removed peer ID, advancing `keyEpoch -> keyEpoch + 1`. It pushes `room_key_rotate` (authenticated under the old epoch key) **only** to retained peers. Retained peers validate via `iroh.applyRotation.v1`, adopt the new secret and `keyEpoch`, and reject future connections from revoked peers or stale epochs via `iroh.authorizePeer.v1`.

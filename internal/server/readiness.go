@@ -19,8 +19,8 @@ import (
 
 const (
 	readinessCheckTimeout  = 2 * time.Second
-	readinessAssetMaxBytes = 4 << 20
-	readinessCoreVersion   = "0.64.0"
+	readinessAssetMaxBytes = 8 << 20
+	readinessCoreVersion   = "0.65.0"
 )
 
 type readinessAsset struct {
@@ -51,21 +51,21 @@ var readinessAssets = []readinessAsset{
 	{"landing.js", "7c830868b98815a58d9c3aee09257f57a0dd267aa1bf7134ea0dc65c9eae2960", false},
 	{"landing-dial.js", "c98429d9d994bb4b8873f1cb82ea4d29636506d89ccd17fb11fb217273d784fb", false},
 	{"sentry-client.js", "236759321bf8525140e846b56f52fa2a7be54c1c7298874cb0719fca48df5e78", false},
-	{"app.html", "f9f26af035ed73553d183a9f6783cbe3eefba117d484b2bf96b9b86dec213ff7", false},
+	{"app.html", "7e6221e08f01cff211d60ea961db65d2f9dc7a3b8f11c3289893ce0646a986e7", false},
 	{"dial-spec.css", "1fe8fca1dba26080a8a36be7efd94058eaf3f89e1bd027cc7dfa6b9e44fc3042", false},
 	{"dial.css", "fe66a9e7ca6e665fc14a25cad7549a5c09f919e3a035f0772421cf97214f8d15", false},
 	{"app.css", "ca3a541ca3d03c7c95ed2a73cc3a884c04a92e9583b6851136cb1221fd3d74aa", false},
 	{"shared-core-metadata.js", readinessSharedCoreMetadataDigest, true},
 	{"shared-core.js", "162ec9c37166569fa79b6f15da58a794f73f33721a9893837dda94c4807af497", false},
-	{"pomodorough_core.wasm", "d08fc831b9331f4672853345babd59fd503b24402f0ce7a5988a8505ee882a94", true},
+	{"pomodorough_core.wasm", "d0d213ab1b3ee97bbaba2d00bdf4b58227b3e64e9e4ed1997ff409b0010b5138", true},
 	{"sync-core.js", "b8dff83f63e44a404e2dd61a7612be8a351c9c2f8839e2ab895b7477b2ab9712", false},
 	{"sync-authority.js", "56c505663ec47ad1980976b65164da73c7d127be0272dc55bb4d35127af515d4", false},
 	{"sync-storage-uuid.js", "be52474ddd6ccb52b9e67d56c4a92da49e42e178eb24e19838fac2a0209a4b51", false},
 	{"workspace-core.js", "a3e0281f194b3f761ac0b2726352902a80f36c7a2b3e4ac63a011a5603d040bb", false},
 	{"workspace-transaction.js", "a65e0c093a8e6ef156ac965c70740bc62949962d63c377884a7386ffd5482875", false},
 	{"sync-storage.js", "d825afa8a2138066d179fd27144e10bc130c13f6da88f862bbfc0df92889d218", false},
-	{"event-log-sync.js", "e730037aad619b7034fb4319d536523dd623c5c52dd26eec125a62998d12eeff", false},
-	{"event-log-exchange.js", "0a91a0149ab062f62f4a93002292d65a37f6e950fdbf0fd2517ce9d2b63ecb86", false},
+	{"event-log-sync.js", "76829bcf04620666c24c0e5405dd04ab8979eb043ce7b1b03a3d25dac4e0111f", false},
+	{"event-log-exchange.js", "f6859a4e5353db80e927c02a6b2f00e248bb91db97e9de9b64ffa214c604a93f", false},
 	{"i18n.js", "76f384d094e9dad9bfc3615470b5e339aad51eccbe97c14c147de1faa3d4dfcd", false},
 	{"locales/en.json", "c80061488cc51ac3e2fb9a5077ac1e6307357cff32deed2ea6f070a8023bc2d8", false},
 	{"locales/ar-XB.json", "314a4acd433230bc0e99ece81216717c9d207e2ac2a372b074832f8bfead6164", false},
@@ -84,14 +84,14 @@ var readinessAssets = []readinessAsset{
 	{"mountains-view.js", "314a383d0324023aabe5a0f13a1710562020c2a6fb031b15915f93dfffb1aeee", false},
 	{"history-view.js", "fad632417c506165b828d507ab534cb255ac43ca6572c393b0e303229c66f776", false},
 	{"app-actions.js", "05e526d660bc442a4bb9f522014e52f586dbe09db02932f512949d0dfdba62c9", false},
-	{"app-sync.js", "a41db51656ac7bd4440b2faa71746d49c6adadf645a2d2d3819cbb4714c87f69", false},
+	{"app-sync.js", "215f06bea061d8ede5d2402d0ce8fdd1af0a0a92af9f66f7d99a2661883536da", false},
 	{"app-bootstrap.js", "fd8ad5cd72d838296b4449492e1c317d12c0b0131d1e1ea6d4b7b80a1724da56", false},
 	{"app-session.js", "a24668f779b976be0c389d0ee17a5c695819de9493bf6253d992471f3cf70051", false},
 	{"app-view.js", "b6dcad2924f1b5936c869f89605fc928650524ebbb67d7aae1192c484e0782d3", false},
 	{"app.js", "467c0d069e07e2cff8d87fb3993d84bf484df1d30277a160b5d3b5fa3cc12bad", false},
 	{"manifest.webmanifest", "83a332ee832b3d2a5e993b8fddf2c9348f17c1a57838c71f91a2653a4fe170cf", false},
 	{"icon.svg", "f4d3a9573b419a4cf75567f787da865a9bfcaa4dcc8f31e205df80b9991e8270", false},
-	{"sw.js", "a989b054350a63a967837de5c564a9f6f34142809f62dc4f4525eaf060e24f4a", false},
+	{"sw.js", "19fd485f48e01f47d8d72285898fbd1fe2eeeb6de631618bc79daa510e383c62", false},
 	{"openapi.yaml", "ad3339c0646d99310f5772ff5cf5a76c58e2e1ae749bfa630c13f86e2e68a490", false},
 }
 

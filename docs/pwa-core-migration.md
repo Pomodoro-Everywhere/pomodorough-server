@@ -1,12 +1,12 @@
 # PWA Core migration status
 
-Updated 2026-12-29. The PWA embeds official Core 0.64.0. Workspace decisions, legacy preference and dependency migration, completion lifecycle, and ownership release use Core planners. This inventory replaces the historical Core 0.46 snapshot; it is not independent release acceptance.
+Updated 2026-12-29. The PWA embeds official Core 0.65.0. Workspace decisions, legacy preference and dependency migration, completion lifecycle, and ownership release use Core planners. This inventory replaces the historical Core 0.46 snapshot; it is not independent release acceptance.
 
 ## Embedded artifact
 
-- Release: `v0.64.0` from `Pomodoro-Everywhere/pomodorough-core`.
-- Source commit: `fbfffddf4dd324a78e9569343b951f31883e867a`.
-- Both `web/pomodorough_core.wasm` and `internal/sharedcore/pomodorough_core.wasm` have SHA-256 `d08fc831b9331f4672853345babd59fd503b24402f0ce7a5988a8505ee882a94`.
+- Release: `v0.65.0` from `Pomodoro-Everywhere/pomodorough-core`.
+- Source commit: `f54727baa8e41d36ce44e93bdb72a8e56854938f`.
+- Both `web/pomodorough_core.wasm` and `internal/sharedcore/pomodorough_core.wasm` have SHA-256 `d0d213ab1b3ee97bbaba2d00bdf4b58227b3e64e9e4ed1997ff409b0010b5138`.
 - `internal/sharedcore/CORE_COMMIT`, generated browser metadata, and readiness provenance identify the bundled artifact. Run `python3 scripts/generate_shared_core_metadata.py --check` and the configured provenance checks when changing it.
 
 CI rebuilds the pinned revision and compares both copies byte for byte. Update provenance together with the artifact. The application version and Core version remain separate contracts.

@@ -238,3 +238,88 @@ test("web sync v2: caps push at 500, retains accepted pending across pages, pres
   assert.ok(b.syncedEvents["peer-only"]);
   assert.ok(b.syncedEvents[ownEv.id]);
 });
+
+test("web sync v2: Core engine handles clock skew restamp, unverified_compacted restore, device rotation, and divergence", () => {
+  const coreCall = loadWasmCore();
+  const state = eventLogSync.createEmptyState("web-skew-1");
+  const serverNow = 1_766_728_800_000;
+
+  // Record a +15m skewed edit, then apply clock_skew rejection -> restamped & kept pending.
+  const skewed = eventLogSync.recordLocalAction(
+    state,
+    { type: "pref.autoStart", enabled: true },
+    serverNow + 900_000,
+    undefined,
+    coreCall
+  );
+  const skewOutcome = eventLogSync.applySyncResponse(
+    state,
+    {
+      serverTimeMs: serverNow,
+      logEpoch: 1,
+      reset: false,
+      headSeq: 0,
+      baseSeq: 0,
+      hasMore: false,
+      originHead: 0,
+      acks: [{ id: skewed.id, status: "rejected", code: "clock_skew", reason: "event timestamp outside allowed bounds" }],
+      events: []
+    },
+    coreCall
+  );
+  assert.equal(skewOutcome.restampedCount, 1);
+  assert.equal(skewOutcome.retrySuggested, true);
+  assert.equal(Object.keys(state.pendingEvents).length, 1);
+  assert.equal(state.rejectedEvents.length, 0);
+  assert.ok(state.pendingEvents[skewed.id].atMs < serverNow + 10_000);
+
+  // unverified_compacted archives into rejectedEvents instead of silently dropping, and restore re-queues it!
+  const unverifiedOutcome = eventLogSync.applySyncResponse(
+    state,
+    {
+      serverTimeMs: serverNow + 2000,
+      logEpoch: 1,
+      reset: false,
+      headSeq: 5,
+      baseSeq: 5,
+      hasMore: false,
+      originHead: 5,
+      acks: [{ id: skewed.id, status: "unverified_compacted", code: "compacted_unverified", reason: "already compacted" }],
+      events: []
+    },
+    coreCall
+  );
+  assert.equal(unverifiedOutcome.rejected.length, 1);
+  assert.equal(state.rejectedEvents.length, 1);
+  assert.equal(state.nextOriginSeq, 6);
+
+  const restored = eventLogSync.restoreRejectedEdit(coreCall, state, skewed.id, serverNow + 3000);
+  assert.equal(restored.originSeq, 6);
+  assert.equal(state.rejectedEvents.length, 0);
+
+  // Device ID rotation rebases pending events cleanly onto new device ID.
+  const rebased = eventLogSync.rotateDeviceId(coreCall, state, "web-restored-2");
+  assert.equal(rebased, 1);
+  assert.equal(state.deviceId, "web-restored-2");
+  assert.equal(state.pendingEvents[restored.id].deviceId, "web-restored-2");
+  assert.equal(state.pendingEvents[restored.id].originSeq, 1);
+
+  // Divergence check detects mismatched projection fingerprint at same Core version.
+  const divOutcome = eventLogSync.applySyncResponse(
+    state,
+    {
+      serverTimeMs: serverNow + 4000,
+      logEpoch: 1,
+      reset: false,
+      headSeq: 5,
+      baseSeq: 5,
+      hasMore: false,
+      originHead: 0,
+      acks: [],
+      events: [],
+      fingerprint: "0.65.0:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    coreCall
+  );
+  assert.ok(divOutcome.fingerprintMismatch);
+});
