@@ -38,15 +38,22 @@
     };
   }
 
-  function advanceVectorClock(clock, event) {
-    const prev = Number(clock[event.deviceId] || 0);
-    if (event.originSeq > prev) clock[event.deviceId] = event.originSeq;
-  }
-
   function currentVectorClock(state) {
     const clock = cloneJson(state.snapshot?.vectorClock || {});
-    for (const ev of Object.values(state.syncedEvents)) advanceVectorClock(clock, ev);
-    for (const ev of Object.values(state.pendingEvents)) advanceVectorClock(clock, ev);
+    const byDevice = new Map();
+    for (const ev of mergedEvents(state)) {
+      let seqs = byDevice.get(ev.deviceId);
+      if (!seqs) {
+        seqs = new Set();
+        byDevice.set(ev.deviceId, seqs);
+      }
+      seqs.add(Number(ev.originSeq));
+    }
+    for (const [deviceId, seqs] of byDevice) {
+      let head = Number(clock[deviceId] || 0);
+      while (seqs.has(head + 1)) head += 1;
+      if (head > 0) clock[deviceId] = head;
+    }
     return clock;
   }
 
@@ -198,10 +205,12 @@
       remoteClock: remoteHello.vectorClock || {},
       remoteCompactedClock: remoteHello.compactedClock || {}
     });
-    const events = mergedEvents(state).filter((ev) => {
-      const floor = plan.sendAfter?.[ev.deviceId];
-      return floor !== undefined && ev.originSeq > floor;
-    });
+    const events = mergedEvents(state)
+      .filter((ev) => {
+        const floor = plan.sendAfter?.[ev.deviceId];
+        return floor !== undefined && ev.originSeq > floor;
+      })
+      .sort((a, b) => a.deviceId.localeCompare(b.deviceId) || a.originSeq - b.originSeq || a.id.localeCompare(b.id));
     return {
       type: "event_log_delta",
       roomId,
