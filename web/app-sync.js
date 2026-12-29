@@ -7,6 +7,8 @@
 
   const taskPlanning = typeof module === "object" && module.exports
     ? require("./task-planning.js") : globalThis.PomodoroughTaskPlanning;
+  const eventLogExchange = typeof module === "object" && module.exports
+    ? require("./event-log-exchange.js") : globalThis.PomodoroughEventLogExchange;
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
 
@@ -47,7 +49,7 @@
       "clone", "normalizeTimer", "emptyTimer", "selectedDurationMs", "normalizeDurationsMs",
       "selectedPhaseAfterCommandAcknowledgements", "snapshotValue", "settingsValue", "tabId",
       "reloadPersistedState", "database", "setInFlightDurationOperationIds", "stopCompletionAlert",
-      "closeRevisionStream", "quarantineOwnerState", "render", "renderSyncStatus", "tr",
+      "closeRevisionStream", "openRevisionStream", "quarantineOwnerState", "render", "renderSyncStatus", "tr",
       "postMutation", "redirectToLogin", "queueSessionRevalidation", "restoreSessionAndSync",
       "settleDeferredSession", "compareDurationOperations", "rebuildOptimisticState"
     ],
@@ -255,7 +257,9 @@
     hasPendingOperations() {
       return this.state.pending.length > 0 || this.state.pendingTaskOperations.length > 0
         || this.state.pendingDurationOperations.length > 0 || this.state.pendingAutoStartOperations.length > 0
-        || this.state.pendingSelectedTaskOperations.length > 0;
+        || this.state.pendingSelectedTaskOperations.length > 0
+        || this.state.eventLogPendingCount > 0
+        || Boolean(this.state.eventLogCutover && !this.state.eventLogCutover.active);
     }
 
     blockSyncForBootstrap(bootstrapState, context) {
@@ -303,6 +307,8 @@
       this.state.timerDependencies = queues.timerDependencies ?? null;
       this.state.workspaceObservation = queues.workspaceObservation ?? null;
       this.state.completionState = queues.completionState ?? null;
+      this.state.eventLogCutover = queues.eventLogCutover ?? null;
+      this.state.eventLogPendingCount = Object.keys(queues.eventLog?.state?.pendingEvents || {}).length;
       this.use.rebuildOptimisticState();
     }
 
@@ -412,6 +418,15 @@
         if (conflict && conflict.error === "account incarnation changed") {
           throw new this.syncStorage.AccountOwnershipError();
         }
+        if (conflict && conflict.error === "sync v2 required" && eventLogExchange?.exchangePage) {
+          if (typeof this.syncStorage.clearEmptyOutgoingClaim === "function") {
+            await this.syncStorage.clearEmptyOutgoingClaim(this.use.database(), claim.claimId, context);
+            context.assertCurrent();
+          }
+          const cutoverRevision = JSON.parse(claim.body).lastRevision;
+          await this.performEventLogSync(context, cutoverRevision);
+          return;
+        }
         throw new Error(this.use.tr(
           "sync.failed", { status: response.status }, `Sync failed (${response.status}).`
         ));
@@ -471,10 +486,45 @@
     // status live region every 15 seconds while nothing of the person's is in
     // flight (R55-W04). A failure still shows "Retrying sync", and that stays
     // until an attempt succeeds. A batch with local changes shows "Syncing".
+    async performEventLogSync(context, cutoverRevision = undefined) {
+      accountOperation.requireBound(context);
+      const wasActive = Boolean(this.state.eventLogCutover?.active);
+      const callCore = (operation, input) => this.syncStorage.callCore(operation, input);
+      let revision = cutoverRevision;
+      let pages = 0;
+      let result = null;
+      do {
+        context.assertCurrent();
+        result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision);
+        context.assertCurrent();
+        revision = undefined;
+        pages += 1;
+      } while (result.more && pages < 100);
+      if (result.more) this.syncAgain = this.syncAgainForce = true;
+      await this.use.reloadPersistedState(null, context);
+      context.assertCurrent();
+      this.state.lastSyncAt = Date.now();
+      this.retryDelayMs = 1000;
+      this.state.retrying = false;
+      if (!wasActive && this.state.eventLogCutover?.active) {
+        this.use.closeRevisionStream();
+        this.use.openRevisionStream(context);
+      }
+    }
+
     async performSync(context = this.captureSyncContext()) {
       context = this.captureSyncContext(context);
       if (!this.isCurrent(context)) return;
       try {
+        if (this.state.eventLogCutover && eventLogExchange?.exchangePage) {
+          if (this.state.eventLogPendingCount > 0) {
+            this.state.syncing = true;
+            this.state.retrying = false;
+            this.use.renderSyncStatus();
+          }
+          await this.performEventLogSync(context);
+          return;
+        }
         const expectedUserId = context.ownerId;
         const result = await this.syncStorage.claimWorkspaceBatch(this.use.database(), {
           ...context, deviceId: this.state.deviceId, localNowMs: Date.now()
@@ -697,7 +747,14 @@
     // Recording the highest hinted revision instead of forcing an immediate
     // re-sync lets the finishing sync settle first; a follow-up pull runs only
     // if the hinted revision is still ahead of state.revision when it finishes.
-    receiveRevisionHint({ revision }) {
+    receiveRevisionHint({ revision, logEpoch, headSeq }) {
+      if (this.state.eventLogCutover?.active) {
+        if (Number.isFinite(logEpoch) && Number.isFinite(headSeq)
+          && logEpoch === Number(this.state.eventLogLogEpoch)
+          && headSeq <= Number(this.state.eventLogLastSeq)) return;
+        this.scheduleSync(0, true);
+        return;
+      }
       if (revision === null) {
         this.scheduleSync(0, true);
         return;

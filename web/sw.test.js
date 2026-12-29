@@ -126,24 +126,24 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(workerSource, /\/sync-core\.js\?v=33/);
   for (const source of [appSource, workerSource]) {
     assert.match(source, /\/workspace-transaction\.js\?v=5"/);
-    assert.match(source, /\/sync-storage\.js\?v=45"/);
+    assert.match(source, /\/sync-storage\.js\?v=46"/);
     assert.match(source, /\/event-log-sync\.js\?v=2"/);
-    assert.match(source, /\/event-log-exchange\.js\?v=16"/);
+    assert.match(source, /\/event-log-exchange\.js\?v=17"/);
   }
   assert.match(appSource, /\/i18n\.js\?v=26/);
   for (const asset of ["/i18n.js?v=26", "/locales/en.json?v=25", "/locales/ar-XB.json?v=25"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
-    "app-state.js": 16, "app-storage.js": 18, "app-actions.js": 17, "task-planning.js": 4, "app-sync.js": 14,
-    "app-bootstrap.js": 9, "app-session.js": 17, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 48
+    "app-state.js": 17, "app-storage.js": 19, "app-actions.js": 17, "task-planning.js": 4, "app-sync.js": 15,
+    "app-bootstrap.js": 9, "app-session.js": 18, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 48
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v151-/);
+  assert.match(workerSource, /pomodorough-shell-v152-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

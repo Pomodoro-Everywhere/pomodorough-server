@@ -270,5 +270,31 @@
     });
   }
 
-  return Object.freeze({ exchangePage, commitAction, transact: (db, context, change) => transact(db, context, change) });
+  function projectToSnapshot(coreCall, entry, nowMs, user = null) {
+    const projection = log.reduceState(coreCall, entry.state, nowMs);
+    const edits = Object.fromEntries((projection.taskCompletions || []).map((item) => [item.taskId, item]));
+    const plans = Object.fromEntries((projection.taskPlans || []).map((item) => [item.taskId, item]));
+    return {
+      projection,
+      snapshot: {
+        revision: 0,
+        canonicalTimer: projection.canonicalTimer ?? null,
+        history: Array.isArray(projection.history) ? projection.history : [],
+        tasks: Array.isArray(projection.tasks) ? projection.tasks : [],
+        durationsMs: projection.durationsMs,
+        autoStartBreaks: projection.autoStartBreaks === true,
+        selectedTaskId: projection.selectedTaskId ?? null,
+        user
+      },
+      taskPlanning: { ownerId: entry.ownerId ?? null, version: 1, edits, pending: {}, plans, pendingPlans: {} },
+      lastSeq: Number(entry.state.lastSeq || 0),
+      logEpoch: Number(entry.state.logEpoch || 1),
+      pendingCount: Object.keys(entry.state.pendingEvents || {}).length
+    };
+  }
+
+  return Object.freeze({
+    exchangePage, commitAction, projectToSnapshot,
+    transact: (db, context, change) => transact(db, context, change)
+  });
 });
