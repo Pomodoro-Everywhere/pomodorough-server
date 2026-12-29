@@ -270,15 +270,15 @@
     });
   }
 
-  const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   function deterministicUuidV4(raw) {
     const seeds = [0x811c9dc5, 0x9e3779b1, 0x85ebca77, 0xc2b2ae3d];
-    const text = String(raw || "");
-    for (let index = 0; index < text.length; index += 1) {
-      const code = text.charCodeAt(index);
+    const encoded = new TextEncoder().encode(String(raw || ""));
+    for (let index = 0; index < encoded.length; index += 1) {
+      const byte = encoded[index];
       for (let lane = 0; lane < 4; lane += 1) {
-        seeds[lane] = Math.imul(seeds[lane] ^ ((code + lane * 31) & 0xff), 0x01000193) >>> 0;
+        seeds[lane] = Math.imul(seeds[lane] ^ ((byte + lane * 31) & 0xff), 0x01000193) >>> 0;
       }
     }
     const bytes = new Uint8Array(16);
@@ -296,7 +296,11 @@
   }
 
   function normalizeEditId(item) {
-    if (!item || (typeof item.editId === "string" && UUID_V4_RE.test(item.editId))) return item;
+    if (!item) return item;
+    if (typeof item.editId === "string" && UUID_V4_RE.test(item.editId)) {
+      const lower = item.editId.toLowerCase();
+      return lower === item.editId ? item : { ...item, editId: lower };
+    }
     return { ...item, editId: deterministicUuidV4(item.editId || item.taskId) };
   }
 

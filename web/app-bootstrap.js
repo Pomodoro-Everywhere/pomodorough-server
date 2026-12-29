@@ -668,11 +668,22 @@
 
     async adoptEventLogFromBootstrap(context) {
       accountOperation.requireBound(context);
-      await this.syncStorage.adoptBootstrapForEventLog(
-        this.use.database(), this.use.tabId(), this.state.user,
-        { ...context, defaultDurationsMs: this.use.defaultDurationsMs() }
-      );
+      try {
+        await this.syncStorage.adoptBootstrapForEventLog(
+          this.use.database(), this.use.tabId(), this.state.user,
+          { ...context, defaultDurationsMs: this.use.defaultDurationsMs() }
+        );
+      } catch (error) {
+        if (error?.message === "Drain pending changes before cutover." && accountOperation.isCurrent(context)) {
+          this.state.bootstrapError = error.message;
+          this.use.render();
+          return;
+        }
+        throw error;
+      }
       context.assertCurrent();
+      this.state.bootstrapGatePersisted = false;
+      this.state.bootstrapGateOwned = false;
       const persisted = await this.syncStorage.readSyncState(this.use.database());
       context.assertCurrent();
       await this.use.reloadPersistedState(persisted, context);
