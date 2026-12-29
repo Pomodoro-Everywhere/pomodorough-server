@@ -49,6 +49,23 @@ function loadWasmCore() {
   return (operation, input) => core.call(operation, input);
 }
 
+test("a restarted peer requests missing origins even after receiving a newer event", () => {
+  const core = loadWasmCore();
+  const sender = eventLogSync.createEmptyState("origin");
+  const receiver = eventLogSync.createEmptyState("other");
+  const now = 1_766_728_800_000;
+  const first = eventLogSync.recordLocalAction(sender, { type: "pref.autoStart", enabled: true }, now);
+  const second = eventLogSync.recordLocalAction(sender, { type: "pref.autoStart", enabled: false }, now + 1);
+  eventLogSync.applyIrohDelta(core, receiver, { events: [second] }, now + 2);
+  const restarted = structuredClone(receiver);
+  const hello = () => eventLogSync.buildIrohHello(restarted, "room");
+  const delta = eventLogSync.buildIrohDelta(core, sender, "room", hello());
+  assert.deepEqual(delta.events, [first, second]);
+  eventLogSync.applyIrohDelta(core, restarted, delta, now + 3);
+  assert.deepEqual(hello().vectorClock, { origin: 2 });
+  assert.deepEqual(eventLogSync.buildIrohDelta(core, sender, "room", hello()).events, []);
+});
+
 test("web sync v2: incremental delta, compaction shrinkage, and long-offline Iroh P2P convergence", () => {
   const coreCall = loadWasmCore();
   const baseMs = 1_766_728_800_000;
