@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"math"
 	"time"
 )
@@ -24,13 +25,26 @@ func (s *Store) RefreshSyncV2FingerprintForGeneration(ctx context.Context, userI
 	if err != nil {
 		return err
 	}
-	if _, known := s.syncHeads.fingerprints.get(userID, input.version); known {
+	if entry, known := s.syncHeads.fingerprints.get(userID, input.version); known && entry.final {
 		return nil
 	}
 	fingerprint, err := computeSyncV2Fingerprint(ctx, input.payload)
-	// A failure is remembered too. Otherwise every idle request would repeat it.
-	s.syncHeads.fingerprints.put(userID, input.version, fingerprint)
+	if err != nil && isTransientSyncV2FingerprintError(ctx, err) {
+		s.syncHeads.fingerprints.put(userID, input.version, cachedSyncV2Fingerprint{
+			retryAfter: now.Add(syncV2FingerprintRetryBackoff),
+		})
+		return err
+	}
+	// Deterministic failures are remembered so idle requests do not repeat them.
+	s.syncHeads.fingerprints.put(userID, input.version, cachedSyncV2Fingerprint{
+		value: fingerprint,
+		final: true,
+	})
 	return err
+}
+
+func isTransientSyncV2FingerprintError(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
 func readSyncV2FingerprintInput(ctx context.Context, db *sql.DB, account syncV2Account, nowMs int64) (syncV2FingerprintInput, error) {

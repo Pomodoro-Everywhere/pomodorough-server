@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"sync"
 	"testing"
 	"time"
+
+	"pomodorough/internal/sharedcore"
 )
 
 func pullWithFingerprint(t *testing.T, s *Store, head int64, now time.Time, push ...SyncV2Event) SyncV2Result {
@@ -122,6 +125,52 @@ func TestSyncV2FailedFingerprintIsNotRetriedForTheSameLog(t *testing.T) {
 	}
 	if result := pullWithFingerprint(t, s, head, now); result.Fingerprint != "" || result.NeedsFingerprint {
 		t.Fatalf("fingerprint = %q, needs refresh = %t after a failure", result.Fingerprint, result.NeedsFingerprint)
+	}
+}
+
+func TestSyncV2TransientFingerprintFailureBacksOffThenRetries(t *testing.T) {
+	s, head, now := newSyncV2CostStore(t, 3)
+	core, err := sharedcore.Default(context.Background())
+	if err != nil {
+		t.Fatalf("shared core: %v", err)
+	}
+	release := make(chan struct{})
+	var acquired, done sync.WaitGroup
+	for range 4 {
+		acquired.Add(1)
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			_ = core.WithSession(context.Background(), func(context.Context) error {
+				acquired.Done()
+				<-release
+				return nil
+			})
+		}()
+	}
+	acquired.Wait()
+
+	timeoutCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err = s.RefreshSyncV2FingerprintForGeneration(timeoutCtx, costTestUser, 1, now)
+	close(release)
+	done.Wait()
+	if err == nil {
+		t.Fatal("expected contended refresh to time out")
+	}
+
+	duringBackoff := pullWithFingerprint(t, s, head, now.Add(time.Second))
+	if duringBackoff.Fingerprint != "" || duringBackoff.NeedsFingerprint {
+		t.Fatalf("during backoff: fingerprint=%q needs=%t", duringBackoff.Fingerprint, duringBackoff.NeedsFingerprint)
+	}
+	afterBackoff := pullWithFingerprint(t, s, head, now.Add(syncV2FingerprintRetryBackoff+time.Second))
+	if afterBackoff.Fingerprint != "" || !afterBackoff.NeedsFingerprint {
+		t.Fatalf("after backoff: fingerprint=%q needs=%t, want NeedsFingerprint=true", afterBackoff.Fingerprint, afterBackoff.NeedsFingerprint)
+	}
+	refreshFingerprint(t, s, now.Add(time.Second))
+	healed := pullWithFingerprint(t, s, head, now.Add(time.Second))
+	if healed.Fingerprint == "" || healed.NeedsFingerprint {
+		t.Fatalf("after retry: fingerprint=%q needs=%t", healed.Fingerprint, healed.NeedsFingerprint)
 	}
 }
 

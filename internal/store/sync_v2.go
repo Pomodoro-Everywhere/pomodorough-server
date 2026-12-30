@@ -174,7 +174,7 @@ func executeSyncV2Tx(
 	result.HasTimerChange = timerChanged
 	if request.IncludeFingerprint && !result.HasMore {
 		version := syncV2HeadVersion{log: account.logVersion(state), headSeq: result.HeadSeq}
-		fingerprint, known := account.heads.fingerprints.get(account.userID, version)
+		fingerprint, known := account.heads.lookupFingerprint(account.userID, version, time.UnixMilli(nowMs))
 		result.Fingerprint, result.NeedsFingerprint = fingerprint, !known
 	}
 	if err := tx.Commit(); err != nil {

@@ -78,6 +78,11 @@ func BenchmarkSyncV2Request(b *testing.B) {
 		})
 		for _, fingerprint := range []bool{false, true} {
 			b.Run(fmt.Sprintf("sessions=%d/fingerprint=%t", sessions, fingerprint), func(b *testing.B) {
+				if fingerprint {
+					if err := s.RefreshSyncV2FingerprintForGeneration(context.Background(), costTestUser, 1, now); err != nil {
+						b.Fatal(err)
+					}
+				}
 				for b.Loop() {
 					result, err := s.SyncV2ForGeneration(context.Background(), costTestUser, 1, SyncV2Request{
 						DeviceID: "cost-device", AfterSeq: head, IncludeFingerprint: fingerprint,

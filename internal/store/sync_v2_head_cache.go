@@ -6,9 +6,19 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sync"
+	"time"
 )
 
-const maxCachedSyncV2Accounts = 1024
+const (
+	maxCachedSyncV2Accounts       = 1024
+	syncV2FingerprintRetryBackoff = 30 * time.Second
+)
+
+type cachedSyncV2Fingerprint struct {
+	value      string
+	final      bool
+	retryAfter time.Time
+}
 
 // syncV2LogVersion identifies one compacted prefix. compactedAtMs is part of it
 // because a compaction can rewrite the snapshot without moving compactedSeq.
@@ -87,15 +97,30 @@ func (c *versionedAccountCache[K, V]) put(userID string, version K, value V) {
 // idle request reads neither the snapshot nor all events.
 type syncV2HeadCache struct {
 	clocks *versionedAccountCache[syncV2LogVersion, map[string]int64]
-	// An empty fingerprint means Core could not produce one for this version.
-	fingerprints *versionedAccountCache[syncV2HeadVersion, string]
+	// Final entries hold either a computed fingerprint or an empty deterministic failure.
+	// Non-final entries record a transient failure backoff window.
+	fingerprints *versionedAccountCache[syncV2HeadVersion, cachedSyncV2Fingerprint]
 }
 
 func newSyncV2HeadCache() *syncV2HeadCache {
 	return &syncV2HeadCache{
 		clocks:       newVersionedAccountCache[syncV2LogVersion, map[string]int64](maxCachedSyncV2Accounts),
-		fingerprints: newVersionedAccountCache[syncV2HeadVersion, string](maxCachedSyncV2Accounts),
+		fingerprints: newVersionedAccountCache[syncV2HeadVersion, cachedSyncV2Fingerprint](maxCachedSyncV2Accounts),
 	}
+}
+
+func (c *syncV2HeadCache) lookupFingerprint(userID string, version syncV2HeadVersion, now time.Time) (string, bool) {
+	entry, ok := c.fingerprints.get(userID, version)
+	if !ok {
+		return "", false
+	}
+	if entry.final {
+		return entry.value, true
+	}
+	if now.Before(entry.retryAfter) {
+		return "", true
+	}
+	return "", false
 }
 
 // syncV2Account names the account whose log a locked operation works on.
