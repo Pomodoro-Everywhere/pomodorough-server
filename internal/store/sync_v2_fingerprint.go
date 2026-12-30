@@ -28,10 +28,12 @@ func (s *Store) RefreshSyncV2FingerprintForGeneration(ctx context.Context, userI
 	if entry, known := s.syncHeads.fingerprints.get(userID, input.version); known && entry.final {
 		return nil
 	}
+	started := time.Now()
 	fingerprint, err := computeSyncV2Fingerprint(ctx, input.payload)
 	if err != nil && isTransientSyncV2FingerprintError(ctx, err) {
+		finished := now.Add(time.Since(started))
 		s.syncHeads.fingerprints.put(userID, input.version, cachedSyncV2Fingerprint{
-			retryAfter: now.Add(syncV2FingerprintRetryBackoff),
+			retryAfter: finished.Add(syncV2FingerprintRetryBackoff),
 		})
 		return err
 	}
