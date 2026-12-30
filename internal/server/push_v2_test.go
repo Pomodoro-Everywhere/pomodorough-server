@@ -640,6 +640,91 @@ func TestPushUsesTheCredentialOfTheCurrentPlatform(t *testing.T) {
 	}
 }
 
+// failingAfterMoveTokenProvider serves one credential. The device then moves to
+// another provider and later exchanges fail.
+type failingAfterMoveTokenProvider struct {
+	move  func()
+	moved bool
+}
+
+func (p *failingAfterMoveTokenProvider) Token(context.Context) (string, error) {
+	if p.moved {
+		return "", errors.New("credential exchange failed")
+	}
+	return "fcm-credential", nil
+}
+
+func (p *failingAfterMoveTokenProvider) Invalidate() {
+	p.move()
+	p.moved = true
+}
+
+func TestPushFollowsThePlatformWhenTheOldCredentialRefreshFails(t *testing.T) {
+	fixture := newServerFixture(t)
+	signInPushDevice(t, fixture, "dev-platform-2", "registration-before-move")
+	var sent []string
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.URL.Path+" "+r.Header.Get("Authorization"))
+		if r.URL.Path == "/fcm" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer provider.Close()
+	moved := strings.Repeat("cd", 16)
+	fcm := &failingAfterMoveTokenProvider{move: func() {
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(context.Background(), fixture.userID, 1, store.PushRegistration{
+			DeviceID: "dev-platform-2", Platform: "apns", Token: moved,
+		}, time.Now()); err != nil {
+			t.Errorf("move to apns: %v", err)
+		}
+	}}
+	notifier := &httpPushNotifier{
+		client: provider.Client(), fcmEndpoint: provider.URL + "/fcm", fcmTokens: fcm,
+		apnsEndpoint: provider.URL, apnsTokens: &staticTokenProvider{token: "apns-credential"},
+	}
+	dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+		DeviceID: "dev-platform-2", Platform: "fcm", Token: strings.Repeat("ab", 16),
+	})
+	want := []string{"/fcm Bearer fcm-credential", "/3/device/" + moved + " bearer apns-credential"}
+	if !slices.Equal(sent, want) {
+		t.Fatalf("sent = %v, want %v", sent, want)
+	}
+}
+
+func TestPushRedirectDoesNotRepeatTheWakeAfterSignOut(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+			t.Run(fmt.Sprintf("%s-%d", platform, status), func(t *testing.T) {
+				fixture := newServerFixture(t)
+				signInPushDevice(t, fixture, "dev-redirect-1", "registration-before-redirect")
+				var posts atomic.Int32
+				provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if posts.Add(1) > 1 {
+						return
+					}
+					if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-redirect-1", time.Now()); err != nil {
+						t.Errorf("sign out: %v", err)
+					}
+					http.Redirect(w, r, "/elsewhere", status)
+				}))
+				defer provider.Close()
+				client := newPushHTTPClient()
+				client.Transport = provider.Client().Transport
+				notifier := &httpPushNotifier{client: client, fcmEndpoint: provider.URL, apnsEndpoint: provider.URL}
+				dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+					DeviceID: "dev-redirect-1", Platform: platform, Token: strings.Repeat("ab", 16),
+				})
+				if posts.Load() != 1 {
+					t.Fatalf("posts = %d, want only the one before the sign-out", posts.Load())
+				}
+			})
+		}
+	}
+	if err := newPublicPushHTTPClient().CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("web push client redirect policy = %v, want the redirect response itself", err)
+	}
+}
+
 func TestPushRejectedAfterCredentialRefreshIsNotSentAgain(t *testing.T) {
 	var posts atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

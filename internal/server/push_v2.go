@@ -307,10 +307,7 @@ func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, listed sto
 func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job pushJob, reg store.PushRegistration) (store.PushRegistration, error) {
 	for {
 		prepared := reg.Platform
-		credential, err := d.notifier.PrepareWake(ctx, prepared)
-		if err != nil {
-			return reg, err
-		}
+		credential, prepareErr := d.notifier.PrepareWake(ctx, prepared)
 		current, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, reg.DeviceID, time.Now)
 		if err != nil && ctx.Err() == nil && d.logger != nil {
 			d.logger.Warn("push registration check failed", "platform", prepared, "error", err)
@@ -320,6 +317,9 @@ func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job push
 		}
 		reg = current
 		if reg.Platform == prepared {
+			if prepareErr != nil {
+				return reg, prepareErr
+			}
 			return reg, d.notifier.SendWake(ctx, reg, credential, job.payload)
 		}
 		// The device moved to another provider, so its credential is not the
@@ -505,14 +505,10 @@ func validateHTTPSPushEndpoint(raw string) string {
 func newPushHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 3 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			if !strings.EqualFold(req.URL.Scheme, "https") {
-				return errors.New("refusing non-HTTPS push redirect")
-			}
-			return nil
+		// A followed 307 or 308 repeats the wake without a new registration
+		// check, so the redirect response is classified as a failed delivery.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
 }
