@@ -212,6 +212,8 @@ func copySyncLogToArchive(ctx context.Context, tx *sql.Tx, state syncLogStateRow
 			SELECT ?, seq, id, device_id, origin_seq, at_ms, action_json FROM sync_events`,
 		`INSERT INTO sync_archived_receipts(log_epoch, seq, device_id, origin_seq, event_id, payload_hash)
 			SELECT ?, seq, device_id, origin_seq, event_id, payload_hash FROM sync_compacted_receipts`,
+		`INSERT INTO sync_archived_history_segments(log_epoch, segment_id, month, sha256, session_count, min_ended_at_ms, max_ended_at_ms, body_json)
+			SELECT ?, segment_id, month, sha256, session_count, min_ended_at_ms, max_ended_at_ms, body_json FROM sync_history_segments`,
 	)
 }
 
@@ -239,6 +241,8 @@ func takeSyncLogFromArchive(ctx context.Context, tx *sql.Tx, archivedEpoch int64
 			WHERE log_epoch = ? ORDER BY seq`,
 		`INSERT INTO sync_compacted_receipts(seq, device_id, origin_seq, event_id, payload_hash)
 			SELECT seq, device_id, origin_seq, event_id, payload_hash FROM sync_archived_receipts WHERE log_epoch = ?`,
+		`INSERT INTO sync_history_segments(segment_id, month, sha256, session_count, min_ended_at_ms, max_ended_at_ms, body_json)
+			SELECT segment_id, month, sha256, session_count, min_ended_at_ms, max_ended_at_ms, body_json FROM sync_archived_history_segments WHERE log_epoch = ?`,
 		`DELETE FROM sync_log_archives WHERE log_epoch = ?`,
 	)
 }

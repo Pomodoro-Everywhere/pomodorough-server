@@ -287,6 +287,17 @@ func syncV2ArchiveStatements() []string {
 			payload_hash BLOB NOT NULL,
 			PRIMARY KEY (log_epoch, seq)
 		) STRICT, WITHOUT ROWID`,
+		`CREATE TABLE IF NOT EXISTS sync_archived_history_segments (
+			log_epoch INTEGER NOT NULL REFERENCES sync_log_archives(log_epoch) ON DELETE CASCADE,
+			segment_id TEXT NOT NULL,
+			month TEXT NOT NULL,
+			sha256 TEXT NOT NULL,
+			session_count INTEGER NOT NULL,
+			min_ended_at_ms INTEGER NOT NULL,
+			max_ended_at_ms INTEGER NOT NULL,
+			body_json TEXT NOT NULL,
+			PRIMARY KEY (log_epoch, segment_id)
+		) STRICT, WITHOUT ROWID`,
 	}
 }
 
