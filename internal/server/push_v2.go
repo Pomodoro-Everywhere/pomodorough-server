@@ -55,6 +55,10 @@ type pushCredentialsRejectedError struct {
 func (e *pushCredentialsRejectedError) Error() string { return e.err.Error() }
 func (e *pushCredentialsRejectedError) Unwrap() error { return e.err }
 
+// pushCredential is the bearer value for one provider. It is empty when the
+// provider needs none.
+type pushCredential string
+
 // errPushDeliverySkipped reports a device that may no longer be woken.
 var errPushDeliverySkipped = errors.New("push delivery skipped")
 
@@ -66,10 +70,12 @@ type PushWakePayload struct {
 }
 
 type PushNotifier interface {
-	// PrepareWake does the slow work for a platform before the dispatcher
-	// checks that the device may still be woken.
-	PrepareWake(ctx context.Context, platform string) error
-	SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error
+	// PrepareWake fetches the provider credential for a platform. This can be
+	// slow, so the dispatcher does it before it checks that the device may
+	// still be woken.
+	PrepareWake(ctx context.Context, platform string) (pushCredential, error)
+	// SendWake sends with the prepared credential and never fetches another.
+	SendWake(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error
 }
 
 type webPushKeyProvider interface {
@@ -298,18 +304,27 @@ func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, listed sto
 // sendToCurrentRegistration sends one wake. It reads the registration last,
 // because the device can sign out or rotate it while the job waits or while the
 // provider credentials are fetched.
-func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job pushJob, listed store.PushRegistration) (store.PushRegistration, error) {
-	if err := d.notifier.PrepareWake(ctx, listed.Platform); err != nil {
-		return listed, err
+func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job pushJob, reg store.PushRegistration) (store.PushRegistration, error) {
+	for {
+		prepared := reg.Platform
+		credential, err := d.notifier.PrepareWake(ctx, prepared)
+		if err != nil {
+			return reg, err
+		}
+		current, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, reg.DeviceID, time.Now)
+		if err != nil && ctx.Err() == nil && d.logger != nil {
+			d.logger.Warn("push registration check failed", "platform", prepared, "error", err)
+		}
+		if err != nil || !live {
+			return reg, errPushDeliverySkipped
+		}
+		reg = current
+		if reg.Platform == prepared {
+			return reg, d.notifier.SendWake(ctx, reg, credential, job.payload)
+		}
+		// The device moved to another provider, so its credential is not the
+		// prepared one. The job deadline bounds this loop.
 	}
-	reg, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, listed.DeviceID, time.Now)
-	if err != nil && ctx.Err() == nil && d.logger != nil {
-		d.logger.Warn("push registration check failed", "platform", listed.Platform, "error", err)
-	}
-	if err != nil || !live {
-		return listed, errPushDeliverySkipped
-	}
-	return reg, d.notifier.SendWake(ctx, reg, job.payload)
 }
 
 func (d *pushDispatcher) retryDelivery(ctx context.Context, job pushJob, reg store.PushRegistration, readyAt time.Time) {
@@ -510,8 +525,7 @@ func sanitizeTransportError(platform string, err error) error {
 	return fmt.Errorf("%s transport failed", platform)
 }
 
-// PrepareWake fetches the provider credentials, so that SendWake uses cached ones.
-func (n *httpPushNotifier) PrepareWake(ctx context.Context, platform string) error {
+func (n *httpPushNotifier) PrepareWake(ctx context.Context, platform string) (pushCredential, error) {
 	var credentials tokenProvider
 	switch {
 	case platform == "fcm" && n.fcmEndpoint != "":
@@ -520,20 +534,21 @@ func (n *httpPushNotifier) PrepareWake(ctx context.Context, platform string) err
 		credentials = n.apnsTokens
 	}
 	if credentials == nil {
-		return nil
+		return "", nil
 	}
-	if _, err := credentials.Token(ctx); err != nil {
-		return &pushRetryableError{err: err}
+	bearer, err := credentials.Token(ctx)
+	if err != nil {
+		return "", &pushRetryableError{err: err}
 	}
-	return nil
+	return pushCredential(bearer), nil
 }
 
-func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	switch reg.Platform {
 	case "fcm":
-		return n.sendFCM(ctx, reg, payload)
+		return n.sendFCM(ctx, reg, credential, payload)
 	case "apns":
-		return n.sendAPNs(ctx, reg, payload)
+		return n.sendAPNs(ctx, reg, credential, payload)
 	case "webpush":
 		return n.sendWebPush(ctx, reg, payload)
 	default:
@@ -541,7 +556,7 @@ func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistrat
 	}
 }
 
-func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	if n.fcmEndpoint == "" {
 		return nil
 	}
@@ -565,14 +580,8 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if n.fcmTokens != nil {
-		token, err := n.fcmTokens.Token(ctx)
-		if err != nil {
-			return &pushRetryableError{err: err}
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+string(credential))
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
@@ -587,7 +596,7 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	return err
 }
 
-func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	endpoint := n.apnsEndpoint
 	if reg.Sandbox {
 		endpoint = n.apnsSandboxEndpoint
@@ -613,14 +622,8 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	if n.apnsTopic != "" {
 		req.Header.Set("apns-topic", n.apnsTopic)
 	}
-	if n.apnsTokens != nil {
-		token, err := n.apnsTokens.Token(ctx)
-		if err != nil {
-			return &pushRetryableError{err: err}
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "bearer "+token)
-		}
+	if credential != "" {
+		req.Header.Set("Authorization", "bearer "+string(credential))
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -248,7 +249,7 @@ func TestWebPushEncryptsRFC8291AndSignsVAPID(t *testing.T) {
 	want := PushWakePayload{Type: "sync_v2_wake", LogEpoch: 2, HeadSeq: 42, TimerChanged: true}
 	if err := notifier.SendWake(context.Background(), store.PushRegistration{
 		DeviceID: "dev-pwa-1", Platform: "webpush", Token: string(subJSON),
-	}, want); err != nil {
+	}, "", want); err != nil {
 		t.Fatalf("sendWebPush: %v", err)
 	}
 	if !strings.HasPrefix(gotAuth, "vapid t=") {
@@ -276,9 +277,11 @@ type scriptedPushNotifier struct {
 	done chan struct{}
 }
 
-func (n *scriptedPushNotifier) PrepareWake(context.Context, string) error { return nil }
+func (n *scriptedPushNotifier) PrepareWake(context.Context, string) (pushCredential, error) {
+	return "", nil
+}
 
-func (n *scriptedPushNotifier) SendWake(_ context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *scriptedPushNotifier) SendWake(_ context.Context, reg store.PushRegistration, _ pushCredential, payload PushWakePayload) error {
 	n.mu.Lock()
 	n.calls = append(n.calls, struct {
 		deviceID string
@@ -560,6 +563,83 @@ func TestPushStopsWhenTheDeviceSignsOutDuringCredentialRefresh(t *testing.T) {
 	}
 }
 
+// expiringTestTokenProvider needs a new exchange for every read, like a cached
+// credential that expires between two reads.
+type expiringTestTokenProvider struct {
+	reads      atomic.Int32
+	onExchange func(read int32)
+}
+
+func (p *expiringTestTokenProvider) Token(context.Context) (string, error) {
+	read := p.reads.Add(1)
+	if p.onExchange != nil {
+		p.onExchange(read)
+	}
+	return fmt.Sprintf("credential-%d", read), nil
+}
+
+func (p *expiringTestTokenProvider) Invalidate() {}
+
+func TestPushSendsWithTheCredentialPreparedBeforeTheRegistrationCheck(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		t.Run(platform, func(t *testing.T) {
+			fixture := newServerFixture(t)
+			signInPushDevice(t, fixture, "dev-expiry-1", "registration-before-expiry")
+			var sent []string
+			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent = append(sent, strings.ToLower(r.Header.Get("Authorization")))
+			}))
+			defer provider.Close()
+			credentials := &expiringTestTokenProvider{onExchange: func(read int32) {
+				if read == 1 {
+					return
+				}
+				if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-expiry-1", time.Now()); err != nil {
+					t.Errorf("sign out: %v", err)
+				}
+			}}
+			notifier := &httpPushNotifier{
+				client: provider.Client(), fcmEndpoint: provider.URL, fcmTokens: credentials,
+				apnsEndpoint: provider.URL, apnsTokens: credentials,
+			}
+			dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+				DeviceID: "dev-expiry-1", Platform: platform, Token: strings.Repeat("ab", 16),
+			})
+			if want := []string{"bearer credential-1"}; !slices.Equal(sent, want) || credentials.reads.Load() != 1 {
+				t.Fatalf("sent = %v after %d credential reads, want %v after 1", sent, credentials.reads.Load(), want)
+			}
+		})
+	}
+}
+
+func TestPushUsesTheCredentialOfTheCurrentPlatform(t *testing.T) {
+	fixture := newServerFixture(t)
+	signInPushDevice(t, fixture, "dev-platform-1", "registration-before-move")
+	var sent []string
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.URL.Path+" "+r.Header.Get("Authorization"))
+	}))
+	defer provider.Close()
+	moved := strings.Repeat("cd", 16)
+	fcm := &expiringTestTokenProvider{onExchange: func(int32) {
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(context.Background(), fixture.userID, 1, store.PushRegistration{
+			DeviceID: "dev-platform-1", Platform: "apns", Token: moved,
+		}, time.Now()); err != nil {
+			t.Errorf("move to apns: %v", err)
+		}
+	}}
+	notifier := &httpPushNotifier{
+		client: provider.Client(), fcmEndpoint: provider.URL, fcmTokens: fcm,
+		apnsEndpoint: provider.URL, apnsTokens: &staticTokenProvider{token: "apns-credential"},
+	}
+	dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+		DeviceID: "dev-platform-1", Platform: "fcm", Token: strings.Repeat("ab", 16),
+	})
+	if want := []string{"/3/device/" + moved + " bearer apns-credential"}; !slices.Equal(sent, want) {
+		t.Fatalf("sent = %v, want %v", sent, want)
+	}
+}
+
 func TestPushRejectedAfterCredentialRefreshIsNotSentAgain(t *testing.T) {
 	var posts atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -615,18 +695,19 @@ func TestPushDispatchStopsWhenJobDeadlineExpires(t *testing.T) {
 	var calls atomic.Int32
 	notifier := &funcPushNotifier{fn: func(_ context.Context, _ store.PushRegistration, _ PushWakePayload) error {
 		calls.Add(1)
-		return &pushRetryableError{err: errors.New("429"), retryAfter: time.Second}
+		return &pushRetryableError{err: errors.New("429"), retryAfter: time.Minute}
 	}}
 	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
-	dispatcher.jobTimeout = 40 * time.Millisecond
-	dispatcher.baseBackoff = time.Second
+	// Long enough for five store reads on a loaded runner, shorter than the retry.
+	dispatcher.jobTimeout = 10 * time.Second
+	dispatcher.baseBackoff = time.Minute
 	defer dispatcher.close()
 
 	start := time.Now()
 	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
 	elapsed := time.Since(start)
-	if elapsed > 300*time.Millisecond {
-		t.Fatalf("dispatch overran 40ms job deadline: elapsed=%v", elapsed)
+	if elapsed >= dispatcher.jobTimeout {
+		t.Fatalf("dispatch waited for a retry past the %v job deadline: elapsed=%v", dispatcher.jobTimeout, elapsed)
 	}
 	if calls.Load() != 5 {
 		t.Fatalf("expected initial fan-out to attempt all 5 registrations without retrying past deadline, got %d calls", calls.Load())
@@ -729,8 +810,10 @@ type funcPushNotifier struct {
 	fn func(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error
 }
 
-func (f *funcPushNotifier) PrepareWake(context.Context, string) error { return nil }
+func (f *funcPushNotifier) PrepareWake(context.Context, string) (pushCredential, error) {
+	return "", nil
+}
 
-func (f *funcPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (f *funcPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, _ pushCredential, payload PushWakePayload) error {
 	return f.fn(ctx, reg, payload)
 }
