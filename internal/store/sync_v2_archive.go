@@ -16,7 +16,7 @@ const (
 )
 
 var (
-	ErrSyncV2ArchiveLimit    = errors.New("too many recent sync resets; restore one or wait for the oldest to expire")
+	ErrSyncV2ArchiveLimit    = errors.New("too many recent sync resets; wait for the oldest archive to expire")
 	ErrSyncV2ArchiveNotFound = errors.New("sync archive not found")
 )
 
