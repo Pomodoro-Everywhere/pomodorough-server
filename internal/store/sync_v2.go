@@ -65,6 +65,7 @@ type SyncV2Result struct {
 	Reset           bool            `json:"reset"`
 	HeadSeq         int64           `json:"headSeq"`
 	BaseSeq         int64           `json:"baseSeq"`
+	CompactedSeq    int64           `json:"compactedSeq,omitempty"`
 	HasMore         bool            `json:"hasMore"`
 	Snapshot        json.RawMessage `json:"snapshot"`
 	Acks            []SyncV2Ack     `json:"acks"`
@@ -285,6 +286,7 @@ func clearSyncLogForReset(ctx context.Context, tx *sql.Tx, nextEpoch int64) erro
 		`DELETE FROM sync_events`,
 		`DELETE FROM sync_device_cursors`,
 		`DELETE FROM sync_compacted_receipts`,
+		`DELETE FROM sync_history_segments`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("clear sync log: %w", err)
@@ -527,8 +529,10 @@ func buildSyncV2Result(
 	}
 	return SyncV2Result{
 		ServerTimeMs: nowMs, LogEpoch: state.logEpoch, Reset: reset, HeadSeq: headSeq,
-		OriginHead: originHead,
-		BaseSeq:    baseSeq, HasMore: hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
+		OriginHead:   originHead,
+		BaseSeq:      baseSeq,
+		CompactedSeq: state.compactedSeq,
+		HasMore:      hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
 	}, nil
 }
 

@@ -9,10 +9,11 @@ import (
 )
 
 type CompactionPolicy struct {
-	TriggerRowCount    int
-	MinTailEvents      int
-	MaxUncompactedRows int
-	ActiveDeviceWindow time.Duration
+	TriggerRowCount     int
+	MinTailEvents       int
+	MaxUncompactedRows  int
+	ActiveDeviceWindow  time.Duration
+	SealHistoryBeforeMs int64
 }
 
 func defaultCompactionPolicy() CompactionPolicy {
@@ -104,7 +105,7 @@ func maybeCompactSyncEventsTx(
 	if err != nil || cutoffSeq <= state.compactedSeq {
 		return state, err
 	}
-	return executeCompactionTx(ctx, tx, state, cutoffSeq, nowMs)
+	return executeCompactionTx(ctx, tx, state, cutoffSeq, nowMs, policy.SealHistoryBeforeMs)
 }
 
 func computeCompactionCutoff(
@@ -166,6 +167,7 @@ func executeCompactionTx(
 	state syncLogStateRow,
 	cutoffSeq int64,
 	nowMs int64,
+	sealHistoryBeforeMs int64,
 ) (syncLogStateRow, error) {
 	events, err := querySyncEventsUpTo(ctx, tx, cutoffSeq)
 	if err != nil || len(events) == 0 {
@@ -176,12 +178,16 @@ func executeCompactionTx(
 		"compactedUpToSeq": cutoffSeq,
 		"nowMs":            nowMs,
 	}
+	if sealHistoryBeforeMs > 0 {
+		payload["sealHistoryBeforeMs"] = sealHistoryBeforeMs
+	}
 	if state.snapshotJSON.Valid && state.snapshotJSON.String != "" {
 		payload["snapshot"] = json.RawMessage(state.snapshotJSON.String)
 	}
 	var out struct {
-		Snapshot            json.RawMessage `json:"snapshot"`
-		UncompactedEventIDs []string        `json:"uncompactedEventIds"`
+		Snapshot            json.RawMessage        `json:"snapshot"`
+		UncompactedEventIDs []string               `json:"uncompactedEventIds"`
+		EmittedSegments     []SyncV2EmittedSegment `json:"emittedSegments"`
 	}
 	if err := callAccountSharedCore(ctx, "eventLog.compact.v1", payload, &out); err != nil {
 		return state, fmt.Errorf("compact sync events via core: %w", err)
@@ -191,6 +197,9 @@ func executeCompactionTx(
 		return state, nil
 	}
 	if err := recordCompactedReceiptsTx(ctx, tx, compactedEvents); err != nil {
+		return state, err
+	}
+	if err := persistSyncV2SegmentsTx(ctx, tx, out.EmittedSegments); err != nil {
 		return state, err
 	}
 	if _, err := tx.ExecContext(
