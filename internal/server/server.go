@@ -84,7 +84,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		hub:                     newRevisionHub(),
 		compaction:              newCompactionWorker(userStore, logger),
 		fingerprints:            newFingerprintWorker(userStore, logger),
-		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(), logger),
+		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(logger), logger),
 		streamKeepaliveInterval: 20 * time.Second,
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),
 		clientIPs:               clientIPs,

@@ -497,9 +497,94 @@ func TestPushDispatchStopsWhenJobDeadlineExpires(t *testing.T) {
 	if elapsed > 300*time.Millisecond {
 		t.Fatalf("dispatch overran 40ms job deadline: elapsed=%v", elapsed)
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("expected dispatch to stop after first stalled registration, got %d calls", calls.Load())
+	if calls.Load() != 5 {
+		t.Fatalf("expected initial fan-out to attempt all 5 registrations without retrying past deadline, got %d calls", calls.Load())
 	}
+}
+
+func TestPushClassificationAndSecurityGuards(t *testing.T) {
+	if err := classifyAPNsResponse(http.StatusBadRequest, "", []byte(`{"reason":"DeviceTokenNotForTopic"}`)); errors.Is(err, ErrPushRegistrationGone) {
+		t.Fatalf("DeviceTokenNotForTopic must not delete registration: %v", err)
+	}
+	if err := classifyAPNsResponse(http.StatusBadRequest, "", []byte(`{"reason":"BadDeviceToken"}`)); !errors.Is(err, ErrPushRegistrationGone) {
+		t.Fatalf("BadDeviceToken should delete registration: %v", err)
+	}
+	if err := classifyFCMResponse(http.StatusNotFound, "", []byte(`{"error":{"message":"wrong url"}}`)); errors.Is(err, ErrPushRegistrationGone) {
+		t.Fatalf("generic FCM 404 must not delete registration: %v", err)
+	}
+	if err := classifyFCMResponse(http.StatusNotFound, "", []byte(`{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}`)); !errors.Is(err, ErrPushRegistrationGone) {
+		t.Fatalf("FCM 404 UNREGISTERED should delete registration: %v", err)
+	}
+	pubClient := newPublicPushHTTPClient()
+	if tr, ok := pubClient.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+		t.Fatalf("expected public webpush transport to disable Proxy")
+	}
+
+	// APNs 403 ExpiredProviderToken refreshes provider token and retries once.
+	var apnsCalls atomic.Int32
+	apnsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if apnsCalls.Add(1) == 1 {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"reason":"ExpiredProviderToken"}`))
+			return
+		}
+		if r.Header.Get("Authorization") != "bearer fresh-tok" {
+			t.Errorf("expected refreshed APNs bearer, got %q", r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer apnsSrv.Close()
+	tokens := &rotatingTestTokenProvider{tokens: []string{"stale-tok", "fresh-tok"}}
+	notifier := &httpPushNotifier{client: apnsSrv.Client(), apnsEndpoint: apnsSrv.URL, apnsTokens: tokens}
+	err := notifier.SendWake(context.Background(), store.PushRegistration{
+		DeviceID: "dev-ios-1", Platform: "apns", Token: strings.Repeat("ab", 16),
+	}, PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 3})
+	if err != nil || apnsCalls.Load() != 2 || tokens.invalidations.Load() != 1 {
+		t.Fatalf("expected 403 ExpiredProviderToken refresh retry, err=%v calls=%d inv=%d", err, apnsCalls.Load(), tokens.invalidations.Load())
+	}
+
+	// WebPush registration rejects surrounding whitespace in endpoint or keys.
+	uaPriv, _ := ecdh.P256().GenerateKey(rand.Reader)
+	authSecret := make([]byte, 16)
+	_, _ = rand.Read(authSecret)
+	spacedSub, _ := json.Marshal(map[string]any{
+		"endpoint": "https://push.example.com/v1/abc",
+		"keys": map[string]string{
+			"p256dh": base64.RawURLEncoding.EncodeToString(uaPriv.PublicKey().Bytes()),
+			"auth":   " " + base64.RawURLEncoding.EncodeToString(authSecret) + " ",
+		},
+	})
+	fixture := newServerFixture(t)
+	if err := fixture.application.store.UpsertPushRegistrationForGeneration(context.Background(), fixture.userID, 1, store.PushRegistration{
+		DeviceID: fixture.deviceID, Platform: "webpush", Token: string(spacedSub),
+	}, time.Now()); !errors.Is(err, store.ErrInvalidPushRegistration) {
+		t.Fatalf("expected whitespace-padded webpush auth to be rejected, got %v", err)
+	}
+}
+
+type rotatingTestTokenProvider struct {
+	mu            sync.Mutex
+	tokens        []string
+	idx           int
+	invalidations atomic.Int32
+}
+
+func (p *rotatingTestTokenProvider) Token(context.Context) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.idx >= len(p.tokens) {
+		return p.tokens[len(p.tokens)-1], nil
+	}
+	return p.tokens[p.idx], nil
+}
+
+func (p *rotatingTestTokenProvider) Invalidate() {
+	p.invalidations.Add(1)
+	p.mu.Lock()
+	if p.idx+1 < len(p.tokens) {
+		p.idx++
+	}
+	p.mu.Unlock()
 }
 
 type funcPushNotifier struct {

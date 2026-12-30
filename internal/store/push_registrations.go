@@ -169,9 +169,15 @@ func validateWebPushSubscription(raw string) error {
 	if err := json.Unmarshal([]byte(raw), &sub); err != nil {
 		return fmt.Errorf("%w: invalid webpush subscription json", ErrInvalidPushRegistration)
 	}
-	parsed, err := url.Parse(strings.TrimSpace(sub.Endpoint))
+	if sub.Endpoint == "" || strings.TrimSpace(sub.Endpoint) != sub.Endpoint {
+		return fmt.Errorf("%w: invalid webpush endpoint", ErrInvalidPushRegistration)
+	}
+	parsed, err := url.Parse(sub.Endpoint)
 	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
 		return fmt.Errorf("%w: invalid webpush endpoint", ErrInvalidPushRegistration)
+	}
+	if strings.TrimSpace(sub.Keys.P256dh) != sub.Keys.P256dh {
+		return fmt.Errorf("%w: invalid webpush p256dh key", ErrInvalidPushRegistration)
 	}
 	pubBytes, err := decodeBase64URLRaw(sub.Keys.P256dh)
 	if err != nil || len(pubBytes) != 65 {
@@ -179,6 +185,9 @@ func validateWebPushSubscription(raw string) error {
 	}
 	if _, err := ecdh.P256().NewPublicKey(pubBytes); err != nil {
 		return fmt.Errorf("%w: invalid webpush p256dh point", ErrInvalidPushRegistration)
+	}
+	if strings.TrimSpace(sub.Keys.Auth) != sub.Keys.Auth {
+		return fmt.Errorf("%w: invalid webpush auth secret", ErrInvalidPushRegistration)
 	}
 	authBytes, err := decodeBase64URLRaw(sub.Keys.Auth)
 	if err != nil || len(authBytes) != 16 {
