@@ -155,6 +155,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/sync", s.requireMutation(s.handleSync))
 	mux.Handle("POST /api/v2/sync", s.requireMutation(s.handleSyncV2))
 	mux.Handle("POST /api/v2/sync/reset", s.requireMutation(s.handleSyncV2Reset))
+	mux.Handle("GET /api/v2/sync/archives", s.requireAuth(s.handleSyncV2Archives))
+	mux.Handle("POST /api/v2/sync/restore", s.requireMutation(s.handleSyncV2Restore))
 	mux.Handle("POST /api/v2/sync/divergence", s.requireMutation(s.handleSyncV2Divergence))
 	mux.Handle("GET /api/v2/sync/segments", s.requireAuth(s.handleListSyncV2Segments))
 	mux.Handle("GET /api/v2/sync/segments/{segmentId}", s.requireAuth(s.handleGetSyncV2Segment))
