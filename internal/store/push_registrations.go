@@ -102,11 +102,16 @@ func (s *Store) DeletePushRegistrationIfTokenMatchesForGeneration(
 	return err
 }
 
+// ListPushRegistrationsForGeneration returns the devices to wake. A signed-out
+// device keeps its registration row, so the query skips a device whose sessions
+// are all revoked or expired. A registration with no device session, such as a
+// browser's, has no sign-in state to check and stays listed.
 func (s *Store) ListPushRegistrationsForGeneration(
 	ctx context.Context,
 	userID string,
 	generation int64,
 	excludeDeviceID string,
+	now time.Time,
 ) ([]PushRegistration, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) ([]PushRegistration, error) {
 		rows, err := db.QueryContext(
@@ -115,9 +120,16 @@ func (s *Store) ListPushRegistrationsForGeneration(
 			 FROM push_registrations p
 			 LEFT JOIN devices d ON d.id = p.device_id
 			 WHERE p.device_id != ? AND (d.revoked_at_ms IS NULL)
+			   AND (
+			     NOT EXISTS (SELECT 1 FROM auth_sessions a WHERE a.device_id = p.device_id)
+			     OR EXISTS (
+			       SELECT 1 FROM auth_sessions a
+			       WHERE a.device_id = p.device_id AND a.revoked_at_ms IS NULL AND a.expires_at_ms > ?
+			     )
+			   )
 			 ORDER BY p.updated_at_ms DESC
 			 LIMIT 64`,
-			excludeDeviceID,
+			excludeDeviceID, now.UTC().UnixMilli(),
 		)
 		if err != nil {
 			return nil, err

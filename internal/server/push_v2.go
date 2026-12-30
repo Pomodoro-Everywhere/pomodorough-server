@@ -226,7 +226,7 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 	}
 	ctx, cancel := context.WithTimeout(d.ctx, timeout)
 	defer cancel()
-	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID)
+	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID, time.Now())
 	if err != nil || len(regs) == 0 {
 		return
 	}

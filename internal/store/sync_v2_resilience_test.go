@@ -136,14 +136,14 @@ func TestPushRegistrationCRUDAndExclusion(t *testing.T) {
 	}, now); err != nil {
 		t.Fatalf("upsert fcm: %v", err)
 	}
-	regs, err := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "dev-ios-1")
+	regs, err := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "dev-ios-1", now)
 	if err != nil || len(regs) != 1 || regs[0].DeviceID != "dev-android-1" {
 		t.Fatalf("unexpected registrations: %+v err=%v", regs, err)
 	}
 	if err := userStore.DeletePushRegistrationForGeneration(ctx, userID, 1, "dev-android-1"); err != nil {
 		t.Fatalf("delete registration: %v", err)
 	}
-	regsAfter, err := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "dev-ios-1")
+	regsAfter, err := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "dev-ios-1", now)
 	if err != nil || len(regsAfter) != 0 {
 		t.Fatalf("expected 0 registrations after delete, got %+v err=%v", regsAfter, err)
 	}

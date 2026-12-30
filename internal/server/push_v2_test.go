@@ -346,13 +346,13 @@ func TestPushDispatcherCoalescesRetriesAndDeletesDeadRegistrations(t *testing.T)
 	// Allow dead-registration delete to complete.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "")
+		regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now())
 		if err == nil && len(regs) == 1 && regs[0].DeviceID == "dev-live-1" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "")
+	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now())
 	if err != nil || len(regs) != 1 || regs[0].DeviceID != "dev-live-1" {
 		t.Fatalf("expected dead registration removed and live kept, got %+v err=%v", regs, err)
 	}
@@ -466,7 +466,7 @@ func TestDeadRegistrationCleanupPreservesRotatedToken(t *testing.T) {
 
 	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
 	<-rotated
-	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "")
+	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now())
 	if err != nil || len(regs) != 1 || regs[0].Token != tok2 {
 		t.Fatalf("expected rotated token %s to survive stale cleanup, got %+v err=%v", tok2, regs, err)
 	}
