@@ -34,7 +34,8 @@ type Server struct {
 	webVerifier             *oidc.IDTokenVerifier
 	nativeVerifier          *oidc.IDTokenVerifier
 	hub                     *revisionHub
-	compaction              *compactionWorker
+	compaction              *accountWorker
+	fingerprints            *accountWorker
 	push                    *pushDispatcher
 	streamKeepaliveInterval time.Duration
 	authIPLimiter           *windowRateLimiter
@@ -82,6 +83,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		logger:                  logger,
 		hub:                     newRevisionHub(),
 		compaction:              newCompactionWorker(userStore, logger),
+		fingerprints:            newFingerprintWorker(userStore, logger),
 		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(), logger),
 		streamKeepaliveInterval: 20 * time.Second,
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),
@@ -89,16 +91,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		accountLimiter:          newWindowRateLimiter(240, time.Minute),
 		streamLimiter:           newConcurrentLimiter(4),
 		metrics:                 newRequestMetrics(),
-		oauthConfig: &oauth2.Config{
-			ClientID:     cfg.GoogleWebClientID,
-			ClientSecret: cfg.GoogleWebClientSecret,
-			RedirectURL:  cfg.PublicURL + "/auth/google/callback",
-			Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
-			Endpoint: oauth2.Endpoint{
-				AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
-				TokenURL: "https://oauth2.googleapis.com/token",
-			},
-		},
+		oauthConfig:             googleOAuthConfig(cfg),
 		webVerifier: oidc.NewVerifier(googleIssuer, keySet, &oidc.Config{
 			ClientID: cfg.GoogleWebClientID,
 		}),
@@ -107,6 +100,19 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		}),
 	}
 	return s, nil
+}
+
+func googleOAuthConfig(cfg config.Config) *oauth2.Config {
+	return &oauth2.Config{
+		ClientID:     cfg.GoogleWebClientID,
+		ClientSecret: cfg.GoogleWebClientSecret,
+		RedirectURL:  cfg.PublicURL + "/auth/google/callback",
+		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+		Endpoint: oauth2.Endpoint{
+			AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
+			TokenURL: "https://oauth2.googleapis.com/token",
+		},
+	}
 }
 
 func NewForTraffic(cfg config.Config, userStore *store.Store, logger *slog.Logger, core *sharedcore.Core) (*Server, error) {
@@ -124,6 +130,7 @@ func NewForTraffic(cfg config.Config, userStore *store.Store, logger *slog.Logge
 func (s *Server) Shutdown() {
 	s.hub.shutdown()
 	s.compaction.close()
+	s.fingerprints.close()
 	s.push.close()
 }
 

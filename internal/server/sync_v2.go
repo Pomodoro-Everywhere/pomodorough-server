@@ -30,6 +30,9 @@ func (s *Server) handleSyncV2(w http.ResponseWriter, r *http.Request, identity p
 	if result.NeedsCompaction {
 		s.compaction.schedule(identity.UserID, identity.Generation)
 	}
+	if result.NeedsFingerprint {
+		s.fingerprints.schedule(identity.UserID, identity.Generation)
+	}
 	if result.Changed || request.CutoverRevision != nil {
 		s.hub.notifyEventLog(identity)
 	}

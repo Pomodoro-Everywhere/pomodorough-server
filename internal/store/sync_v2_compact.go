@@ -173,17 +173,14 @@ func executeCompactionTx(
 	if err != nil || len(events) == 0 {
 		return state, err
 	}
-	payload := map[string]any{
-		"events":           events,
-		"compactedUpToSeq": cutoffSeq,
-		"nowMs":            nowMs,
+	payload, err := syncReplayPayload(ctx, tx, events, nowMs)
+	if err != nil {
+		return state, err
 	}
 	if sealHistoryBeforeMs > 0 {
 		payload["sealHistoryBeforeMs"] = sealHistoryBeforeMs
 	}
-	if state.snapshotJSON.Valid && state.snapshotJSON.String != "" {
-		payload["snapshot"] = json.RawMessage(state.snapshotJSON.String)
-	}
+	payload["compactedUpToSeq"] = cutoffSeq
 	var out struct {
 		Snapshot            json.RawMessage        `json:"snapshot"`
 		UncompactedEventIDs []string               `json:"uncompactedEventIds"`
@@ -214,7 +211,6 @@ func executeCompactionTx(
 	}
 	state.compactedSeq = nextCompactedSeq
 	state.compactedAtMs = nowMs
-	state.snapshotJSON = sql.NullString{String: string(out.Snapshot), Valid: true}
 	return state, nil
 }
 
