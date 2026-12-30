@@ -132,6 +132,9 @@ func executeSyncV2RestoreTx(
 	if err := purgeExpiredSyncArchives(ctx, tx, nowMs); err != nil {
 		return SyncV2Result{}, err
 	}
+	if err := ensureSyncArchiveExists(ctx, tx, request.ArchivedLogEpoch); err != nil {
+		return SyncV2Result{}, err
+	}
 	if err := copySyncLogToArchive(ctx, tx, state, nowMs); err != nil {
 		return SyncV2Result{}, err
 	}
@@ -157,22 +160,39 @@ func executeSyncV2RestoreTx(
 	return result, err
 }
 
+func ensureSyncArchiveExists(ctx context.Context, tx *sql.Tx, archivedEpoch int64) error {
+	var exists int
+	err := tx.QueryRowContext(
+		ctx,
+		`SELECT 1 FROM sync_log_archives WHERE log_epoch = ?`,
+		archivedEpoch,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrSyncV2ArchiveNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("check sync archive: %w", err)
+	}
+	return nil
+}
+
 // archiveSyncLogForReset keeps the log a reset is about to clear.
 func archiveSyncLogForReset(ctx context.Context, tx *sql.Tx, state syncLogStateRow, nowMs int64) error {
 	if err := purgeExpiredSyncArchives(ctx, tx, nowMs); err != nil {
 		return err
 	}
-	if err := copySyncLogToArchive(ctx, tx, state, nowMs); err != nil {
+	headSeq, err := readSyncHeadSeq(ctx, tx, state.compactedSeq)
+	if err != nil || headSeq == 0 {
 		return err
 	}
 	var archives int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sync_log_archives`).Scan(&archives); err != nil {
 		return err
 	}
-	if archives > maxSyncArchives {
+	if archives >= maxSyncArchives {
 		return ErrSyncV2ArchiveLimit
 	}
-	return nil
+	return copySyncLogToArchive(ctx, tx, state, nowMs)
 }
 
 // copySyncLogToArchive skips an empty log, which has nothing to restore.
