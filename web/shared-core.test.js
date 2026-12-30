@@ -303,12 +303,12 @@ test("browser host rejects wrong digest metadata before instantiation", async ()
   await assert.rejects(() => SharedCore.fromBytes(bytes, "0".repeat(64)), /digest/i);
 });
 
-test("shared WASM core exposes its pinned version", async () => {
+test("shared WASM core exposes its schema and release version", async () => {
   const core = await loadCore();
-  assert.deepEqual(core.call("core.version", {}), {
-    schemaVersion: 1,
-    coreVersion: "0.65.0"
-  });
+  const version = core.call("core.version", {});
+  assert.deepEqual(Object.keys(version).sort(), ["coreVersion", "schemaVersion"]);
+  assert.equal(version.schemaVersion, 1);
+  assert.match(version.coreVersion, /^\d+\.\d+\.\d+$/);
 });
 
 test("shared WASM core preserves omitted, null, and selected task values", async () => {

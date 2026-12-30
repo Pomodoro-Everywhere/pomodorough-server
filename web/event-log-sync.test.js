@@ -318,7 +318,7 @@ test("web sync v2: Core engine handles clock skew restamp, unverified_compacted 
       originHead: 0,
       acks: [],
       events: [],
-      fingerprint: "0.65.0:0000000000000000000000000000000000000000000000000000000000000000"
+      fingerprint: `${coreCall("core.version", {}).coreVersion}:${"0".repeat(64)}`
     },
     coreCall
   );

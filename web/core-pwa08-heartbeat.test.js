@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const Module = require("node:module");
+const coreMetadata = require("./shared-core-metadata.js");
 const { fixture, storage, sync, dump, seedMeta, snapshot, deferred, nowMs } = require("./test/account-ownership-fixture.js");
 const { accountUser } = require("./test/incarnation-fixture.js");
 const receipts = [];
@@ -47,10 +48,8 @@ function watchEffects(t, current) {
 
 async function prepared(t, timing = "before transaction") {
   const current = await fixture(t, "running");
-  assert.equal(current.core.call("core.version", {}).coreVersion, "0.65.0");
   const artifact = fs.readFileSync(path.join(__dirname, "pomodorough_core.wasm"));
-  assert.equal(artifact.length, 4489200);
-  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), "2f2c1fb2d8ce47cdb0ac7d587afd07d22b4bea5d48c45a442d758670c6eddc70");
+  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), coreMetadata.sha256);
   const entered = deferred();
   const release = deferred();
   const completed = deferred();

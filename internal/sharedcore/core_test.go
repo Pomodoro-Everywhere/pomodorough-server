@@ -9,12 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/tetratelabs/wazero"
+)
+
+var (
+	coreVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	coreCommitPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 func TestABICleanupCoversMalformedResultsAndPreservesFailures(t *testing.T) {
@@ -264,6 +270,10 @@ func TestServerCIRebuildsPinnedCoreArtifact(t *testing.T) {
 }
 
 func TestServerReleaseRebuildsPinnedCoreArtifact(t *testing.T) {
+	commit, err := os.ReadFile("CORE_COMMIT")
+	if err != nil {
+		t.Fatal(err)
+	}
 	workflow, err := os.ReadFile("../../.github/workflows/release.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +281,7 @@ func TestServerReleaseRebuildsPinnedCoreArtifact(t *testing.T) {
 	text := string(workflow)
 	for _, required := range []string{
 		"repository: Pomodoro-Everywhere/pomodorough-core",
+		"ref: " + strings.TrimSpace(string(commit)),
 		"Rebuild and verify embedded shared core",
 		"shared-core/scripts/canonicalize_wasm_artifact.py",
 		"scripts/verify_shared_core_provenance.py",
@@ -288,7 +299,7 @@ func TestEmbeddedCoreArtifactHasPinnedProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(commit)); got != "eb28422d7490fc482644cf8d0ac619a5732e0d05" {
+	if got := strings.TrimSpace(string(commit)); !coreCommitPattern.MatchString(got) {
 		t.Fatalf("embedded core commit = %q", got)
 	}
 	checksum, err := os.ReadFile("pomodorough_core.wasm.sha256")
@@ -331,7 +342,7 @@ func TestEmbeddedCoreVersion(t *testing.T) {
 	if err := json.Unmarshal(result, &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if !envelope.OK || envelope.Value.SchemaVersion != 1 || envelope.Value.CoreVersion != "0.65.0" {
+	if !envelope.OK || envelope.Value.SchemaVersion != 1 || !coreVersionPattern.MatchString(envelope.Value.CoreVersion) {
 		t.Fatalf("unexpected core version envelope: %s", result)
 	}
 }

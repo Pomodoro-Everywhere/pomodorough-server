@@ -87,9 +87,9 @@ func TestSyncV2DivergenceReportAndPushWake(t *testing.T) {
 		DeviceID:            fixture.deviceID,
 		LogEpoch:            1,
 		HeadSeq:             1,
-		ExpectedFingerprint: "0.65.0:aaaa1111bbbb2222",
-		LocalFingerprint:    "0.65.0:cccc3333dddd4444",
-		CoreVersion:         "0.65.0",
+		ExpectedFingerprint: "1.2.3:aaaa1111bbbb2222",
+		LocalFingerprint:    "1.2.3:cccc3333dddd4444",
+		CoreVersion:         "1.2.3",
 	})
 	divReq := httptest.NewRequest(http.MethodPost, "/api/v2/sync/divergence", bytes.NewReader(divBody))
 	divReq.Header.Set("Authorization", "Bearer "+fixture.accessToken)
