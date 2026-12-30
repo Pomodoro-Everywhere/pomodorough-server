@@ -3,13 +3,18 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +22,26 @@ import (
 	"pomodorough/internal/authn"
 	"pomodorough/internal/store"
 )
+
+const (
+	pushMaxPendingAccounts = 1024
+	pushMaxAttempts        = 3
+	pushDefaultCoalesce    = 150 * time.Millisecond
+	pushDefaultBaseBackoff = 250 * time.Millisecond
+	pushMaxRetryAfter      = 5 * time.Second
+)
+
+// ErrPushRegistrationGone signals that the push provider permanently rejected
+// the registration token so the dispatcher should delete it.
+var ErrPushRegistrationGone = errors.New("push registration no longer valid")
+
+type pushRetryableError struct {
+	err        error
+	retryAfter time.Duration
+}
+
+func (e *pushRetryableError) Error() string { return e.err.Error() }
+func (e *pushRetryableError) Unwrap() error { return e.err }
 
 type PushWakePayload struct {
 	Type         string `json:"type"`
@@ -29,6 +54,10 @@ type PushNotifier interface {
 	SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error
 }
 
+type webPushKeyProvider interface {
+	WebPushPublicKey() string
+}
+
 type SyncV2DivergenceReport struct {
 	DeviceID            string `json:"deviceId"`
 	LogEpoch            int64  `json:"logEpoch"`
@@ -38,14 +67,24 @@ type SyncV2DivergenceReport struct {
 	CoreVersion         string `json:"coreVersion,omitempty"`
 }
 
+type pushAccountKey struct {
+	userID     string
+	generation int64
+}
+
 type pushDispatcher struct {
-	store    *store.Store
-	notifier PushNotifier
-	logger   *slog.Logger
-	ctx      context.Context
-	cancel   context.CancelFunc
-	jobs     chan pushJob
-	wg       sync.WaitGroup
+	store          *store.Store
+	notifier       PushNotifier
+	logger         *slog.Logger
+	ctx            context.Context
+	cancel         context.CancelFunc
+	mu             sync.Mutex
+	pending        map[pushAccountKey]pushJob
+	wake           chan struct{}
+	coalesceWindow time.Duration
+	baseBackoff    time.Duration
+	jobTimeout     time.Duration
+	wg             sync.WaitGroup
 }
 
 type pushJob struct {
@@ -58,12 +97,16 @@ type pushJob struct {
 func newPushDispatcher(userStore *store.Store, notifier PushNotifier, logger *slog.Logger) *pushDispatcher {
 	ctx, cancel := context.WithCancel(context.Background())
 	dispatcher := &pushDispatcher{
-		store:    userStore,
-		notifier: notifier,
-		logger:   logger,
-		ctx:      ctx,
-		cancel:   cancel,
-		jobs:     make(chan pushJob, 256),
+		store:          userStore,
+		notifier:       notifier,
+		logger:         logger,
+		ctx:            ctx,
+		cancel:         cancel,
+		pending:        make(map[pushAccountKey]pushJob),
+		wake:           make(chan struct{}, 1),
+		coalesceWindow: pushDefaultCoalesce,
+		baseBackoff:    pushDefaultBaseBackoff,
+		jobTimeout:     15 * time.Second,
 	}
 	dispatcher.wg.Add(1)
 	go dispatcher.run()
@@ -74,10 +117,36 @@ func (d *pushDispatcher) enqueue(userID string, generation int64, excludeDeviceI
 	if d == nil || d.notifier == nil || d.store == nil {
 		return
 	}
+	key := pushAccountKey{userID: userID, generation: generation}
+	d.mu.Lock()
+	if existing, ok := d.pending[key]; ok {
+		d.pending[key] = mergePushJobs(existing, excludeDeviceID, payload)
+	} else if len(d.pending) < pushMaxPendingAccounts {
+		d.pending[key] = pushJob{
+			userID: userID, generation: generation, excludeDeviceID: excludeDeviceID, payload: payload,
+		}
+	}
+	d.mu.Unlock()
 	select {
-	case d.jobs <- pushJob{userID: userID, generation: generation, excludeDeviceID: excludeDeviceID, payload: payload}:
+	case d.wake <- struct{}{}:
 	default:
 	}
+}
+
+func mergePushJobs(existing pushJob, excludeDeviceID string, incoming PushWakePayload) pushJob {
+	if incoming.LogEpoch > existing.payload.LogEpoch ||
+		(incoming.LogEpoch == existing.payload.LogEpoch && incoming.HeadSeq > existing.payload.HeadSeq) {
+		existing.payload.LogEpoch = incoming.LogEpoch
+		existing.payload.HeadSeq = incoming.HeadSeq
+	}
+	if incoming.Type != "" {
+		existing.payload.Type = incoming.Type
+	}
+	existing.payload.TimerChanged = existing.payload.TimerChanged || incoming.TimerChanged
+	if existing.excludeDeviceID != excludeDeviceID {
+		existing.excludeDeviceID = ""
+	}
+	return existing
 }
 
 func (d *pushDispatcher) close() {
@@ -94,54 +163,216 @@ func (d *pushDispatcher) run() {
 		select {
 		case <-d.ctx.Done():
 			return
-		case job := <-d.jobs:
-			d.dispatch(job)
+		case <-d.wake:
+			if !d.sleepContext(d.ctx, d.coalesceWindow) {
+				return
+			}
+			for _, job := range d.drainPending() {
+				d.dispatch(job)
+			}
 		}
 	}
 }
 
+func (d *pushDispatcher) drainPending() []pushJob {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	jobs := make([]pushJob, 0, len(d.pending))
+	for k, job := range d.pending {
+		jobs = append(jobs, job)
+		delete(d.pending, k)
+	}
+	return jobs
+}
+
+func (d *pushDispatcher) sleepContext(ctx context.Context, duration time.Duration) bool {
+	if duration <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
+	}
+}
+
 func (d *pushDispatcher) dispatch(job pushJob) {
-	ctx, cancel := context.WithTimeout(d.ctx, 10*time.Second)
+	timeout := d.jobTimeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(d.ctx, timeout)
 	defer cancel()
 	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID)
 	if err != nil || len(regs) == 0 {
 		return
 	}
 	for _, reg := range regs {
-		if err := d.notifier.SendWake(ctx, reg, job.payload); err != nil && d.logger != nil {
-			d.logger.Warn("silent wake push failed", "platform", reg.Platform, "error", err)
+		if ctx.Err() != nil {
+			return
+		}
+		d.deliverWithRetry(ctx, job, reg)
+	}
+}
+
+func (d *pushDispatcher) deliverWithRetry(ctx context.Context, job pushJob, reg store.PushRegistration) {
+	for attempt := 0; attempt < pushMaxAttempts; attempt++ {
+		if ctx.Err() != nil {
+			return
+		}
+		err := d.notifier.SendWake(ctx, reg, job.payload)
+		if err == nil {
+			return
+		}
+		if errors.Is(err, ErrPushRegistrationGone) {
+			d.removeDeadRegistration(ctx, job, reg)
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		var retryable *pushRetryableError
+		if !errors.As(err, &retryable) || attempt+1 >= pushMaxAttempts {
+			if d.logger != nil {
+				d.logger.Warn("silent wake push failed", "platform", reg.Platform, "error", err)
+			}
+			return
+		}
+		delay := retryable.retryAfter
+		if delay <= 0 {
+			delay = d.baseBackoff << attempt
+		}
+		if delay > pushMaxRetryAfter {
+			delay = pushMaxRetryAfter
+		}
+		if !d.sleepContext(ctx, delay) {
+			return
 		}
 	}
 }
 
-// httpPushNotifier sends silent wake pushes via configured FCM/APNs endpoints.
-// When neither endpoint is configured it acts as a safe no-op.
+func (d *pushDispatcher) removeDeadRegistration(ctx context.Context, job pushJob, reg store.PushRegistration) {
+	if err := d.store.DeletePushRegistrationIfTokenMatchesForGeneration(ctx, job.userID, job.generation, reg.DeviceID, reg.Token); err != nil && d.logger != nil {
+		d.logger.Warn("dead push registration cleanup failed", "platform", reg.Platform, "error", err)
+	}
+}
+
+// httpPushNotifier sends silent wake pushes via configured FCM/APNs/WebPush endpoints.
 type httpPushNotifier struct {
 	client              *http.Client
+	webPushClient       *http.Client
 	fcmEndpoint         string
-	fcmBearer           string
+	fcmTokens           tokenProvider
 	apnsEndpoint        string
 	apnsSandboxEndpoint string
-	apnsBearer          string
+	apnsTokens          tokenProvider
 	apnsTopic           string
+	webPush             *webPushVAPID
+}
+
+func (n *httpPushNotifier) WebPushPublicKey() string {
+	if n == nil || n.webPush == nil {
+		return ""
+	}
+	return n.webPush.publicB64
 }
 
 func newDefaultPushNotifier() PushNotifier {
+	client := newPushHTTPClient()
 	fcmURL := validateHTTPSPushEndpoint(os.Getenv("POMODOROUGH_FCM_ENDPOINT"))
 	apnsURL := strings.TrimRight(validateHTTPSPushEndpoint(os.Getenv("POMODOROUGH_APNS_ENDPOINT")), "/")
 	apnsSandboxURL := strings.TrimRight(validateHTTPSPushEndpoint(os.Getenv("POMODOROUGH_APNS_SANDBOX_ENDPOINT")), "/")
-	if fcmURL == "" && apnsURL == "" && apnsSandboxURL == "" {
+	fcmTokens := buildFCMTokenProvider(client)
+	apnsTokens := buildAPNsTokenProvider()
+	webPush := buildWebPushVAPID()
+	if fcmURL == "" && apnsURL == "" && apnsSandboxURL == "" && webPush == nil {
 		return nil
 	}
 	return &httpPushNotifier{
-		client:              newPushHTTPClient(),
+		client:              client,
+		webPushClient:       newPublicPushHTTPClient(),
 		fcmEndpoint:         fcmURL,
-		fcmBearer:           strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_BEARER")),
+		fcmTokens:           fcmTokens,
 		apnsEndpoint:        apnsURL,
 		apnsSandboxEndpoint: apnsSandboxURL,
-		apnsBearer:          strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_BEARER")),
+		apnsTokens:          apnsTokens,
 		apnsTopic:           strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_TOPIC")),
+		webPush:             webPush,
 	}
+}
+
+func newPublicPushHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 2 * time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		if err != nil || len(ips) == 0 {
+			return nil, errors.New("webpush endpoint DNS resolution failed")
+		}
+		for _, ip := range ips {
+			if !isPublicPushIP(ip) {
+				return nil, errors.New("refusing non-public webpush endpoint")
+			}
+		}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+	}
+	client := newPushHTTPClient()
+	client.Transport = transport
+	return client
+}
+
+func isPublicPushIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsValid() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() &&
+		!ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast() && !ip.IsUnspecified()
+}
+
+func buildAPNsTokenProvider() tokenProvider {
+	if pemBytes := readEnvOrFile("POMODOROUGH_APNS_KEY_PEM", "POMODOROUGH_APNS_KEY_PATH"); len(pemBytes) > 0 {
+		if provider, err := newAPNsTokenProvider(
+			pemBytes,
+			os.Getenv("POMODOROUGH_APNS_KEY_ID"),
+			os.Getenv("POMODOROUGH_APNS_TEAM_ID"),
+			nil,
+		); err == nil {
+			return provider
+		}
+	}
+	if bearer := strings.TrimSpace(os.Getenv("POMODOROUGH_APNS_BEARER")); bearer != "" {
+		return &staticTokenProvider{token: bearer}
+	}
+	return nil
+}
+
+func buildFCMTokenProvider(client *http.Client) tokenProvider {
+	if saJSON := readEnvOrFile("POMODOROUGH_FCM_SERVICE_ACCOUNT_JSON", "POMODOROUGH_FCM_SERVICE_ACCOUNT_PATH"); len(saJSON) > 0 {
+		if provider, err := newFCMTokenProvider(saJSON, client, nil); err == nil {
+			return provider
+		}
+	}
+	if bearer := strings.TrimSpace(os.Getenv("POMODOROUGH_FCM_BEARER")); bearer != "" {
+		return &staticTokenProvider{token: bearer}
+	}
+	return nil
+}
+
+func buildWebPushVAPID() *webPushVAPID {
+	rawKey := string(readEnvOrFile("POMODOROUGH_VAPID_PRIVATE_KEY", "POMODOROUGH_VAPID_PRIVATE_KEY_PATH"))
+	if strings.TrimSpace(rawKey) == "" {
+		return nil
+	}
+	vapid, err := newWebPushVAPID(rawKey, os.Getenv("POMODOROUGH_VAPID_SUBJECT"), nil)
+	if err != nil {
+		return nil
+	}
+	return vapid
 }
 
 func validateHTTPSPushEndpoint(raw string) string {
@@ -182,24 +413,24 @@ func sanitizeTransportError(platform string, err error) error {
 func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
 	switch reg.Platform {
 	case "fcm":
-		return n.sendFCM(ctx, reg, payload)
+		return n.sendFCM(ctx, reg, payload, true)
 	case "apns":
-		return n.sendAPNs(ctx, reg, payload)
+		return n.sendAPNs(ctx, reg, payload, true)
+	case "webpush":
+		return n.sendWebPush(ctx, reg, payload)
 	default:
 		return fmt.Errorf("unsupported push platform: %s", reg.Platform)
 	}
 }
 
-func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, payload PushWakePayload, allowRefresh bool) error {
 	if n.fcmEndpoint == "" {
 		return nil
 	}
 	body, err := json.Marshal(map[string]any{
 		"message": map[string]any{
-			"token": reg.Token,
-			"android": map[string]any{
-				"priority": "high",
-			},
+			"token":   reg.Token,
+			"android": map[string]any{"priority": "high"},
 			"data": map[string]string{
 				"type":         payload.Type,
 				"logEpoch":     fmt.Sprintf("%d", payload.LogEpoch),
@@ -216,21 +447,29 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if n.fcmBearer != "" {
-		req.Header.Set("Authorization", "Bearer "+n.fcmBearer)
+	if n.fcmTokens != nil {
+		token, err := n.fcmTokens.Token(ctx)
+		if err != nil {
+			return &pushRetryableError{err: err}
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return sanitizeTransportError("fcm", err)
+		return &pushRetryableError{err: sanitizeTransportError("fcm", err)}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("fcm push returned status %d", resp.StatusCode)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
+	if resp.StatusCode == http.StatusUnauthorized && allowRefresh && n.fcmTokens != nil {
+		n.fcmTokens.Invalidate()
+		return n.sendFCM(ctx, reg, payload, false)
 	}
-	return nil
+	return classifyFCMResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
 }
 
-func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload, allowRefresh bool) error {
 	endpoint := n.apnsEndpoint
 	if reg.Sandbox {
 		endpoint = n.apnsSandboxEndpoint
@@ -256,18 +495,148 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	if n.apnsTopic != "" {
 		req.Header.Set("apns-topic", n.apnsTopic)
 	}
-	if n.apnsBearer != "" {
-		req.Header.Set("Authorization", "bearer "+n.apnsBearer)
+	if n.apnsTokens != nil {
+		token, err := n.apnsTokens.Token(ctx)
+		if err != nil {
+			return &pushRetryableError{err: err}
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "bearer "+token)
+		}
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return sanitizeTransportError("apns", err)
+		return &pushRetryableError{err: sanitizeTransportError("apns", err)}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("apns push returned status %d", resp.StatusCode)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
+	if resp.StatusCode == http.StatusUnauthorized && allowRefresh && n.apnsTokens != nil {
+		n.apnsTokens.Invalidate()
+		return n.sendAPNs(ctx, reg, payload, false)
 	}
-	return nil
+	return classifyAPNsResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+}
+
+func (n *httpPushNotifier) sendWebPush(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+	if n.webPush == nil {
+		return nil
+	}
+	var sub store.WebPushSubscription
+	if err := json.Unmarshal([]byte(reg.Token), &sub); err != nil {
+		return fmt.Errorf("%w: malformed webpush subscription", ErrPushRegistrationGone)
+	}
+	uaPub, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(sub.Keys.P256dh, "="))
+	if err != nil {
+		return fmt.Errorf("%w: invalid webpush p256dh", ErrPushRegistrationGone)
+	}
+	authSecret, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(sub.Keys.Auth, "="))
+	if err != nil {
+		return fmt.Errorf("%w: invalid webpush auth", ErrPushRegistrationGone)
+	}
+	plaintext, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	encrypted, err := encryptWebPushPayload(plaintext, uaPub, authSecret)
+	if err != nil {
+		return err
+	}
+	authHeader, err := n.webPush.authorizationHeader(sub.Endpoint)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.Endpoint, bytes.NewReader(encrypted))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", authHeader)
+	req.Header.Set("Content-Encoding", "aes128gcm")
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("TTL", "300")
+	req.Header.Set("Urgency", "high")
+	httpClient := n.webPushClient
+	if httpClient == nil {
+		httpClient = n.client
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return &pushRetryableError{err: sanitizeTransportError("webpush", err)}
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4*1024))
+	return classifyWebPushResponse(resp.StatusCode, resp.Header.Get("Retry-After"))
+}
+
+func classifyAPNsResponse(status int, retryAfter string, body []byte) error {
+	if status < 300 {
+		return nil
+	}
+	if status == http.StatusGone {
+		return fmt.Errorf("%w: apns status 410", ErrPushRegistrationGone)
+	}
+	if status == http.StatusBadRequest {
+		var payload struct {
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(body, &payload) == nil &&
+			(payload.Reason == "BadDeviceToken" || payload.Reason == "Unregistered" || payload.Reason == "DeviceTokenNotForTopic") {
+			return fmt.Errorf("%w: apns %s", ErrPushRegistrationGone, payload.Reason)
+		}
+	}
+	if status == http.StatusTooManyRequests || status >= 500 {
+		return &pushRetryableError{
+			err:        fmt.Errorf("apns push returned status %d", status),
+			retryAfter: parseRetryAfterHeader(retryAfter),
+		}
+	}
+	return fmt.Errorf("apns push returned status %d", status)
+}
+
+func classifyFCMResponse(status int, retryAfter string, body []byte) error {
+	if status < 300 {
+		return nil
+	}
+	if status == http.StatusNotFound || status == http.StatusGone {
+		return fmt.Errorf("%w: fcm status %d", ErrPushRegistrationGone, status)
+	}
+	if status == http.StatusBadRequest &&
+		(bytes.Contains(body, []byte("UNREGISTERED")) || bytes.Contains(body, []byte("not a valid FCM registration token"))) {
+		return fmt.Errorf("%w: fcm rejected invalid token", ErrPushRegistrationGone)
+	}
+	if status == http.StatusTooManyRequests || status >= 500 {
+		return &pushRetryableError{
+			err:        fmt.Errorf("fcm push returned status %d", status),
+			retryAfter: parseRetryAfterHeader(retryAfter),
+		}
+	}
+	return fmt.Errorf("fcm push returned status %d", status)
+}
+
+func classifyWebPushResponse(status int, retryAfter string) error {
+	if status < 300 {
+		return nil
+	}
+	if status == http.StatusNotFound || status == http.StatusGone {
+		return fmt.Errorf("%w: webpush status %d", ErrPushRegistrationGone, status)
+	}
+	if status == http.StatusTooManyRequests || status >= 500 {
+		return &pushRetryableError{
+			err:        fmt.Errorf("webpush returned status %d", status),
+			retryAfter: parseRetryAfterHeader(retryAfter),
+		}
+	}
+	return fmt.Errorf("webpush returned status %d", status)
+}
+
+func parseRetryAfterHeader(raw string) time.Duration {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0
+	}
+	if seconds, err := strconv.Atoi(trimmed); err == nil && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	return 0
 }
 
 func (s *Server) SetPushNotifier(notifier PushNotifier) {
@@ -275,6 +644,18 @@ func (s *Server) SetPushNotifier(notifier PushNotifier) {
 		s.push.close()
 	}
 	s.push = newPushDispatcher(s.store, notifier, s.logger)
+}
+
+func (s *Server) handlePushConfig(w http.ResponseWriter, r *http.Request, _ principal) {
+	var pubKey any
+	if s.push != nil {
+		if provider, ok := s.push.notifier.(webPushKeyProvider); ok {
+			if key := provider.WebPushPublicKey(); key != "" {
+				pubKey = key
+			}
+		}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"webPushPublicKey": pubKey})
 }
 
 func (s *Server) handleRegisterPush(w http.ResponseWriter, r *http.Request, identity principal) {

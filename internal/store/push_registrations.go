@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/ecdh"
 	"database/sql"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -77,6 +81,27 @@ func (s *Store) DeletePushRegistrationForGeneration(
 	return err
 }
 
+func (s *Store) DeletePushRegistrationIfTokenMatchesForGeneration(
+	ctx context.Context,
+	userID string,
+	generation int64,
+	deviceID string,
+	token string,
+) error {
+	if len(deviceID) < 1 || len(deviceID) > 128 || strings.TrimSpace(deviceID) != deviceID {
+		return fmt.Errorf("%w: invalid deviceId", ErrInvalidPushRegistration)
+	}
+	_, err := withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (struct{}, error) {
+		_, execErr := db.ExecContext(
+			ctx,
+			`DELETE FROM push_registrations WHERE device_id = ? AND push_token = ?`,
+			deviceID, token,
+		)
+		return struct{}{}, execErr
+	})
+	return err
+}
+
 func (s *Store) ListPushRegistrationsForGeneration(
 	ctx context.Context,
 	userID string,
@@ -116,7 +141,7 @@ func validatePushRegistration(reg PushRegistration) error {
 	if len(reg.DeviceID) < 1 || len(reg.DeviceID) > 128 || strings.TrimSpace(reg.DeviceID) != reg.DeviceID {
 		return fmt.Errorf("%w: invalid deviceId", ErrInvalidPushRegistration)
 	}
-	if reg.Platform != "apns" && reg.Platform != "fcm" {
+	if reg.Platform != "apns" && reg.Platform != "fcm" && reg.Platform != "webpush" {
 		return fmt.Errorf("%w: unsupported push platform", ErrInvalidPushRegistration)
 	}
 	if len(reg.Token) < 16 || len(reg.Token) > 4096 || strings.TrimSpace(reg.Token) != reg.Token {
@@ -125,7 +150,46 @@ func validatePushRegistration(reg PushRegistration) error {
 	if reg.Platform == "apns" && !isHexToken(reg.Token) {
 		return fmt.Errorf("%w: invalid apns device token", ErrInvalidPushRegistration)
 	}
+	if reg.Platform == "webpush" {
+		return validateWebPushSubscription(reg.Token)
+	}
 	return nil
+}
+
+type WebPushSubscription struct {
+	Endpoint string `json:"endpoint"`
+	Keys     struct {
+		P256dh string `json:"p256dh"`
+		Auth   string `json:"auth"`
+	} `json:"keys"`
+}
+
+func validateWebPushSubscription(raw string) error {
+	var sub WebPushSubscription
+	if err := json.Unmarshal([]byte(raw), &sub); err != nil {
+		return fmt.Errorf("%w: invalid webpush subscription json", ErrInvalidPushRegistration)
+	}
+	parsed, err := url.Parse(strings.TrimSpace(sub.Endpoint))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
+		return fmt.Errorf("%w: invalid webpush endpoint", ErrInvalidPushRegistration)
+	}
+	pubBytes, err := decodeBase64URLRaw(sub.Keys.P256dh)
+	if err != nil || len(pubBytes) != 65 {
+		return fmt.Errorf("%w: invalid webpush p256dh key", ErrInvalidPushRegistration)
+	}
+	if _, err := ecdh.P256().NewPublicKey(pubBytes); err != nil {
+		return fmt.Errorf("%w: invalid webpush p256dh point", ErrInvalidPushRegistration)
+	}
+	authBytes, err := decodeBase64URLRaw(sub.Keys.Auth)
+	if err != nil || len(authBytes) != 16 {
+		return fmt.Errorf("%w: invalid webpush auth secret", ErrInvalidPushRegistration)
+	}
+	return nil
+}
+
+func decodeBase64URLRaw(value string) ([]byte, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(value), "=")
+	return base64.RawURLEncoding.DecodeString(trimmed)
 }
 
 func isHexToken(token string) bool {
