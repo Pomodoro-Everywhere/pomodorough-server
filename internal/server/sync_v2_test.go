@@ -53,6 +53,32 @@ func TestSyncV2StreamFollowsWritesAndEmptyReset(t *testing.T) {
 	check(`{"logEpoch":2,"headSeq":0}`)
 }
 
+func TestSyncV2HTTPFingerprintArrivesAfterTheBackgroundReplay(t *testing.T) {
+	fixture := newServerFixture(t)
+	first := postSyncV2Bearer(t, fixture.handler, fixture.accessToken, "/api/v2/sync", store.SyncV2Request{
+		DeviceID: fixture.deviceID, IncludeFingerprint: true, Push: []store.SyncV2Event{{
+			ID: "fingerprint-event", DeviceID: fixture.deviceID, OriginSeq: 1, AtMs: time.Now().UnixMilli(),
+			Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`),
+		}},
+	})
+	if first.HeadSeq != 1 || first.Fingerprint != "" {
+		t.Fatalf("first page: head = %d, fingerprint = %q", first.HeadSeq, first.Fingerprint)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		idle := postSyncV2Bearer(t, fixture.handler, fixture.accessToken, "/api/v2/sync", store.SyncV2Request{
+			DeviceID: fixture.deviceID, AfterSeq: 1, IncludeFingerprint: true,
+		})
+		if idle.Fingerprint != "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no fingerprint after the background replay")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestSyncV2HTTPDeltaAndResetEndpoints(t *testing.T) {
 	fixture := newServerFixture(t)
 	deviceA := fixture.deviceID

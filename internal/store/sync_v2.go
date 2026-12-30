@@ -74,13 +74,15 @@ type SyncV2Result struct {
 	Changed         bool            `json:"-"`
 	NeedsCompaction bool            `json:"-"`
 	HasTimerChange  bool            `json:"-"`
+	// NeedsFingerprint asks the caller to schedule
+	// RefreshSyncV2FingerprintForGeneration. This response omits the value.
+	NeedsFingerprint bool `json:"-"`
 }
 
 type syncLogStateRow struct {
 	logEpoch      int64
 	compactedSeq  int64
 	compactedAtMs int64
-	snapshotJSON  sql.NullString
 }
 
 func (s *Store) SyncV2ForGeneration(
@@ -92,7 +94,8 @@ func (s *Store) SyncV2ForGeneration(
 ) (SyncV2Result, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (SyncV2Result, error) {
 		return withAccountSharedCoreSession(ctx, func(sessionCtx context.Context) (SyncV2Result, error) {
-			return s.syncV2Locked(sessionCtx, db, request, now, defaultCompactionPolicy())
+			account := syncV2Account{userID: userID, generation: generation, heads: s.syncHeads}
+			return syncV2Locked(sessionCtx, db, account, request, now, defaultCompactionPolicy())
 		})
 	})
 }
@@ -111,9 +114,10 @@ func (s *Store) ResetSyncV2ForGeneration(
 	})
 }
 
-func (s *Store) syncV2Locked(
+func syncV2Locked(
 	ctx context.Context,
 	db *sql.DB,
+	account syncV2Account,
 	request SyncV2Request,
 	now time.Time,
 	policy CompactionPolicy,
@@ -127,22 +131,13 @@ func (s *Store) syncV2Locked(
 	if err != nil {
 		return SyncV2Result{}, err
 	}
-	result, err := executeSyncV2Tx(ctx, db, request, prepared, nowMs, policy)
-	if err != nil {
-		return SyncV2Result{}, err
-	}
-	if request.IncludeFingerprint && !result.HasMore {
-		// Fingerprint is optional telemetry after commit; never fail a committed sync or drop side effects.
-		if fp, fpErr := computeSyncV2Fingerprint(ctx, db, nowMs); fpErr == nil {
-			result.Fingerprint = fp
-		}
-	}
-	return result, nil
+	return executeSyncV2Tx(ctx, db, account, request, prepared, nowMs, policy)
 }
 
 func executeSyncV2Tx(
 	ctx context.Context,
 	db *sql.DB,
+	account syncV2Account,
 	request SyncV2Request,
 	prepared []prevalidatedSyncV2Event,
 	nowMs int64,
@@ -163,16 +158,25 @@ func executeSyncV2Tx(
 	if err != nil {
 		return SyncV2Result{}, err
 	}
-	acks, changed, timerChanged, needsCompact, err := ingestSyncV2InTx(ctx, tx, state, request, prepared, nowMs, policy)
+	compactedClock, err := account.compactedClock(ctx, tx, state)
 	if err != nil {
 		return SyncV2Result{}, err
 	}
-	result, err := buildSyncV2Result(ctx, tx, state, request, acks, changed, nowMs)
+	acks, changed, timerChanged, needsCompact, err := ingestSyncV2InTx(ctx, tx, state, compactedClock, request, prepared, nowMs, policy)
+	if err != nil {
+		return SyncV2Result{}, err
+	}
+	result, err := buildSyncV2Result(ctx, tx, state, compactedClock, request, acks, changed, nowMs)
 	if err != nil {
 		return SyncV2Result{}, err
 	}
 	result.NeedsCompaction = needsCompact
 	result.HasTimerChange = timerChanged
+	if request.IncludeFingerprint && !result.HasMore {
+		version := syncV2HeadVersion{log: account.logVersion(state), headSeq: result.HeadSeq}
+		fingerprint, known := account.heads.fingerprints.get(account.userID, version)
+		result.Fingerprint, result.NeedsFingerprint = fingerprint, !known
+	}
 	if err := tx.Commit(); err != nil {
 		return SyncV2Result{}, fmt.Errorf("commit sync v2: %w", err)
 	}
@@ -183,6 +187,7 @@ func ingestSyncV2InTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	state syncLogStateRow,
+	compactedClock map[string]int64,
 	request SyncV2Request,
 	prepared []prevalidatedSyncV2Event,
 	nowMs int64,
@@ -191,7 +196,7 @@ func ingestSyncV2InTx(
 	if request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch {
 		return rejectPushedForEpochMismatch(request.Push), false, false, false, nil
 	}
-	acks, changed, timerChanged, err := appendSyncV2Events(ctx, tx, state, request.Push, prepared)
+	acks, changed, timerChanged, err := appendSyncV2Events(ctx, tx, compactedClock, request.Push, prepared)
 	if err != nil {
 		return nil, false, false, false, err
 	}
@@ -257,7 +262,7 @@ func executeSyncV2ResetTx(
 	if err := clearSyncLogForReset(ctx, tx, nextEpoch); err != nil {
 		return SyncV2Result{}, err
 	}
-	acks, _, timerChanged, err := appendSyncV2Events(ctx, tx, syncLogStateRow{logEpoch: nextEpoch}, request.Push, prepared)
+	acks, _, timerChanged, err := appendSyncV2Events(ctx, tx, nil, request.Push, prepared)
 	if err != nil {
 		return SyncV2Result{}, err
 	}
@@ -369,19 +374,29 @@ func readSyncLogState(ctx context.Context, tx *sql.Tx) (syncLogStateRow, error) 
 	var row syncLogStateRow
 	err := tx.QueryRowContext(
 		ctx,
-		`SELECT log_epoch, compacted_seq, compacted_at_ms, snapshot_json FROM sync_log_state WHERE singleton = 1`,
-	).Scan(&row.logEpoch, &row.compactedSeq, &row.compactedAtMs, &row.snapshotJSON)
+		`SELECT log_epoch, compacted_seq, compacted_at_ms FROM sync_log_state WHERE singleton = 1`,
+	).Scan(&row.logEpoch, &row.compactedSeq, &row.compactedAtMs)
 	return row, err
+}
+
+// readSyncSnapshot is separate from readSyncLogState because the snapshot can
+// hold megabytes and most requests do not need it.
+func readSyncSnapshot(ctx context.Context, tx *sql.Tx) (json.RawMessage, error) {
+	var snapshot sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT snapshot_json FROM sync_log_state WHERE singleton = 1`).Scan(&snapshot)
+	if err != nil || snapshot.String == "" {
+		return nil, err
+	}
+	return json.RawMessage(snapshot.String), nil
 }
 
 func appendSyncV2Events(
 	ctx context.Context,
 	tx *sql.Tx,
-	state syncLogStateRow,
+	compactedClock map[string]int64,
 	events []SyncV2Event,
 	prepared []prevalidatedSyncV2Event,
 ) ([]SyncV2Ack, bool, bool, error) {
-	compactedClock := compactedVectorClock(state.snapshotJSON)
 	acks := make([]SyncV2Ack, 0, len(events))
 	changed, timerChanged := false, false
 	for i, ev := range events {
@@ -502,6 +517,7 @@ func buildSyncV2Result(
 	ctx context.Context,
 	tx *sql.Tx,
 	state syncLogStateRow,
+	compactedClock map[string]int64,
 	request SyncV2Request,
 	acks []SyncV2Ack,
 	changed bool,
@@ -513,7 +529,7 @@ func buildSyncV2Result(
 	}
 	limit := normalizeSyncV2Limit(request.Limit)
 	reset := request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch
-	originHead, err := readDeviceOriginHead(ctx, tx, request.DeviceID, compactedVectorClock(state.snapshotJSON))
+	originHead, err := readDeviceOriginHead(ctx, tx, request.DeviceID, compactedClock)
 	if err != nil {
 		return SyncV2Result{}, err
 	}
@@ -534,45 +550,6 @@ func buildSyncV2Result(
 		CompactedSeq: state.compactedSeq,
 		HasMore:      hasMore, Snapshot: snapshot, Acks: acks, Events: events, Changed: changed,
 	}, nil
-}
-
-func computeSyncV2Fingerprint(ctx context.Context, db *sql.DB, nowMs int64) (string, error) {
-	var snapshotJSON sql.NullString
-	err := db.QueryRowContext(ctx, `SELECT snapshot_json FROM sync_log_state WHERE singleton = 1`).Scan(&snapshotJSON)
-	if err != nil {
-		return "", err
-	}
-	rows, err := db.QueryContext(
-		ctx,
-		`SELECT seq, id, device_id, origin_seq, at_ms, action_json FROM sync_events ORDER BY seq ASC`,
-	)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	events := make([]SyncV2Event, 0)
-	for rows.Next() {
-		var ev SyncV2Event
-		var actionStr string
-		if err := rows.Scan(&ev.Seq, &ev.ID, &ev.DeviceID, &ev.OriginSeq, &ev.AtMs, &actionStr); err != nil {
-			return "", err
-		}
-		ev.Action = json.RawMessage(actionStr)
-		events = append(events, ev)
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	payload := map[string]any{"includeFingerprint": true, "events": events, "nowMs": nowMs}
-	if snapshotJSON.Valid && snapshotJSON.String != "" {
-		payload["snapshot"] = json.RawMessage(snapshotJSON.String)
-	}
-	var out map[string]any
-	if err := callAccountSharedCore(ctx, "eventLog.reduce.v1", payload, &out); err != nil {
-		return "", err
-	}
-	fp, _ := out["fingerprint"].(string)
-	return fp, nil
 }
 
 func normalizeSyncV2Limit(limit int) int {
@@ -596,8 +573,8 @@ func loadSyncV2Delta(
 	var err error
 	if needsSnapshot {
 		baseSeq = state.compactedSeq
-		if state.snapshotJSON.Valid {
-			snapshot = json.RawMessage(state.snapshotJSON.String)
+		if snapshot, err = readSyncSnapshot(ctx, tx); err != nil {
+			return 0, nil, nil, 0, false, err
 		}
 		retained, err = querySyncEventsUpTo(ctx, tx, baseSeq)
 		if err != nil {
@@ -672,17 +649,4 @@ func updateDeviceCursor(ctx context.Context, tx *sql.Tx, deviceID string, synced
 		deviceID, syncedSeq, nowMs,
 	)
 	return err
-}
-
-func compactedVectorClock(snapshotJSON sql.NullString) map[string]int64 {
-	if !snapshotJSON.Valid || snapshotJSON.String == "" {
-		return nil
-	}
-	var envelope struct {
-		VectorClock map[string]int64 `json:"vectorClock"`
-	}
-	if err := json.Unmarshal([]byte(snapshotJSON.String), &envelope); err != nil {
-		return nil
-	}
-	return envelope.VectorClock
 }

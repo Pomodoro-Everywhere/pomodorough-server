@@ -37,8 +37,8 @@ func TestSyncV2ClockSkewCodeAndAlwaysOriginHead(t *testing.T) {
 	if res.Acks[0].Status != "accepted" || res.Acks[1].Status != "rejected" || res.Acks[1].Code != "clock_skew" {
 		t.Fatalf("unexpected acks: %+v", res.Acks)
 	}
-	if res.Fingerprint == "" {
-		t.Fatalf("expected projection fingerprint when includeFingerprint=true and !hasMore")
+	if res.Fingerprint != "" || !res.NeedsFingerprint {
+		t.Fatalf("first sync fingerprint = %q, needs refresh = %t; want a background refresh", res.Fingerprint, res.NeedsFingerprint)
 	}
 }
 

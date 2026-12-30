@@ -51,6 +51,7 @@ type Store struct {
 	locksMu           sync.Mutex
 	locks             map[string]*userLock
 	cache             *accountProjectionCache
+	syncHeads         *syncV2HeadCache
 	replaceEpoch      atomic.Uint64
 }
 
@@ -85,6 +86,7 @@ func NewWithDeletionLedger(dataDir, deletionLedgerDir string) (*Store, error) {
 		deletionLedgerDir: deletionLedgerDir,
 		locks:             make(map[string]*userLock),
 		cache:             newAccountProjectionCache(),
+		syncHeads:         newSyncV2HeadCache(),
 	}
 	if err := registerAccountLedger(usersDir, deletionLedgerDir); err != nil {
 		return nil, err
