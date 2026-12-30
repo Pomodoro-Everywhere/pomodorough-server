@@ -84,7 +84,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		hub:                     newRevisionHub(),
 		compaction:              newCompactionWorker(userStore, logger),
 		fingerprints:            newFingerprintWorker(userStore, logger),
-		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(), logger),
+		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(logger), logger),
 		streamKeepaliveInterval: 20 * time.Second,
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),
 		clientIPs:               clientIPs,
@@ -158,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v2/sync/divergence", s.requireMutation(s.handleSyncV2Divergence))
 	mux.Handle("GET /api/v2/sync/segments", s.requireAuth(s.handleListSyncV2Segments))
 	mux.Handle("GET /api/v2/sync/segments/{segmentId}", s.requireAuth(s.handleGetSyncV2Segment))
+	mux.Handle("GET /api/v2/push/config", s.requireAuth(s.handlePushConfig))
 	mux.Handle("POST /api/v2/push/register", s.requireMutation(s.handleRegisterPush))
 	mux.Handle("DELETE /api/v2/push/register", s.requireMutation(s.handleUnregisterPush))
 	mux.Handle("GET /api/v1/bootstrap", s.requireAuth(s.handleBootstrap))

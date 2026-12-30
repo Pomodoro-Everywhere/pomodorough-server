@@ -201,6 +201,7 @@ var incrementalMigrations = []schemaMigration{
 	}},
 	{version: 14, statements: syncV2ResilienceStatements()},
 	{version: 15, statements: syncV2HistorySegmentStatements()},
+	{version: 16, statements: webPushRegistrationStatements()},
 }
 
 func syncV2HistorySegmentStatements() []string {
@@ -215,6 +216,22 @@ func syncV2HistorySegmentStatements() []string {
 			body_json TEXT NOT NULL CHECK (length(body_json) >= 2)
 		) STRICT`,
 		`CREATE INDEX IF NOT EXISTS sync_history_segments_month_idx ON sync_history_segments(month, segment_id)`,
+	}
+}
+
+func webPushRegistrationStatements() []string {
+	return []string{
+		`CREATE TABLE push_registrations_v16 (
+			device_id TEXT PRIMARY KEY CHECK (length(device_id) BETWEEN 1 AND 128),
+			platform TEXT NOT NULL CHECK (platform IN ('apns', 'fcm', 'webpush')),
+			push_token TEXT NOT NULL CHECK (length(push_token) BETWEEN 16 AND 4096),
+			sandbox INTEGER NOT NULL DEFAULT 0 CHECK (sandbox IN (0, 1)),
+			updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 1 AND 9007199254740991)
+		) STRICT`,
+		`INSERT INTO push_registrations_v16(device_id, platform, push_token, sandbox, updated_at_ms)
+		 SELECT device_id, platform, push_token, sandbox, updated_at_ms FROM push_registrations`,
+		`DROP TABLE push_registrations`,
+		`ALTER TABLE push_registrations_v16 RENAME TO push_registrations`,
 	}
 }
 
