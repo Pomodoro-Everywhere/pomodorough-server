@@ -67,6 +67,22 @@ func TestStreamConcurrentLimitReturns429(t *testing.T) {
 	}
 }
 
+func TestStreamAllowsFiveConcurrentDevicesByDefault(t *testing.T) {
+	t.Parallel()
+	fixture := newServerFixture(t)
+	releases := make([]func(), 0, 5)
+	for index := 0; index < 5; index++ {
+		release, allowed := fixture.application.streamLimiter.acquire(fixture.userID)
+		if !allowed {
+			t.Fatalf("device %d stream was rate-limited by default limit", index+1)
+		}
+		releases = append(releases, release)
+	}
+	for _, release := range releases {
+		release()
+	}
+}
+
 func TestClientIPDefaultsToDirectPeer(t *testing.T) {
 	t.Parallel()
 	request := httptest.NewRequest(http.MethodGet, "https://example.test", nil)
