@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -469,6 +470,78 @@ func TestDeadRegistrationCleanupPreservesRotatedToken(t *testing.T) {
 	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now())
 	if err != nil || len(regs) != 1 || regs[0].Token != tok2 {
 		t.Fatalf("expected rotated token %s to survive stale cleanup, got %+v err=%v", tok2, regs, err)
+	}
+}
+
+// signInPushDevice gives the device a live session, so that the server can tell
+// when it signs out.
+func signInPushDevice(t *testing.T, fixture serverFixture, deviceID, registration string) {
+	t.Helper()
+	ctx, now := context.Background(), time.Now()
+	db, err := fixture.application.store.OpenExistingUser(ctx, fixture.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.CreateSession(ctx, db, store.Session{
+		ID: "session-" + deviceID, Kind: "native", DeviceID: deviceID, Platform: "android", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	}, []store.TokenRecord{{Hash: sha256.Sum256([]byte(deviceID)), Kind: "access", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}}); err != nil {
+		t.Fatalf("sign in %s: %v", deviceID, err)
+	}
+	if err := fixture.application.store.UpsertPushRegistrationForGeneration(ctx, fixture.userID, 1, store.PushRegistration{
+		DeviceID: deviceID, Platform: "fcm", Token: registration,
+	}, now); err != nil {
+		t.Fatalf("register %s: %v", deviceID, err)
+	}
+}
+
+func TestPushDeliveryStopsWhenDevicesSignOutDuringTheJob(t *testing.T) {
+	fixture := newServerFixture(t)
+	devices := []string{"dev-first-1", "dev-second-1"}
+	for _, device := range devices {
+		signInPushDevice(t, fixture, device, "sign-out-registration-"+device)
+	}
+	var woken []string
+	notifier := &funcPushNotifier{fn: func(ctx context.Context, reg store.PushRegistration, _ PushWakePayload) error {
+		woken = append(woken, reg.DeviceID)
+		for _, device := range devices {
+			if err := fixture.application.store.RevokeSessionForGeneration(ctx, fixture.userID, 1, "session-"+device, time.Now()); err != nil {
+				t.Errorf("sign out %s: %v", device, err)
+			}
+		}
+		return &pushRetryableError{err: errors.New("503"), retryAfter: time.Millisecond}
+	}}
+	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
+	defer dispatcher.close()
+
+	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
+	if len(woken) != 1 {
+		t.Fatalf("woken devices = %v, want only the delivery that started before the sign-out", woken)
+	}
+}
+
+func TestPushRetryUsesTheCurrentRegistration(t *testing.T) {
+	fixture := newServerFixture(t)
+	signInPushDevice(t, fixture, "dev-rotate-1", "registration-before-rotation")
+	var used []string
+	notifier := &funcPushNotifier{fn: func(ctx context.Context, reg store.PushRegistration, _ PushWakePayload) error {
+		used = append(used, reg.Token)
+		if len(used) > 1 {
+			return nil
+		}
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(ctx, fixture.userID, 1, store.PushRegistration{
+			DeviceID: reg.DeviceID, Platform: "fcm", Token: "registration-after-rotation",
+		}, time.Now()); err != nil {
+			t.Errorf("rotate: %v", err)
+		}
+		return &pushRetryableError{err: errors.New("503"), retryAfter: time.Millisecond}
+	}}
+	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
+	defer dispatcher.close()
+
+	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
+	if want := []string{"registration-before-rotation", "registration-after-rotation"}; !slices.Equal(used, want) {
+		t.Fatalf("registrations used = %v, want %v", used, want)
 	}
 }
 

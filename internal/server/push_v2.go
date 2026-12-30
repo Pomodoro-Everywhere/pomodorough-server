@@ -248,8 +248,16 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 	}
 }
 
-func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, reg store.PushRegistration, attempt int) (time.Duration, bool) {
-	err := d.notifier.SendWake(ctx, reg, job.payload)
+func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, listed store.PushRegistration, attempt int) (time.Duration, bool) {
+	// The device can sign out or rotate its registration while the job waits.
+	reg, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, listed.DeviceID, time.Now())
+	if err != nil && ctx.Err() == nil && d.logger != nil {
+		d.logger.Warn("push registration check failed", "platform", listed.Platform, "error", err)
+	}
+	if err != nil || !live {
+		return 0, false
+	}
+	err = d.notifier.SendWake(ctx, reg, job.payload)
 	if err == nil {
 		return 0, false
 	}
