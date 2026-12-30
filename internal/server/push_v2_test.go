@@ -12,17 +12,20 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -203,12 +206,9 @@ func TestFCMTokenProviderExchangesCachesAndRefreshesOn401(t *testing.T) {
 		fcmEndpoint: fcmSrv.URL,
 		fcmTokens:   provider,
 	}
-	err = notifier.SendWake(context.Background(), store.PushRegistration{
+	dispatchPushTo(t, newServerFixture(t), notifier, store.PushRegistration{
 		DeviceID: "dev-android-1", Platform: "fcm", Token: "valid-fcm-token-1234567890",
-	}, PushWakePayload{Type: "sync_v2_wake", LogEpoch: 1, HeadSeq: 7, TimerChanged: true})
-	if err != nil {
-		t.Fatalf("SendWake after 401 refresh: %v", err)
-	}
+	})
 	if tokenCalls.Load() != 2 || fcmCalls.Load() != 2 {
 		t.Fatalf("expected 2 oauth calls and 2 fcm calls, got %d/%d", tokenCalls.Load(), fcmCalls.Load())
 	}
@@ -250,7 +250,7 @@ func TestWebPushEncryptsRFC8291AndSignsVAPID(t *testing.T) {
 	want := PushWakePayload{Type: "sync_v2_wake", LogEpoch: 2, HeadSeq: 42, TimerChanged: true}
 	if err := notifier.SendWake(context.Background(), store.PushRegistration{
 		DeviceID: "dev-pwa-1", Platform: "webpush", Token: string(subJSON),
-	}, want); err != nil {
+	}, "", want); err != nil {
 		t.Fatalf("sendWebPush: %v", err)
 	}
 	if !strings.HasPrefix(gotAuth, "vapid t=") {
@@ -278,7 +278,11 @@ type scriptedPushNotifier struct {
 	done chan struct{}
 }
 
-func (n *scriptedPushNotifier) SendWake(_ context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *scriptedPushNotifier) PrepareWake(context.Context, string) (pushCredential, error) {
+	return "", nil
+}
+
+func (n *scriptedPushNotifier) SendWake(_ context.Context, reg store.PushRegistration, _ pushCredential, payload PushWakePayload) error {
 	n.mu.Lock()
 	n.calls = append(n.calls, struct {
 		deviceID string
@@ -346,13 +350,13 @@ func TestPushDispatcherCoalescesRetriesAndDeletesDeadRegistrations(t *testing.T)
 	// Allow dead-registration delete to complete.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "")
+		regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now)
 		if err == nil && len(regs) == 1 && regs[0].DeviceID == "dev-live-1" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "")
+	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now)
 	if err != nil || len(regs) != 1 || regs[0].DeviceID != "dev-live-1" {
 		t.Fatalf("expected dead registration removed and live kept, got %+v err=%v", regs, err)
 	}
@@ -466,9 +470,377 @@ func TestDeadRegistrationCleanupPreservesRotatedToken(t *testing.T) {
 
 	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
 	<-rotated
-	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "")
+	regs, err := fixture.application.store.ListPushRegistrationsForGeneration(ctx, fixture.userID, 1, "", time.Now)
 	if err != nil || len(regs) != 1 || regs[0].Token != tok2 {
 		t.Fatalf("expected rotated token %s to survive stale cleanup, got %+v err=%v", tok2, regs, err)
+	}
+}
+
+// signInPushDevice gives the device a live session, so that the server can tell
+// when it signs out.
+func signInPushDevice(t *testing.T, fixture serverFixture, deviceID, registration string) {
+	t.Helper()
+	ctx, now := context.Background(), time.Now()
+	db, err := fixture.application.store.OpenExistingUser(ctx, fixture.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.CreateSession(ctx, db, store.Session{
+		ID: "session-" + deviceID, Kind: "native", DeviceID: deviceID, Platform: "android", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	}, []store.TokenRecord{{Hash: sha256.Sum256([]byte(deviceID)), Kind: "access", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}}); err != nil {
+		t.Fatalf("sign in %s: %v", deviceID, err)
+	}
+	if err := fixture.application.store.UpsertPushRegistrationForGeneration(ctx, fixture.userID, 1, store.PushRegistration{
+		DeviceID: deviceID, Platform: "fcm", Token: registration,
+	}, now); err != nil {
+		t.Fatalf("register %s: %v", deviceID, err)
+	}
+}
+
+func TestPushDeliveryStopsWhenDevicesSignOutDuringTheJob(t *testing.T) {
+	fixture := newServerFixture(t)
+	devices := []string{"dev-first-1", "dev-second-1"}
+	for _, device := range devices {
+		signInPushDevice(t, fixture, device, "sign-out-registration-"+device)
+	}
+	var woken []string
+	notifier := &funcPushNotifier{fn: func(ctx context.Context, reg store.PushRegistration, _ PushWakePayload) error {
+		woken = append(woken, reg.DeviceID)
+		for _, device := range devices {
+			if err := fixture.application.store.RevokeSessionForGeneration(ctx, fixture.userID, 1, "session-"+device, time.Now()); err != nil {
+				t.Errorf("sign out %s: %v", device, err)
+			}
+		}
+		return &pushRetryableError{err: errors.New("503"), retryAfter: time.Millisecond}
+	}}
+	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
+	defer dispatcher.close()
+
+	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
+	if len(woken) != 1 {
+		t.Fatalf("woken devices = %v, want only the delivery that started before the sign-out", woken)
+	}
+}
+
+// dispatchPushTo registers one device and delivers one wake to it.
+func dispatchPushTo(t *testing.T, fixture serverFixture, notifier PushNotifier, reg store.PushRegistration) {
+	t.Helper()
+	if err := fixture.application.store.UpsertPushRegistrationForGeneration(context.Background(), fixture.userID, 1, reg, time.Now()); err != nil {
+		t.Fatalf("register %s: %v", reg.DeviceID, err)
+	}
+	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
+	defer dispatcher.close()
+	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 7}})
+}
+
+func TestPushStopsWhenTheDeviceSignsOutDuringCredentialRefresh(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		t.Run(platform, func(t *testing.T) {
+			fixture := newServerFixture(t)
+			signInPushDevice(t, fixture, "dev-refresh-1", "registration-before-refresh")
+			var posts atomic.Int32
+			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				posts.Add(1)
+				w.WriteHeader(http.StatusUnauthorized)
+			}))
+			defer provider.Close()
+			credentials := &rotatingTestTokenProvider{tokens: []string{"stale", "fresh"}, onInvalidate: func() {
+				if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-refresh-1", time.Now()); err != nil {
+					t.Errorf("sign out: %v", err)
+				}
+			}}
+			notifier := &httpPushNotifier{
+				client: provider.Client(), fcmEndpoint: provider.URL, fcmTokens: credentials,
+				apnsEndpoint: provider.URL, apnsTokens: credentials,
+			}
+			dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+				DeviceID: "dev-refresh-1", Platform: platform, Token: strings.Repeat("ab", 16),
+			})
+			if posts.Load() != 1 || credentials.invalidations.Load() != 1 {
+				t.Fatalf("posts = %d, refreshes = %d, want one of each", posts.Load(), credentials.invalidations.Load())
+			}
+		})
+	}
+}
+
+// expiringTestTokenProvider needs a new exchange for every read, like a cached
+// credential that expires between two reads.
+type expiringTestTokenProvider struct {
+	reads      atomic.Int32
+	onExchange func(read int32)
+}
+
+func (p *expiringTestTokenProvider) Token(context.Context) (string, error) {
+	read := p.reads.Add(1)
+	if p.onExchange != nil {
+		p.onExchange(read)
+	}
+	return fmt.Sprintf("credential-%d", read), nil
+}
+
+func (p *expiringTestTokenProvider) Invalidate() {}
+
+func TestPushSendsWithTheCredentialPreparedBeforeTheRegistrationCheck(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		t.Run(platform, func(t *testing.T) {
+			fixture := newServerFixture(t)
+			signInPushDevice(t, fixture, "dev-expiry-1", "registration-before-expiry")
+			var sent []string
+			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent = append(sent, strings.ToLower(r.Header.Get("Authorization")))
+			}))
+			defer provider.Close()
+			credentials := &expiringTestTokenProvider{onExchange: func(read int32) {
+				if read == 1 {
+					return
+				}
+				if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-expiry-1", time.Now()); err != nil {
+					t.Errorf("sign out: %v", err)
+				}
+			}}
+			notifier := &httpPushNotifier{
+				client: provider.Client(), fcmEndpoint: provider.URL, fcmTokens: credentials,
+				apnsEndpoint: provider.URL, apnsTokens: credentials,
+			}
+			dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+				DeviceID: "dev-expiry-1", Platform: platform, Token: strings.Repeat("ab", 16),
+			})
+			if want := []string{"bearer credential-1"}; !slices.Equal(sent, want) || credentials.reads.Load() != 1 {
+				t.Fatalf("sent = %v after %d credential reads, want %v after 1", sent, credentials.reads.Load(), want)
+			}
+		})
+	}
+}
+
+func TestPushUsesTheCredentialOfTheCurrentPlatform(t *testing.T) {
+	fixture := newServerFixture(t)
+	signInPushDevice(t, fixture, "dev-platform-1", "registration-before-move")
+	var sent []string
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.URL.Path+" "+r.Header.Get("Authorization"))
+	}))
+	defer provider.Close()
+	moved := strings.Repeat("cd", 16)
+	fcm := &expiringTestTokenProvider{onExchange: func(int32) {
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(context.Background(), fixture.userID, 1, store.PushRegistration{
+			DeviceID: "dev-platform-1", Platform: "apns", Token: moved,
+		}, time.Now()); err != nil {
+			t.Errorf("move to apns: %v", err)
+		}
+	}}
+	notifier := &httpPushNotifier{
+		client: provider.Client(), fcmEndpoint: provider.URL, fcmTokens: fcm,
+		apnsEndpoint: provider.URL, apnsTokens: &staticTokenProvider{token: "apns-credential"},
+	}
+	dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+		DeviceID: "dev-platform-1", Platform: "fcm", Token: strings.Repeat("ab", 16),
+	})
+	if want := []string{"/3/device/" + moved + " bearer apns-credential"}; !slices.Equal(sent, want) {
+		t.Fatalf("sent = %v, want %v", sent, want)
+	}
+}
+
+// failingAfterMoveTokenProvider serves one credential. The device then moves to
+// another provider and later exchanges fail.
+type failingAfterMoveTokenProvider struct {
+	move  func()
+	moved bool
+}
+
+func (p *failingAfterMoveTokenProvider) Token(context.Context) (string, error) {
+	if p.moved {
+		return "", errors.New("credential exchange failed")
+	}
+	return "fcm-credential", nil
+}
+
+func (p *failingAfterMoveTokenProvider) Invalidate() {
+	p.move()
+	p.moved = true
+}
+
+func TestPushFollowsThePlatformWhenTheOldCredentialRefreshFails(t *testing.T) {
+	fixture := newServerFixture(t)
+	signInPushDevice(t, fixture, "dev-platform-2", "registration-before-move")
+	var sent []string
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.URL.Path+" "+r.Header.Get("Authorization"))
+		if r.URL.Path == "/fcm" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer provider.Close()
+	moved := strings.Repeat("cd", 16)
+	fcm := &failingAfterMoveTokenProvider{move: func() {
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(context.Background(), fixture.userID, 1, store.PushRegistration{
+			DeviceID: "dev-platform-2", Platform: "apns", Token: moved,
+		}, time.Now()); err != nil {
+			t.Errorf("move to apns: %v", err)
+		}
+	}}
+	notifier := &httpPushNotifier{
+		client: provider.Client(), fcmEndpoint: provider.URL + "/fcm", fcmTokens: fcm,
+		apnsEndpoint: provider.URL, apnsTokens: &staticTokenProvider{token: "apns-credential"},
+	}
+	dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+		DeviceID: "dev-platform-2", Platform: "fcm", Token: strings.Repeat("ab", 16),
+	})
+	want := []string{"/fcm Bearer fcm-credential", "/3/device/" + moved + " bearer apns-credential"}
+	if !slices.Equal(sent, want) {
+		t.Fatalf("sent = %v, want %v", sent, want)
+	}
+}
+
+func TestPushRedirectDoesNotRepeatTheWakeAfterSignOut(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+			t.Run(fmt.Sprintf("%s-%d", platform, status), func(t *testing.T) {
+				fixture := newServerFixture(t)
+				signInPushDevice(t, fixture, "dev-redirect-1", "registration-before-redirect")
+				var posts atomic.Int32
+				provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if posts.Add(1) > 1 {
+						return
+					}
+					if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-redirect-1", time.Now()); err != nil {
+						t.Errorf("sign out: %v", err)
+					}
+					http.Redirect(w, r, "/elsewhere", status)
+				}))
+				defer provider.Close()
+				client := newPushHTTPClient()
+				client.Transport = provider.Client().Transport
+				notifier := &httpPushNotifier{client: client, fcmEndpoint: provider.URL, apnsEndpoint: provider.URL}
+				dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+					DeviceID: "dev-redirect-1", Platform: platform, Token: strings.Repeat("ab", 16),
+				})
+				if posts.Load() != 1 {
+					t.Fatalf("posts = %d, want only the one before the sign-out", posts.Load())
+				}
+			})
+		}
+	}
+	if err := newPublicPushHTTPClient().CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("web push client redirect policy = %v, want the redirect response itself", err)
+	}
+}
+
+// refuseHTTP2Streams answers each request on conn with REFUSED_STREAM.
+func refuseHTTP2Streams(conn io.ReadWriter, onRequest func()) {
+	const headersFrame, rstStreamFrame, settingsFrame = 1, 3, 4
+	if _, err := io.CopyN(io.Discard, conn, int64(len("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))); err != nil {
+		return
+	}
+	_, _ = conn.Write([]byte{0, 0, 0, settingsFrame, 0, 0, 0, 0, 0})
+	header := make([]byte, 9)
+	for {
+		if _, err := io.ReadFull(conn, header); err != nil {
+			return
+		}
+		length := int64(header[0])<<16 | int64(header[1])<<8 | int64(header[2])
+		if _, err := io.CopyN(io.Discard, conn, length); err != nil {
+			return
+		}
+		if header[3] != headersFrame {
+			continue
+		}
+		onRequest()
+		refused := append([]byte{0, 0, 4, rstStreamFrame, 0}, header[5:]...)
+		_, _ = conn.Write(append(refused, 0, 0, 0, 7))
+	}
+}
+
+func TestPushRefusedStreamDoesNotRepeatTheWakeAfterSignOut(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		t.Run(platform, func(t *testing.T) {
+			fixture := newServerFixture(t)
+			signInPushDevice(t, fixture, "dev-refused-1", "registration-before-refusal")
+			var posts atomic.Int32
+			signOut := func() {
+				if posts.Add(1) > 1 {
+					return
+				}
+				if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-refused-1", time.Now()); err != nil {
+					t.Errorf("sign out: %v", err)
+				}
+			}
+			provider := httptest.NewUnstartedServer(http.NotFoundHandler())
+			provider.EnableHTTP2 = true
+			provider.Config.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){
+				"h2": func(_ *http.Server, conn *tls.Conn, _ http.Handler) { refuseHTTP2Streams(conn, signOut) },
+			}
+			provider.StartTLS()
+			defer provider.Close()
+			client := newPushHTTPClient()
+			client.Transport = provider.Client().Transport
+			notifier := &httpPushNotifier{client: client, fcmEndpoint: provider.URL, apnsEndpoint: provider.URL}
+			dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+				DeviceID: "dev-refused-1", Platform: platform, Token: strings.Repeat("ab", 16),
+			})
+			if posts.Load() != 1 {
+				t.Fatalf("posts = %d, want only the one before the sign-out", posts.Load())
+			}
+		})
+	}
+}
+
+func TestDeadRegistrationCleanupPreservesCorrectedEnvironment(t *testing.T) {
+	fixture := newServerFixture(t)
+	reg := store.PushRegistration{DeviceID: "dev-corrected-1", Platform: "apns", Token: strings.Repeat("ab", 16)}
+	notifier := &funcPushNotifier{fn: func(ctx context.Context, sent store.PushRegistration, _ PushWakePayload) error {
+		sent.Sandbox = true
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(ctx, fixture.userID, 1, sent, time.Now()); err != nil {
+			t.Errorf("correct the environment: %v", err)
+		}
+		return fmt.Errorf("%w: apns BadDeviceToken", ErrPushRegistrationGone)
+	}}
+	dispatchPushTo(t, fixture, notifier, reg)
+	kept, live, err := fixture.application.store.LivePushRegistrationForGeneration(context.Background(), fixture.userID, 1, reg.DeviceID, time.Now)
+	if err != nil || !live || !kept.Sandbox || kept.Token != reg.Token {
+		t.Fatalf("registration = %+v live = %v err = %v, want the corrected sandbox registration", kept, live, err)
+	}
+}
+
+func TestPushRejectedAfterCredentialRefreshIsNotSentAgain(t *testing.T) {
+	var posts atomic.Int32
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		posts.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer provider.Close()
+	credentials := &rotatingTestTokenProvider{tokens: []string{"stale", "also-rejected"}}
+	notifier := &httpPushNotifier{client: provider.Client(), fcmEndpoint: provider.URL, fcmTokens: credentials}
+	dispatchPushTo(t, newServerFixture(t), notifier, store.PushRegistration{
+		DeviceID: "dev-android-1", Platform: "fcm", Token: "valid-fcm-token-1234567890",
+	})
+	if posts.Load() != 2 || credentials.invalidations.Load() != 1 {
+		t.Fatalf("posts = %d, refreshes = %d, want 2 and 1", posts.Load(), credentials.invalidations.Load())
+	}
+}
+
+func TestPushRetryUsesTheCurrentRegistration(t *testing.T) {
+	fixture := newServerFixture(t)
+	signInPushDevice(t, fixture, "dev-rotate-1", "registration-before-rotation")
+	var used []string
+	notifier := &funcPushNotifier{fn: func(ctx context.Context, reg store.PushRegistration, _ PushWakePayload) error {
+		used = append(used, reg.Token)
+		if len(used) > 1 {
+			return nil
+		}
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(ctx, fixture.userID, 1, store.PushRegistration{
+			DeviceID: reg.DeviceID, Platform: "fcm", Token: "registration-after-rotation",
+		}, time.Now()); err != nil {
+			t.Errorf("rotate: %v", err)
+		}
+		return &pushRetryableError{err: errors.New("503"), retryAfter: time.Millisecond}
+	}}
+	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
+	defer dispatcher.close()
+
+	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
+	if want := []string{"registration-before-rotation", "registration-after-rotation"}; !slices.Equal(used, want) {
+		t.Fatalf("registrations used = %v, want %v", used, want)
 	}
 }
 
@@ -485,18 +857,19 @@ func TestPushDispatchStopsWhenJobDeadlineExpires(t *testing.T) {
 	var calls atomic.Int32
 	notifier := &funcPushNotifier{fn: func(_ context.Context, _ store.PushRegistration, _ PushWakePayload) error {
 		calls.Add(1)
-		return &pushRetryableError{err: errors.New("429"), retryAfter: time.Second}
+		return &pushRetryableError{err: errors.New("429"), retryAfter: time.Minute}
 	}}
 	dispatcher := newPushDispatcher(fixture.application.store, notifier, nil)
-	dispatcher.jobTimeout = 40 * time.Millisecond
-	dispatcher.baseBackoff = time.Second
+	// Long enough for five store reads on a loaded runner, shorter than the retry.
+	dispatcher.jobTimeout = 10 * time.Second
+	dispatcher.baseBackoff = time.Minute
 	defer dispatcher.close()
 
 	start := time.Now()
 	dispatcher.dispatch(pushJob{userID: fixture.userID, generation: 1, payload: PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 1}})
 	elapsed := time.Since(start)
-	if elapsed > 300*time.Millisecond {
-		t.Fatalf("dispatch overran 40ms job deadline: elapsed=%v", elapsed)
+	if elapsed >= dispatcher.jobTimeout {
+		t.Fatalf("dispatch waited for a retry past the %v job deadline: elapsed=%v", dispatcher.jobTimeout, elapsed)
 	}
 	if calls.Load() != 5 {
 		t.Fatalf("expected initial fan-out to attempt all 5 registrations without retrying past deadline, got %d calls", calls.Load())
@@ -540,11 +913,11 @@ func TestPushClassificationAndSecurityGuards(t *testing.T) {
 	defer apnsSrv.Close()
 	tokens := &rotatingTestTokenProvider{tokens: []string{"stale-tok", "fresh-tok"}}
 	notifier := &httpPushNotifier{client: apnsSrv.Client(), apnsEndpoint: apnsSrv.URL, apnsTokens: tokens}
-	err := notifier.SendWake(context.Background(), store.PushRegistration{
+	dispatchPushTo(t, newServerFixture(t), notifier, store.PushRegistration{
 		DeviceID: "dev-ios-1", Platform: "apns", Token: strings.Repeat("ab", 16),
-	}, PushWakePayload{Type: "sync_v2_head", LogEpoch: 1, HeadSeq: 3})
-	if err != nil || apnsCalls.Load() != 2 || tokens.invalidations.Load() != 1 {
-		t.Fatalf("expected 403 ExpiredProviderToken refresh retry, err=%v calls=%d inv=%d", err, apnsCalls.Load(), tokens.invalidations.Load())
+	})
+	if apnsCalls.Load() != 2 || tokens.invalidations.Load() != 1 {
+		t.Fatalf("expected 403 ExpiredProviderToken refresh retry, calls=%d inv=%d", apnsCalls.Load(), tokens.invalidations.Load())
 	}
 
 	// WebPush registration rejects surrounding whitespace in endpoint or keys.
@@ -571,6 +944,7 @@ type rotatingTestTokenProvider struct {
 	tokens        []string
 	idx           int
 	invalidations atomic.Int32
+	onInvalidate  func()
 }
 
 func (p *rotatingTestTokenProvider) Token(context.Context) (string, error) {
@@ -584,6 +958,9 @@ func (p *rotatingTestTokenProvider) Token(context.Context) (string, error) {
 
 func (p *rotatingTestTokenProvider) Invalidate() {
 	p.invalidations.Add(1)
+	if p.onInvalidate != nil {
+		p.onInvalidate()
+	}
 	p.mu.Lock()
 	if p.idx+1 < len(p.tokens) {
 		p.idx++
@@ -595,6 +972,10 @@ type funcPushNotifier struct {
 	fn func(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error
 }
 
-func (f *funcPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (f *funcPushNotifier) PrepareWake(context.Context, string) (pushCredential, error) {
+	return "", nil
+}
+
+func (f *funcPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, _ pushCredential, payload PushWakePayload) error {
 	return f.fn(ctx, reg, payload)
 }

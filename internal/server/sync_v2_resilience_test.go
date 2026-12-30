@@ -22,7 +22,11 @@ type spyPushNotifier struct {
 	notify chan struct{}
 }
 
-func (s *spyPushNotifier) SendWake(_ context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (s *spyPushNotifier) PrepareWake(context.Context, string) (pushCredential, error) {
+	return "", nil
+}
+
+func (s *spyPushNotifier) SendWake(_ context.Context, reg store.PushRegistration, _ pushCredential, payload PushWakePayload) error {
 	s.mu.Lock()
 	s.sent = append(s.sent, struct {
 		reg     store.PushRegistration

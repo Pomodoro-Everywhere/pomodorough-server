@@ -81,60 +81,100 @@ func (s *Store) DeletePushRegistrationForGeneration(
 	return err
 }
 
-func (s *Store) DeletePushRegistrationIfTokenMatchesForGeneration(
+// DeletePushRegistrationIfUnchangedForGeneration deletes a registration that a
+// provider rejected. It keeps a row the device registered again after reg was
+// read, even with the same token, because the rejection does not cover that row.
+func (s *Store) DeletePushRegistrationIfUnchangedForGeneration(
 	ctx context.Context,
 	userID string,
 	generation int64,
-	deviceID string,
-	token string,
+	reg PushRegistration,
 ) error {
-	if len(deviceID) < 1 || len(deviceID) > 128 || strings.TrimSpace(deviceID) != deviceID {
-		return fmt.Errorf("%w: invalid deviceId", ErrInvalidPushRegistration)
-	}
 	_, err := withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (struct{}, error) {
 		_, execErr := db.ExecContext(
 			ctx,
-			`DELETE FROM push_registrations WHERE device_id = ? AND push_token = ?`,
-			deviceID, token,
+			`DELETE FROM push_registrations
+			 WHERE device_id = ? AND platform = ? AND push_token = ? AND sandbox = ? AND updated_at_ms = ?`,
+			reg.DeviceID, reg.Platform, reg.Token, reg.Sandbox, reg.UpdatedAtMs,
 		)
 		return struct{}{}, execErr
 	})
 	return err
 }
 
+// livePushRegistrationQuery selects the devices that may be woken. A signed-out
+// device keeps its registration row, so the query skips a device whose sessions
+// are all revoked or expired. A registration with no device session, such as a
+// browser's, has no sign-in state to check and stays listed. It takes the
+// current time as its first argument.
+const livePushRegistrationQuery = `SELECT p.device_id, p.platform, p.push_token, p.sandbox, p.updated_at_ms
+	FROM push_registrations p
+	LEFT JOIN devices d ON d.id = p.device_id
+	WHERE d.revoked_at_ms IS NULL
+	  AND (
+	    NOT EXISTS (SELECT 1 FROM auth_sessions a WHERE a.device_id = p.device_id)
+	    OR EXISTS (
+	      SELECT 1 FROM auth_sessions a
+	      WHERE a.device_id = p.device_id AND a.revoked_at_ms IS NULL AND a.expires_at_ms > ?
+	    )
+	  )`
+
+// ListPushRegistrationsForGeneration returns the devices to wake. It reads the
+// clock after it holds the account lock, because a session can expire while the
+// call waits for that lock.
 func (s *Store) ListPushRegistrationsForGeneration(
 	ctx context.Context,
 	userID string,
 	generation int64,
 	excludeDeviceID string,
+	clock func() time.Time,
 ) ([]PushRegistration, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) ([]PushRegistration, error) {
-		rows, err := db.QueryContext(
-			ctx,
-			`SELECT p.device_id, p.platform, p.push_token, p.sandbox, p.updated_at_ms
-			 FROM push_registrations p
-			 LEFT JOIN devices d ON d.id = p.device_id
-			 WHERE p.device_id != ? AND (d.revoked_at_ms IS NULL)
-			 ORDER BY p.updated_at_ms DESC
-			 LIMIT 64`,
-			excludeDeviceID,
+		return queryPushRegistrations(
+			ctx, db,
+			livePushRegistrationQuery+` AND p.device_id != ? ORDER BY p.updated_at_ms DESC LIMIT 64`,
+			clock().UTC().UnixMilli(), excludeDeviceID,
 		)
-		if err != nil {
+	})
+}
+
+// LivePushRegistrationForGeneration reads one device again and reports false
+// when it may no longer be woken. It reads the clock under the account lock too.
+func (s *Store) LivePushRegistrationForGeneration(
+	ctx context.Context,
+	userID string,
+	generation int64,
+	deviceID string,
+	clock func() time.Time,
+) (PushRegistration, bool, error) {
+	regs, err := withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) ([]PushRegistration, error) {
+		return queryPushRegistrations(
+			ctx, db, livePushRegistrationQuery+` AND p.device_id = ?`, clock().UTC().UnixMilli(), deviceID,
+		)
+	})
+	if err != nil || len(regs) == 0 {
+		return PushRegistration{}, false, err
+	}
+	return regs[0], true, nil
+}
+
+func queryPushRegistrations(ctx context.Context, db *sql.DB, query string, args ...any) ([]PushRegistration, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var regs []PushRegistration
+	for rows.Next() {
+		var reg PushRegistration
+		var sandbox int
+		if err := rows.Scan(&reg.DeviceID, &reg.Platform, &reg.Token, &sandbox, &reg.UpdatedAtMs); err != nil {
 			return nil, err
 		}
-		defer rows.Close()
-		var regs []PushRegistration
-		for rows.Next() {
-			var reg PushRegistration
-			var sandbox int
-			if err := rows.Scan(&reg.DeviceID, &reg.Platform, &reg.Token, &sandbox, &reg.UpdatedAtMs); err != nil {
-				return nil, err
-			}
-			reg.Sandbox = sandbox != 0
-			regs = append(regs, reg)
-		}
-		return regs, rows.Err()
-	})
+		reg.Sandbox = sandbox != 0
+		regs = append(regs, reg)
+	}
+	return regs, rows.Err()
 }
 
 func validatePushRegistration(reg PushRegistration) error {

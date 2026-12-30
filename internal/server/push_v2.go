@@ -44,6 +44,24 @@ type pushRetryableError struct {
 func (e *pushRetryableError) Error() string { return e.err.Error() }
 func (e *pushRetryableError) Unwrap() error { return e.err }
 
+// pushCredentialsRejectedError asks the dispatcher to refresh the provider
+// credentials and send again. The notifier does not resend by itself, because
+// the device can sign out while the credentials are refreshed.
+type pushCredentialsRejectedError struct {
+	err         error
+	credentials tokenProvider
+}
+
+func (e *pushCredentialsRejectedError) Error() string { return e.err.Error() }
+func (e *pushCredentialsRejectedError) Unwrap() error { return e.err }
+
+// pushCredential is the bearer value for one provider. It is empty when the
+// provider needs none.
+type pushCredential string
+
+// errPushDeliverySkipped reports a device that may no longer be woken.
+var errPushDeliverySkipped = errors.New("push delivery skipped")
+
 type PushWakePayload struct {
 	Type         string `json:"type"`
 	LogEpoch     int64  `json:"logEpoch"`
@@ -52,7 +70,12 @@ type PushWakePayload struct {
 }
 
 type PushNotifier interface {
-	SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error
+	// PrepareWake fetches the provider credential for a platform. This can be
+	// slow, so the dispatcher does it before it checks that the device may
+	// still be woken.
+	PrepareWake(ctx context.Context, platform string) (pushCredential, error)
+	// SendWake sends with the prepared credential and never fetches another.
+	SendWake(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error
 }
 
 type webPushKeyProvider interface {
@@ -226,7 +249,7 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 	}
 	ctx, cancel := context.WithTimeout(d.ctx, timeout)
 	defer cancel()
-	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID)
+	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID, time.Now)
 	if err != nil || len(regs) == 0 {
 		return
 	}
@@ -248,8 +271,16 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 	}
 }
 
-func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, reg store.PushRegistration, attempt int) (time.Duration, bool) {
-	err := d.notifier.SendWake(ctx, reg, job.payload)
+func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, listed store.PushRegistration, attempt int) (time.Duration, bool) {
+	reg, err := d.sendToCurrentRegistration(ctx, job, listed)
+	var rejected *pushCredentialsRejectedError
+	if errors.As(err, &rejected) {
+		rejected.credentials.Invalidate()
+		reg, err = d.sendToCurrentRegistration(ctx, job, listed)
+	}
+	if errors.Is(err, errPushDeliverySkipped) {
+		return 0, false
+	}
 	if err == nil {
 		return 0, false
 	}
@@ -268,6 +299,32 @@ func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, reg store.
 		return 0, false
 	}
 	return retryable.retryAfter, true
+}
+
+// sendToCurrentRegistration sends one wake. It reads the registration last,
+// because the device can sign out or rotate it while the job waits or while the
+// provider credentials are fetched.
+func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job pushJob, reg store.PushRegistration) (store.PushRegistration, error) {
+	for {
+		prepared := reg.Platform
+		credential, prepareErr := d.notifier.PrepareWake(ctx, prepared)
+		current, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, reg.DeviceID, time.Now)
+		if err != nil && ctx.Err() == nil && d.logger != nil {
+			d.logger.Warn("push registration check failed", "platform", prepared, "error", err)
+		}
+		if err != nil || !live {
+			return reg, errPushDeliverySkipped
+		}
+		reg = current
+		if reg.Platform == prepared {
+			if prepareErr != nil {
+				return reg, prepareErr
+			}
+			return reg, d.notifier.SendWake(ctx, reg, credential, job.payload)
+		}
+		// The device moved to another provider, so its credential is not the
+		// prepared one. The job deadline bounds this loop.
+	}
 }
 
 func (d *pushDispatcher) retryDelivery(ctx context.Context, job pushJob, reg store.PushRegistration, readyAt time.Time) {
@@ -298,7 +355,7 @@ func (d *pushDispatcher) computeRetryDelay(providerRetryAfter time.Duration, att
 }
 
 func (d *pushDispatcher) removeDeadRegistration(ctx context.Context, job pushJob, reg store.PushRegistration) {
-	if err := d.store.DeletePushRegistrationIfTokenMatchesForGeneration(ctx, job.userID, job.generation, reg.DeviceID, reg.Token); err != nil && d.logger != nil {
+	if err := d.store.DeletePushRegistrationIfUnchangedForGeneration(ctx, job.userID, job.generation, reg); err != nil && d.logger != nil {
 		d.logger.Warn("dead push registration cleanup failed", "platform", reg.Platform, "error", err)
 	}
 }
@@ -448,14 +505,10 @@ func validateHTTPSPushEndpoint(raw string) string {
 func newPushHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 3 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			if !strings.EqualFold(req.URL.Scheme, "https") {
-				return errors.New("refusing non-HTTPS push redirect")
-			}
-			return nil
+		// A followed 307 or 308 repeats the wake without a new registration
+		// check, so the redirect response is classified as a failed delivery.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
 }
@@ -468,12 +521,30 @@ func sanitizeTransportError(platform string, err error) error {
 	return fmt.Errorf("%s transport failed", platform)
 }
 
-func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
+func (n *httpPushNotifier) PrepareWake(ctx context.Context, platform string) (pushCredential, error) {
+	var credentials tokenProvider
+	switch {
+	case platform == "fcm" && n.fcmEndpoint != "":
+		credentials = n.fcmTokens
+	case platform == "apns" && (n.apnsEndpoint != "" || n.apnsSandboxEndpoint != ""):
+		credentials = n.apnsTokens
+	}
+	if credentials == nil {
+		return "", nil
+	}
+	bearer, err := credentials.Token(ctx)
+	if err != nil {
+		return "", &pushRetryableError{err: err}
+	}
+	return pushCredential(bearer), nil
+}
+
+func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	switch reg.Platform {
 	case "fcm":
-		return n.sendFCM(ctx, reg, payload, true)
+		return n.sendFCM(ctx, reg, credential, payload)
 	case "apns":
-		return n.sendAPNs(ctx, reg, payload, true)
+		return n.sendAPNs(ctx, reg, credential, payload)
 	case "webpush":
 		return n.sendWebPush(ctx, reg, payload)
 	default:
@@ -481,7 +552,7 @@ func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistrat
 	}
 }
 
-func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, payload PushWakePayload, allowRefresh bool) error {
+func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	if n.fcmEndpoint == "" {
 		return nil
 	}
@@ -500,19 +571,13 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.fcmEndpoint, bytes.NewReader(body))
+	req, err := newWakeRequest(ctx, n.fcmEndpoint, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if n.fcmTokens != nil {
-		token, err := n.fcmTokens.Token(ctx)
-		if err != nil {
-			return &pushRetryableError{err: err}
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+string(credential))
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
@@ -520,14 +585,26 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
-	if resp.StatusCode == http.StatusUnauthorized && allowRefresh && n.fcmTokens != nil {
-		n.fcmTokens.Invalidate()
-		return n.sendFCM(ctx, reg, payload, false)
+	err = classifyFCMResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	if resp.StatusCode == http.StatusUnauthorized && n.fcmTokens != nil {
+		return &pushCredentialsRejectedError{err: err, credentials: n.fcmTokens}
 	}
-	return classifyFCMResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	return err
 }
 
-func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload, allowRefresh bool) error {
+// newWakeRequest builds a POST that the HTTP transport cannot send again. A
+// refused HTTP/2 stream is otherwise replayed after a delay without another
+// registration check. The dispatcher retries instead, after that check.
+func newWakeRequest(ctx context.Context, endpoint string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.GetBody = nil
+	return req, nil
+}
+
+func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	endpoint := n.apnsEndpoint
 	if reg.Sandbox {
 		endpoint = n.apnsSandboxEndpoint
@@ -543,7 +620,7 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 		return err
 	}
 	targetURL := endpoint + "/3/device/" + url.PathEscape(reg.Token)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	req, err := newWakeRequest(ctx, targetURL, body)
 	if err != nil {
 		return err
 	}
@@ -553,14 +630,8 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	if n.apnsTopic != "" {
 		req.Header.Set("apns-topic", n.apnsTopic)
 	}
-	if n.apnsTokens != nil {
-		token, err := n.apnsTokens.Token(ctx)
-		if err != nil {
-			return &pushRetryableError{err: err}
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "bearer "+token)
-		}
+	if credential != "" {
+		req.Header.Set("Authorization", "bearer "+string(credential))
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
@@ -568,12 +639,12 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
-	if allowRefresh && n.apnsTokens != nil &&
+	err = classifyAPNsResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	if n.apnsTokens != nil &&
 		(resp.StatusCode == http.StatusUnauthorized || isAPNsExpiredProviderToken(resp.StatusCode, respBody)) {
-		n.apnsTokens.Invalidate()
-		return n.sendAPNs(ctx, reg, payload, false)
+		return &pushCredentialsRejectedError{err: err, credentials: n.apnsTokens}
 	}
-	return classifyAPNsResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	return err
 }
 
 func isAPNsExpiredProviderToken(status int, body []byte) bool {
@@ -614,7 +685,7 @@ func (n *httpPushNotifier) sendWebPush(ctx context.Context, reg store.PushRegist
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.Endpoint, bytes.NewReader(encrypted))
+	req, err := newWakeRequest(ctx, sub.Endpoint, encrypted)
 	if err != nil {
 		return err
 	}
