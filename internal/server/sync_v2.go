@@ -65,8 +65,51 @@ func (s *Server) handleSyncV2Reset(w http.ResponseWriter, r *http.Request, ident
 	if s.writeSyncV2Error(w, r, err) {
 		return
 	}
+	s.publishReplacedLog(w, r, identity, request.DeviceID, result)
+}
+
+func (s *Server) handleSyncV2Archives(w http.ResponseWriter, r *http.Request, identity principal) {
+	archives, err := s.store.SyncV2ArchivesForGeneration(r.Context(), identity.UserID, identity.Generation, time.Now())
+	if s.writeSyncV2Error(w, r, err) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, r, http.StatusOK, struct {
+		Archives []store.SyncV2Archive `json:"archives"`
+	}{archives})
+}
+
+func (s *Server) handleSyncV2Restore(w http.ResponseWriter, r *http.Request, identity principal) {
+	var request store.SyncV2RestoreRequest
+	if err := decodeJSON(w, r, maxSyncBody, &request); err != nil {
+		writeAPIError(w, r, http.StatusBadRequest, "invalid sync v2 restore request")
+		return
+	}
+	if !validID(request.DeviceID) {
+		writeAPIError(w, r, http.StatusBadRequest, "invalid deviceId")
+		return
+	}
+	if identity.Method == "bearer" && !authn.EqualString(identity.DeviceID, request.DeviceID) {
+		writeAPIError(w, r, http.StatusForbidden, "device mismatch")
+		return
+	}
+	result, err := s.store.RestoreSyncV2ForGeneration(r.Context(), identity.UserID, identity.Generation, request, time.Now())
+	if s.writeSyncV2Error(w, r, err) {
+		return
+	}
+	s.publishReplacedLog(w, r, identity, request.DeviceID, result)
+}
+
+// publishReplacedLog tells every other device to pick up the new epoch.
+func (s *Server) publishReplacedLog(
+	w http.ResponseWriter,
+	r *http.Request,
+	identity principal,
+	deviceID string,
+	result store.SyncV2Result,
+) {
 	s.hub.notifyEventLog(identity)
-	s.push.enqueue(identity.UserID, identity.Generation, request.DeviceID, PushWakePayload{
+	s.push.enqueue(identity.UserID, identity.Generation, deviceID, PushWakePayload{
 		Type:         "sync_v2_head",
 		LogEpoch:     result.LogEpoch,
 		HeadSeq:      result.HeadSeq,
@@ -93,6 +136,14 @@ func (s *Server) writeSyncV2Error(w http.ResponseWriter, r *http.Request, err er
 	}
 	if errors.Is(err, store.ErrInvalidSyncV2Request) {
 		writeAPIError(w, r, http.StatusBadRequest, err.Error())
+		return true
+	}
+	if errors.Is(err, store.ErrSyncV2ArchiveNotFound) {
+		writeAPIError(w, r, http.StatusNotFound, err.Error())
+		return true
+	}
+	if errors.Is(err, store.ErrSyncV2ArchiveLimit) {
+		writeAPIError(w, r, http.StatusConflict, err.Error())
 		return true
 	}
 	if errors.Is(err, store.ErrSyncV2EpochMismatch) || errors.Is(err, store.ErrCutoverRequired) || errors.Is(err, store.ErrRevisionConflict) {

@@ -438,6 +438,13 @@ period (30 days or less is recommended). Account deletion removes live storage
 immediately; a restore from an older backup must reapply deletions recorded
 after that backup rather than resurrect deleted accounts.
 
+A Sync v2 reset or restore keeps the log it replaces for 30 days inside the
+same account database. `GET /api/v2/sync/archives` lists those logs and
+`POST /api/v2/sync/restore` swaps one back in. An account holds at most five;
+a further reset is refused until one expires. Expired logs are deleted on the
+account's next accepted event, reset or restore. Account deletion removes them
+together with the database.
+
 `DELETE /api/v1/account` retries with the exact originally authorized credential
 and `{"confirmation":"DELETE"}` return `204` only for that committed deletion.
 Clients must try the retained access token before refreshing, even when expired;

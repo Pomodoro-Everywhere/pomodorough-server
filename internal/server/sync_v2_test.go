@@ -203,3 +203,54 @@ func postSyncV2Cookie(t *testing.T, fixture serverFixture, path string, payload 
 	}
 	return out
 }
+
+func TestSyncV2HTTPRestoreAfterReset(t *testing.T) {
+	f := newServerFixture(t)
+	event := func(id string) []store.SyncV2Event {
+		return []store.SyncV2Event{{ID: id, DeviceID: f.deviceID, OriginSeq: 1, AtMs: time.Now().UnixMilli(),
+			Action: json.RawMessage(`{"type":"pref.autoStart","enabled":true}`)}}
+	}
+	call := func(method, path string, payload any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(method, path, bytes.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+f.accessToken)
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		f.handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	postSyncV2Bearer(t, f.handler, f.accessToken, "/api/v2/sync", store.SyncV2Request{DeviceID: f.deviceID, Push: event("kept")})
+	postSyncV2Bearer(t, f.handler, f.accessToken, "/api/v2/sync/reset", store.SyncV2ResetRequest{DeviceID: f.deviceID, Push: event("fresh")})
+
+	var listed struct {
+		Archives []store.SyncV2Archive `json:"archives"`
+	}
+	list := call(http.MethodGet, "/api/v2/sync/archives", nil)
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil || list.Code != http.StatusOK ||
+		len(listed.Archives) != 1 || listed.Archives[0].LogEpoch != 1 || listed.Archives[0].EventCount != 1 {
+		t.Fatalf("archives = %d %s, %v", list.Code, list.Body, err)
+	}
+	restore := store.SyncV2RestoreRequest{DeviceID: f.deviceID, ArchivedLogEpoch: 1, ExpectedLogEpoch: 2}
+	for _, test := range []struct {
+		change func(*store.SyncV2RestoreRequest)
+		want   int
+	}{
+		{func(r *store.SyncV2RestoreRequest) { r.DeviceID = "another-device-1" }, http.StatusForbidden},
+		{func(r *store.SyncV2RestoreRequest) { r.ArchivedLogEpoch = 7 }, http.StatusNotFound},
+		{func(r *store.SyncV2RestoreRequest) { r.ExpectedLogEpoch = 1 }, http.StatusConflict},
+	} {
+		request := restore
+		test.change(&request)
+		if got := call(http.MethodPost, "/api/v2/sync/restore", request); got.Code != test.want {
+			t.Fatalf("restore %+v = %d %s, want %d", request, got.Code, got.Body, test.want)
+		}
+	}
+	page := postSyncV2Bearer(t, f.handler, f.accessToken, "/api/v2/sync/restore", restore)
+	if !page.Reset || page.LogEpoch != 3 || len(page.Events) != 1 || page.Events[0].ID != "kept" {
+		t.Fatalf("restored page = %+v", page)
+	}
+}

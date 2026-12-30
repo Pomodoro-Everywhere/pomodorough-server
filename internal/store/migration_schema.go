@@ -202,6 +202,7 @@ var incrementalMigrations = []schemaMigration{
 	{version: 14, statements: syncV2ResilienceStatements()},
 	{version: 15, statements: syncV2HistorySegmentStatements()},
 	{version: 16, statements: webPushRegistrationStatements()},
+	{version: 17, statements: syncV2ArchiveStatements()},
 }
 
 func syncV2HistorySegmentStatements() []string {
@@ -252,6 +253,51 @@ func syncV2ResilienceStatements() []string {
 			sandbox INTEGER NOT NULL DEFAULT 0 CHECK (sandbox IN (0, 1)),
 			updated_at_ms INTEGER NOT NULL CHECK (updated_at_ms BETWEEN 1 AND 9007199254740991)
 		) STRICT`,
+	}
+}
+
+// syncV2ArchiveStatements add the logs that a reset or a restore replaced. The
+// keys carry the epoch because a reset lets devices reuse origin sequences.
+func syncV2ArchiveStatements() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS sync_log_archives (
+			log_epoch INTEGER PRIMARY KEY CHECK (log_epoch BETWEEN 1 AND 9007199254740991),
+			archived_at_ms INTEGER NOT NULL CHECK (archived_at_ms BETWEEN 1 AND 9007199254740991),
+			head_seq INTEGER NOT NULL CHECK (head_seq BETWEEN 1 AND 9007199254740991),
+			compacted_seq INTEGER NOT NULL CHECK (compacted_seq BETWEEN 0 AND 9007199254740991),
+			compacted_at_ms INTEGER NOT NULL CHECK (compacted_at_ms BETWEEN 0 AND 9007199254740991),
+			snapshot_json TEXT
+		) STRICT`,
+		`CREATE TABLE IF NOT EXISTS sync_archived_events (
+			log_epoch INTEGER NOT NULL REFERENCES sync_log_archives(log_epoch) ON DELETE CASCADE,
+			seq INTEGER NOT NULL,
+			id TEXT NOT NULL,
+			device_id TEXT NOT NULL,
+			origin_seq INTEGER NOT NULL,
+			at_ms INTEGER NOT NULL,
+			action_json TEXT NOT NULL,
+			PRIMARY KEY (log_epoch, seq)
+		) STRICT, WITHOUT ROWID`,
+		`CREATE TABLE IF NOT EXISTS sync_archived_receipts (
+			log_epoch INTEGER NOT NULL REFERENCES sync_log_archives(log_epoch) ON DELETE CASCADE,
+			seq INTEGER NOT NULL,
+			device_id TEXT NOT NULL,
+			origin_seq INTEGER NOT NULL,
+			event_id TEXT NOT NULL,
+			payload_hash BLOB NOT NULL,
+			PRIMARY KEY (log_epoch, seq)
+		) STRICT, WITHOUT ROWID`,
+		`CREATE TABLE IF NOT EXISTS sync_archived_history_segments (
+			log_epoch INTEGER NOT NULL REFERENCES sync_log_archives(log_epoch) ON DELETE CASCADE,
+			segment_id TEXT NOT NULL,
+			month TEXT NOT NULL,
+			sha256 TEXT NOT NULL,
+			session_count INTEGER NOT NULL,
+			min_ended_at_ms INTEGER NOT NULL,
+			max_ended_at_ms INTEGER NOT NULL,
+			body_json TEXT NOT NULL,
+			PRIMARY KEY (log_epoch, segment_id)
+		) STRICT, WITHOUT ROWID`,
 	}
 }
 

@@ -200,6 +200,11 @@ func ingestSyncV2InTx(
 	if err != nil {
 		return nil, false, false, false, err
 	}
+	if changed {
+		if err := purgeExpiredSyncArchives(ctx, tx, nowMs); err != nil {
+			return nil, false, false, false, err
+		}
+	}
 	needsCompact, err := syncNeedsCompactionTx(ctx, tx, state, nowMs, policy)
 	if err != nil {
 		return nil, false, false, false, err
@@ -257,6 +262,9 @@ func executeSyncV2ResetTx(
 	}
 	if request.ExpectedLogEpoch > 0 && request.ExpectedLogEpoch != state.logEpoch {
 		return SyncV2Result{}, ErrSyncV2EpochMismatch
+	}
+	if err := archiveSyncLogForReset(ctx, tx, state, nowMs); err != nil {
+		return SyncV2Result{}, err
 	}
 	nextEpoch := state.logEpoch + 1
 	if err := clearSyncLogForReset(ctx, tx, nextEpoch); err != nil {
