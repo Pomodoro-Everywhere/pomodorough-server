@@ -81,21 +81,21 @@ func (s *Store) DeletePushRegistrationForGeneration(
 	return err
 }
 
-func (s *Store) DeletePushRegistrationIfTokenMatchesForGeneration(
+// DeletePushRegistrationIfUnchangedForGeneration deletes a registration that a
+// provider rejected. It keeps a row the device registered again after reg was
+// read, even with the same token, because the rejection does not cover that row.
+func (s *Store) DeletePushRegistrationIfUnchangedForGeneration(
 	ctx context.Context,
 	userID string,
 	generation int64,
-	deviceID string,
-	token string,
+	reg PushRegistration,
 ) error {
-	if len(deviceID) < 1 || len(deviceID) > 128 || strings.TrimSpace(deviceID) != deviceID {
-		return fmt.Errorf("%w: invalid deviceId", ErrInvalidPushRegistration)
-	}
 	_, err := withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) (struct{}, error) {
 		_, execErr := db.ExecContext(
 			ctx,
-			`DELETE FROM push_registrations WHERE device_id = ? AND push_token = ?`,
-			deviceID, token,
+			`DELETE FROM push_registrations
+			 WHERE device_id = ? AND platform = ? AND push_token = ? AND sandbox = ? AND updated_at_ms = ?`,
+			reg.DeviceID, reg.Platform, reg.Token, reg.Sandbox, reg.UpdatedAtMs,
 		)
 		return struct{}{}, execErr
 	})

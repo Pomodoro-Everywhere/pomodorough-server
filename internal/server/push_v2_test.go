@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
@@ -722,6 +723,82 @@ func TestPushRedirectDoesNotRepeatTheWakeAfterSignOut(t *testing.T) {
 	}
 	if err := newPublicPushHTTPClient().CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
 		t.Fatalf("web push client redirect policy = %v, want the redirect response itself", err)
+	}
+}
+
+// refuseHTTP2Streams answers each request on conn with REFUSED_STREAM.
+func refuseHTTP2Streams(conn io.ReadWriter, onRequest func()) {
+	const headersFrame, rstStreamFrame, settingsFrame = 1, 3, 4
+	if _, err := io.CopyN(io.Discard, conn, int64(len("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))); err != nil {
+		return
+	}
+	_, _ = conn.Write([]byte{0, 0, 0, settingsFrame, 0, 0, 0, 0, 0})
+	header := make([]byte, 9)
+	for {
+		if _, err := io.ReadFull(conn, header); err != nil {
+			return
+		}
+		length := int64(header[0])<<16 | int64(header[1])<<8 | int64(header[2])
+		if _, err := io.CopyN(io.Discard, conn, length); err != nil {
+			return
+		}
+		if header[3] != headersFrame {
+			continue
+		}
+		onRequest()
+		refused := append([]byte{0, 0, 4, rstStreamFrame, 0}, header[5:]...)
+		_, _ = conn.Write(append(refused, 0, 0, 0, 7))
+	}
+}
+
+func TestPushRefusedStreamDoesNotRepeatTheWakeAfterSignOut(t *testing.T) {
+	for _, platform := range []string{"fcm", "apns"} {
+		t.Run(platform, func(t *testing.T) {
+			fixture := newServerFixture(t)
+			signInPushDevice(t, fixture, "dev-refused-1", "registration-before-refusal")
+			var posts atomic.Int32
+			signOut := func() {
+				if posts.Add(1) > 1 {
+					return
+				}
+				if err := fixture.application.store.RevokeSessionForGeneration(context.Background(), fixture.userID, 1, "session-dev-refused-1", time.Now()); err != nil {
+					t.Errorf("sign out: %v", err)
+				}
+			}
+			provider := httptest.NewUnstartedServer(http.NotFoundHandler())
+			provider.EnableHTTP2 = true
+			provider.Config.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){
+				"h2": func(_ *http.Server, conn *tls.Conn, _ http.Handler) { refuseHTTP2Streams(conn, signOut) },
+			}
+			provider.StartTLS()
+			defer provider.Close()
+			client := newPushHTTPClient()
+			client.Transport = provider.Client().Transport
+			notifier := &httpPushNotifier{client: client, fcmEndpoint: provider.URL, apnsEndpoint: provider.URL}
+			dispatchPushTo(t, fixture, notifier, store.PushRegistration{
+				DeviceID: "dev-refused-1", Platform: platform, Token: strings.Repeat("ab", 16),
+			})
+			if posts.Load() != 1 {
+				t.Fatalf("posts = %d, want only the one before the sign-out", posts.Load())
+			}
+		})
+	}
+}
+
+func TestDeadRegistrationCleanupPreservesCorrectedEnvironment(t *testing.T) {
+	fixture := newServerFixture(t)
+	reg := store.PushRegistration{DeviceID: "dev-corrected-1", Platform: "apns", Token: strings.Repeat("ab", 16)}
+	notifier := &funcPushNotifier{fn: func(ctx context.Context, sent store.PushRegistration, _ PushWakePayload) error {
+		sent.Sandbox = true
+		if err := fixture.application.store.UpsertPushRegistrationForGeneration(ctx, fixture.userID, 1, sent, time.Now()); err != nil {
+			t.Errorf("correct the environment: %v", err)
+		}
+		return fmt.Errorf("%w: apns BadDeviceToken", ErrPushRegistrationGone)
+	}}
+	dispatchPushTo(t, fixture, notifier, reg)
+	kept, live, err := fixture.application.store.LivePushRegistrationForGeneration(context.Background(), fixture.userID, 1, reg.DeviceID, time.Now)
+	if err != nil || !live || !kept.Sandbox || kept.Token != reg.Token {
+		t.Fatalf("registration = %+v live = %v err = %v, want the corrected sandbox registration", kept, live, err)
 	}
 }
 

@@ -355,7 +355,7 @@ func (d *pushDispatcher) computeRetryDelay(providerRetryAfter time.Duration, att
 }
 
 func (d *pushDispatcher) removeDeadRegistration(ctx context.Context, job pushJob, reg store.PushRegistration) {
-	if err := d.store.DeletePushRegistrationIfTokenMatchesForGeneration(ctx, job.userID, job.generation, reg.DeviceID, reg.Token); err != nil && d.logger != nil {
+	if err := d.store.DeletePushRegistrationIfUnchangedForGeneration(ctx, job.userID, job.generation, reg); err != nil && d.logger != nil {
 		d.logger.Warn("dead push registration cleanup failed", "platform", reg.Platform, "error", err)
 	}
 }
@@ -571,7 +571,7 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.fcmEndpoint, bytes.NewReader(body))
+	req, err := newWakeRequest(ctx, n.fcmEndpoint, body)
 	if err != nil {
 		return err
 	}
@@ -592,6 +592,18 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	return err
 }
 
+// newWakeRequest builds a POST that the HTTP transport cannot send again. A
+// refused HTTP/2 stream is otherwise replayed after a delay without another
+// registration check. The dispatcher retries instead, after that check.
+func newWakeRequest(ctx context.Context, endpoint string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.GetBody = nil
+	return req, nil
+}
+
 func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, credential pushCredential, payload PushWakePayload) error {
 	endpoint := n.apnsEndpoint
 	if reg.Sandbox {
@@ -608,7 +620,7 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 		return err
 	}
 	targetURL := endpoint + "/3/device/" + url.PathEscape(reg.Token)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	req, err := newWakeRequest(ctx, targetURL, body)
 	if err != nil {
 		return err
 	}
@@ -673,7 +685,7 @@ func (n *httpPushNotifier) sendWebPush(ctx context.Context, reg store.PushRegist
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.Endpoint, bytes.NewReader(encrypted))
+	req, err := newWakeRequest(ctx, sub.Endpoint, encrypted)
 	if err != nil {
 		return err
 	}
