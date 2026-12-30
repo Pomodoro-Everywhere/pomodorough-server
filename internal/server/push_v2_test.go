@@ -22,6 +22,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -518,6 +519,9 @@ func TestPushClassificationAndSecurityGuards(t *testing.T) {
 	pubClient := newPublicPushHTTPClient()
 	if tr, ok := pubClient.Transport.(*http.Transport); !ok || tr.Proxy != nil {
 		t.Fatalf("expected public webpush transport to disable Proxy")
+	}
+	if isPublicPushIP(netip.MustParseAddr("100.64.0.1")) {
+		t.Fatal("expected RFC 6598 shared address space 100.64.0.1 to be rejected")
 	}
 
 	// APNs 403 ExpiredProviderToken refreshes provider token and retries once.

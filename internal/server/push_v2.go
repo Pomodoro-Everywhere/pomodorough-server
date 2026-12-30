@@ -215,8 +215,8 @@ func (d *pushDispatcher) sleepContext(ctx context.Context, duration time.Duratio
 }
 
 type pushPendingRetry struct {
-	reg        store.PushRegistration
-	retryAfter time.Duration
+	reg     store.PushRegistration
+	readyAt time.Time
 }
 
 func (d *pushDispatcher) dispatch(job pushJob) {
@@ -236,14 +236,15 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 			return
 		}
 		if retryAfter, shouldRetry := d.tryDeliver(ctx, job, reg, 0); shouldRetry {
-			retries = append(retries, pushPendingRetry{reg: reg, retryAfter: retryAfter})
+			delay := d.computeRetryDelay(retryAfter, 0)
+			retries = append(retries, pushPendingRetry{reg: reg, readyAt: time.Now().Add(delay)})
 		}
 	}
 	for _, pending := range retries {
 		if ctx.Err() != nil {
 			return
 		}
-		d.retryDelivery(ctx, job, pending.reg, pending.retryAfter)
+		d.retryDelivery(ctx, job, pending.reg, pending.readyAt)
 	}
 }
 
@@ -269,20 +270,19 @@ func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, reg store.
 	return retryable.retryAfter, true
 }
 
-func (d *pushDispatcher) retryDelivery(ctx context.Context, job pushJob, reg store.PushRegistration, retryAfter time.Duration) {
+func (d *pushDispatcher) retryDelivery(ctx context.Context, job pushJob, reg store.PushRegistration, readyAt time.Time) {
 	for attempt := 1; attempt < pushMaxAttempts; attempt++ {
-		delay := d.computeRetryDelay(retryAfter, attempt-1)
-		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= delay {
+		if deadline, ok := ctx.Deadline(); ok && !readyAt.Before(deadline) {
 			return
 		}
-		if !d.sleepContext(ctx, delay) {
+		if wait := time.Until(readyAt); wait > 0 && !d.sleepContext(ctx, wait) {
 			return
 		}
 		nextRetryAfter, shouldRetry := d.tryDeliver(ctx, job, reg, attempt)
 		if !shouldRetry {
 			return
 		}
-		retryAfter = nextRetryAfter
+		readyAt = time.Now().Add(d.computeRetryDelay(nextRetryAfter, attempt))
 	}
 }
 
@@ -372,10 +372,13 @@ func newPublicPushHTTPClient() *http.Client {
 	return client
 }
 
+var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+
 func isPublicPushIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return ip.IsValid() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() &&
-		!ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast() && !ip.IsUnspecified()
+		!ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast() && !ip.IsUnspecified() &&
+		!sharedAddressSpace.Contains(ip)
 }
 
 func buildAPNsTokenProvider(logger *slog.Logger) tokenProvider {
