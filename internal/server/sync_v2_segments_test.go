@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"pomodorough/internal/authn"
 	"pomodorough/internal/store"
 )
 
@@ -76,7 +77,7 @@ func TestSyncV2SegmentsEndpointsAndCompactedSeq(t *testing.T) {
 	if getRec.Header().Get("ETag") != `"`+seg.SHA256+`"` {
 		t.Fatalf("unexpected ETag: %q", getRec.Header().Get("ETag"))
 	}
-	if getRec.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+	if getRec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("unexpected Cache-Control: %q", getRec.Header().Get("Cache-Control"))
 	}
 	if string(getRec.Body.Bytes()) != string(seg.Segment) {
@@ -128,5 +129,44 @@ func TestSyncV2SegmentsEndpointsAndCompactedSeq(t *testing.T) {
 	refsAfter, err := fixture.application.store.ListSyncV2HistorySegmentsForGeneration(ctx, fixture.userID, 1)
 	if err != nil || len(refsAfter) != 0 {
 		t.Fatalf("expected segments cleared after reset, got %+v err=%v", refsAfter, err)
+	}
+}
+
+func TestSyncV2SegmentCookieAccountSwitchDoesNotLeakPriorAccount(t *testing.T) {
+	fixture := newServerFixture(t)
+	ctx := context.Background()
+	seg := makeTestHistorySegment(t, "2025-03")
+	if err := fixture.application.store.PutSyncV2HistorySegmentsForGeneration(
+		ctx, fixture.userID, 1, []store.SyncV2EmittedSegment{seg},
+	); err != nil {
+		t.Fatalf("put segment: %v", err)
+	}
+
+	// Account A fetches via web session cookie; response must be no-store.
+	reqA := httptest.NewRequest(http.MethodGet, "/api/v2/sync/segments/"+seg.SegmentID, nil)
+	reqA.AddCookie(&http.Cookie{Name: authn.WebSessionCookie, Value: fixture.webToken})
+	recA := httptest.NewRecorder()
+	fixture.handler.ServeHTTP(recA, reqA)
+	if recA.Code != http.StatusOK || recA.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("account A status=%d cache-control=%q", recA.Code, recA.Header().Get("Cache-Control"))
+	}
+
+	// Switch to Account B cookie on the same segment URL; must not receive Account A's segment.
+	otherUserID := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	otherDB, err := fixture.application.store.OpenUser(ctx, otherUserID)
+	if err != nil {
+		t.Fatalf("open other user: %v", err)
+	}
+	otherSeed, err := seedServerFixtureAccount(otherDB, otherUserID, time.Now().UTC())
+	_ = otherDB.Close()
+	if err != nil {
+		t.Fatalf("seed other user: %v", err)
+	}
+	reqB := httptest.NewRequest(http.MethodGet, "/api/v2/sync/segments/"+seg.SegmentID, nil)
+	reqB.AddCookie(&http.Cookie{Name: authn.WebSessionCookie, Value: otherSeed.webToken})
+	recB := httptest.NewRecorder()
+	fixture.handler.ServeHTTP(recB, reqB)
+	if recB.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after account switch, got %d body=%s", recB.Code, recB.Body.String())
 	}
 }

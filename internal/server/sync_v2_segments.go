@@ -32,7 +32,7 @@ func (s *Server) handleGetSyncV2Segment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("ETag", `"`+rec.SHA256+`"`)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(rec.Body)
