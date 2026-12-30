@@ -200,6 +200,22 @@ var incrementalMigrations = []schemaMigration{
 		 WHERE EXISTS (SELECT 1 FROM sync_device_cursors) OR log_epoch > 1 OR compacted_seq > 0`,
 	}},
 	{version: 14, statements: syncV2ResilienceStatements()},
+	{version: 15, statements: syncV2HistorySegmentStatements()},
+}
+
+func syncV2HistorySegmentStatements() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS sync_history_segments (
+			segment_id TEXT PRIMARY KEY CHECK (length(segment_id) = 24),
+			month TEXT NOT NULL CHECK (length(month) = 7),
+			sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+			session_count INTEGER NOT NULL CHECK (session_count >= 1),
+			min_ended_at_ms INTEGER NOT NULL CHECK (min_ended_at_ms BETWEEN 1 AND 9007199254740991),
+			max_ended_at_ms INTEGER NOT NULL CHECK (max_ended_at_ms BETWEEN 1 AND 9007199254740991),
+			body_json TEXT NOT NULL CHECK (length(body_json) >= 2)
+		) STRICT`,
+		`CREATE INDEX IF NOT EXISTS sync_history_segments_month_idx ON sync_history_segments(month, segment_id)`,
+	}
 }
 
 func syncV2ResilienceStatements() []string {
