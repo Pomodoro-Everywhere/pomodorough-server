@@ -135,34 +135,33 @@ func TestSyncV2TransientFingerprintFailureBacksOffThenRetries(t *testing.T) {
 		t.Fatalf("shared core: %v", err)
 	}
 	release := make(chan struct{})
-	var acquired, done sync.WaitGroup
-	errCh := make(chan error, 4)
+	var done sync.WaitGroup
+	acquired := make(chan error, 4)
 	for range 4 {
-		acquired.Add(1)
 		done.Add(1)
 		go func() {
 			defer done.Done()
+			holding := false
 			err := core.WithSession(context.Background(), func(sessionCtx context.Context) error {
-				_, callErr := core.Call(sessionCtx, "task.identity.v1", []byte(`{"title":"SlotHold"}`))
-				acquired.Done()
-				if callErr != nil {
+				if _, callErr := core.Call(sessionCtx, "task.identity.v1", []byte(`{"title":"SlotHold"}`)); callErr != nil {
 					return callErr
 				}
+				holding = true
+				acquired <- nil
 				<-release
 				return nil
 			})
-			if err != nil {
-				errCh <- err
+			if !holding {
+				acquired <- err
 			}
 		}()
 	}
-	acquired.Wait()
-	select {
-	case setupErr := <-errCh:
-		close(release)
-		done.Wait()
-		t.Fatalf("acquire core slot: %v", setupErr)
-	default:
+	for range 4 {
+		if setupErr := <-acquired; setupErr != nil {
+			close(release)
+			done.Wait()
+			t.Fatalf("acquire core slot: %v", setupErr)
+		}
 	}
 
 	timeoutCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
