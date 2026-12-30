@@ -119,35 +119,37 @@ const livePushRegistrationQuery = `SELECT p.device_id, p.platform, p.push_token,
 	    )
 	  )`
 
-// ListPushRegistrationsForGeneration returns the devices to wake.
+// ListPushRegistrationsForGeneration returns the devices to wake. It reads the
+// clock after it holds the account lock, because a session can expire while the
+// call waits for that lock.
 func (s *Store) ListPushRegistrationsForGeneration(
 	ctx context.Context,
 	userID string,
 	generation int64,
 	excludeDeviceID string,
-	now time.Time,
+	clock func() time.Time,
 ) ([]PushRegistration, error) {
 	return withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) ([]PushRegistration, error) {
 		return queryPushRegistrations(
 			ctx, db,
 			livePushRegistrationQuery+` AND p.device_id != ? ORDER BY p.updated_at_ms DESC LIMIT 64`,
-			now.UTC().UnixMilli(), excludeDeviceID,
+			clock().UTC().UnixMilli(), excludeDeviceID,
 		)
 	})
 }
 
 // LivePushRegistrationForGeneration reads one device again and reports false
-// when it may no longer be woken.
+// when it may no longer be woken. It reads the clock under the account lock too.
 func (s *Store) LivePushRegistrationForGeneration(
 	ctx context.Context,
 	userID string,
 	generation int64,
 	deviceID string,
-	now time.Time,
+	clock func() time.Time,
 ) (PushRegistration, bool, error) {
 	regs, err := withAccountGeneration(s, ctx, userID, generation, func(db *sql.DB) ([]PushRegistration, error) {
 		return queryPushRegistrations(
-			ctx, db, livePushRegistrationQuery+` AND p.device_id = ?`, now.UTC().UnixMilli(), deviceID,
+			ctx, db, livePushRegistrationQuery+` AND p.device_id = ?`, clock().UTC().UnixMilli(), deviceID,
 		)
 	})
 	if err != nil || len(regs) == 0 {

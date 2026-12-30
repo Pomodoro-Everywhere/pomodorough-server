@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -35,7 +37,7 @@ func TestPushWakeSkipsDevicesWithoutALiveSession(t *testing.T) {
 	}
 	assertWakes := func(want ...string) {
 		t.Helper()
-		regs, err := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "", now.Add(time.Hour))
+		regs, err := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "", func() time.Time { return now.Add(time.Hour) })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,4 +59,43 @@ func TestPushWakeSkipsDevicesWithoutALiveSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertWakes("browser-no-session", "device-signed-in", "device-signed-out")
+}
+
+func TestPushWakeChecksExpiryAfterWaitingForTheAccount(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	userStore, db, userID, now := openTestUser(t, "push-expiry-while-waiting")
+	defer db.Close()
+	if err := CreateSession(ctx, db, Session{
+		ID: "expiring", Kind: "native", DeviceID: "device-expiring", Platform: "ios", CreatedAt: now, ExpiresAt: now.Add(time.Minute),
+	}, []TokenRecord{{Hash: testTokenHash(t, userID), Kind: "access", CreatedAt: now, ExpiresAt: now.Add(time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := userStore.UpsertPushRegistrationForGeneration(ctx, userID, 1, PushRegistration{
+		DeviceID: "device-expiring", Platform: "fcm", Token: "wake-registration-expiring",
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	var elapsed atomic.Int64
+	clock := func() time.Time { return now.Add(time.Duration(elapsed.Load())) }
+	type outcome struct {
+		listed int
+		live   bool
+		err    error
+	}
+	started, done := make(chan struct{}), make(chan outcome, 1)
+	unlock := userStore.LockUser(userID)
+	go func() {
+		close(started)
+		_, live, err := userStore.LivePushRegistrationForGeneration(ctx, userID, 1, "device-expiring", clock)
+		regs, listErr := userStore.ListPushRegistrationsForGeneration(ctx, userID, 1, "", clock)
+		done <- outcome{listed: len(regs), live: live, err: errors.Join(err, listErr)}
+	}()
+	<-started
+	time.Sleep(20 * time.Millisecond) // The call now waits for the account lock.
+	elapsed.Store(int64(2 * time.Minute))
+	unlock()
+	if got := <-done; got.err != nil || got.live || got.listed != 0 {
+		t.Fatalf("outcome = %+v, want the expired session skipped", got)
+	}
 }

@@ -44,6 +44,20 @@ type pushRetryableError struct {
 func (e *pushRetryableError) Error() string { return e.err.Error() }
 func (e *pushRetryableError) Unwrap() error { return e.err }
 
+// pushCredentialsRejectedError asks the dispatcher to refresh the provider
+// credentials and send again. The notifier does not resend by itself, because
+// the device can sign out while the credentials are refreshed.
+type pushCredentialsRejectedError struct {
+	err         error
+	credentials tokenProvider
+}
+
+func (e *pushCredentialsRejectedError) Error() string { return e.err.Error() }
+func (e *pushCredentialsRejectedError) Unwrap() error { return e.err }
+
+// errPushDeliverySkipped reports a device that may no longer be woken.
+var errPushDeliverySkipped = errors.New("push delivery skipped")
+
 type PushWakePayload struct {
 	Type         string `json:"type"`
 	LogEpoch     int64  `json:"logEpoch"`
@@ -52,6 +66,9 @@ type PushWakePayload struct {
 }
 
 type PushNotifier interface {
+	// PrepareWake does the slow work for a platform before the dispatcher
+	// checks that the device may still be woken.
+	PrepareWake(ctx context.Context, platform string) error
 	SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error
 }
 
@@ -226,7 +243,7 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 	}
 	ctx, cancel := context.WithTimeout(d.ctx, timeout)
 	defer cancel()
-	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID, time.Now())
+	regs, err := d.store.ListPushRegistrationsForGeneration(ctx, job.userID, job.generation, job.excludeDeviceID, time.Now)
 	if err != nil || len(regs) == 0 {
 		return
 	}
@@ -249,15 +266,15 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 }
 
 func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, listed store.PushRegistration, attempt int) (time.Duration, bool) {
-	// The device can sign out or rotate its registration while the job waits.
-	reg, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, listed.DeviceID, time.Now())
-	if err != nil && ctx.Err() == nil && d.logger != nil {
-		d.logger.Warn("push registration check failed", "platform", listed.Platform, "error", err)
+	reg, err := d.sendToCurrentRegistration(ctx, job, listed)
+	var rejected *pushCredentialsRejectedError
+	if errors.As(err, &rejected) {
+		rejected.credentials.Invalidate()
+		reg, err = d.sendToCurrentRegistration(ctx, job, listed)
 	}
-	if err != nil || !live {
+	if errors.Is(err, errPushDeliverySkipped) {
 		return 0, false
 	}
-	err = d.notifier.SendWake(ctx, reg, job.payload)
 	if err == nil {
 		return 0, false
 	}
@@ -276,6 +293,23 @@ func (d *pushDispatcher) tryDeliver(ctx context.Context, job pushJob, listed sto
 		return 0, false
 	}
 	return retryable.retryAfter, true
+}
+
+// sendToCurrentRegistration sends one wake. It reads the registration last,
+// because the device can sign out or rotate it while the job waits or while the
+// provider credentials are fetched.
+func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job pushJob, listed store.PushRegistration) (store.PushRegistration, error) {
+	if err := d.notifier.PrepareWake(ctx, listed.Platform); err != nil {
+		return listed, err
+	}
+	reg, live, err := d.store.LivePushRegistrationForGeneration(ctx, job.userID, job.generation, listed.DeviceID, time.Now)
+	if err != nil && ctx.Err() == nil && d.logger != nil {
+		d.logger.Warn("push registration check failed", "platform", listed.Platform, "error", err)
+	}
+	if err != nil || !live {
+		return listed, errPushDeliverySkipped
+	}
+	return reg, d.notifier.SendWake(ctx, reg, job.payload)
 }
 
 func (d *pushDispatcher) retryDelivery(ctx context.Context, job pushJob, reg store.PushRegistration, readyAt time.Time) {
@@ -476,12 +510,30 @@ func sanitizeTransportError(platform string, err error) error {
 	return fmt.Errorf("%s transport failed", platform)
 }
 
+// PrepareWake fetches the provider credentials, so that SendWake uses cached ones.
+func (n *httpPushNotifier) PrepareWake(ctx context.Context, platform string) error {
+	var credentials tokenProvider
+	switch {
+	case platform == "fcm" && n.fcmEndpoint != "":
+		credentials = n.fcmTokens
+	case platform == "apns" && (n.apnsEndpoint != "" || n.apnsSandboxEndpoint != ""):
+		credentials = n.apnsTokens
+	}
+	if credentials == nil {
+		return nil
+	}
+	if _, err := credentials.Token(ctx); err != nil {
+		return &pushRetryableError{err: err}
+	}
+	return nil
+}
+
 func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
 	switch reg.Platform {
 	case "fcm":
-		return n.sendFCM(ctx, reg, payload, true)
+		return n.sendFCM(ctx, reg, payload)
 	case "apns":
-		return n.sendAPNs(ctx, reg, payload, true)
+		return n.sendAPNs(ctx, reg, payload)
 	case "webpush":
 		return n.sendWebPush(ctx, reg, payload)
 	default:
@@ -489,7 +541,7 @@ func (n *httpPushNotifier) SendWake(ctx context.Context, reg store.PushRegistrat
 	}
 }
 
-func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, payload PushWakePayload, allowRefresh bool) error {
+func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
 	if n.fcmEndpoint == "" {
 		return nil
 	}
@@ -528,14 +580,14 @@ func (n *httpPushNotifier) sendFCM(ctx context.Context, reg store.PushRegistrati
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
-	if resp.StatusCode == http.StatusUnauthorized && allowRefresh && n.fcmTokens != nil {
-		n.fcmTokens.Invalidate()
-		return n.sendFCM(ctx, reg, payload, false)
+	err = classifyFCMResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	if resp.StatusCode == http.StatusUnauthorized && n.fcmTokens != nil {
+		return &pushCredentialsRejectedError{err: err, credentials: n.fcmTokens}
 	}
-	return classifyFCMResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	return err
 }
 
-func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload, allowRefresh bool) error {
+func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistration, payload PushWakePayload) error {
 	endpoint := n.apnsEndpoint
 	if reg.Sandbox {
 		endpoint = n.apnsSandboxEndpoint
@@ -576,12 +628,12 @@ func (n *httpPushNotifier) sendAPNs(ctx context.Context, reg store.PushRegistrat
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
-	if allowRefresh && n.apnsTokens != nil &&
+	err = classifyAPNsResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	if n.apnsTokens != nil &&
 		(resp.StatusCode == http.StatusUnauthorized || isAPNsExpiredProviderToken(resp.StatusCode, respBody)) {
-		n.apnsTokens.Invalidate()
-		return n.sendAPNs(ctx, reg, payload, false)
+		return &pushCredentialsRejectedError{err: err, credentials: n.apnsTokens}
 	}
-	return classifyAPNsResponse(resp.StatusCode, resp.Header.Get("Retry-After"), respBody)
+	return err
 }
 
 func isAPNsExpiredProviderToken(status int, body []byte) bool {
