@@ -37,11 +37,6 @@ type phaseEndAccount struct {
 	silentBefore time.Time
 }
 
-// neverRead is true until the first successful read of the log.
-func (a *phaseEndAccount) neverRead() bool {
-	return a.announced == nil
-}
-
 // phaseEndScheduler tells browsers when a focus or break ends. Browsers must
 // show a notification for every push, so they get this one instead of the
 // silent wake that other devices get for each log change.
@@ -180,11 +175,11 @@ func (s *phaseEndScheduler) takeReady(now time.Time) []accountTarget {
 	return targets
 }
 
-// noteRegistration keeps the registration time through failed reads. Browsers
-// that were registered before keep hearing every phase end.
+// noteRegistration never moves the time of an account that is already watched,
+// so a later browser does not silence an earlier one. After a failed read the
+// later browser can hear a phase end from just before it registered.
 func (s *phaseEndScheduler) noteRegistration(target accountTarget, registeredAt time.Time) {
-	account := s.accounts[target]
-	if registeredAt.IsZero() || (account != nil && (!account.neverRead() || account.silentBefore.IsZero())) {
+	if registeredAt.IsZero() || s.accounts[target] != nil {
 		return
 	}
 	s.accounts[target] = &phaseEndAccount{silentBefore: registeredAt}

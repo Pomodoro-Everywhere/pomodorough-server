@@ -260,10 +260,12 @@ func TestNewBrowserHearsAPhaseEndAfterAFailedRead(t *testing.T) {
 	h.scheduler.changed[h.target] = time.Now().Add(-20 * time.Second)
 	h.scheduler.takeReady(time.Now())
 	h.scheduler.retryLater(h.target, h.scheduler.accounts[h.target], errors.New("disk is busy"))
+	h.record(t, planAgo(5*time.Second), startAction("focus"))
 	// Another device and a second browser report changes before the next read.
 	h.scheduler.timerChanged(h.target.userID, h.target.generation)
 	h.scheduler.takeReady(time.Now())
-	h.record(t, planAgo(5*time.Second), startAction("focus"))
+	h.scheduler.browserRegistered(h.target.userID, h.target.generation)
+	h.scheduler.takeReady(time.Now())
 	h.scheduler.accounts[h.target].failures = 0
 	h.refresh(t, 1)
 }
@@ -328,6 +330,7 @@ func TestDispatcherReportsAFullQueueAndKeepsTheLatestEnd(t *testing.T) {
 
 func TestAccountsThatCouldNotBeReadAreFoundLater(t *testing.T) {
 	h := newPhaseEndHarness(t)
+	h.scheduler.accounts = make(map[accountTarget]*phaseEndAccount)
 	working := h.scheduler.ctx
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -343,6 +346,9 @@ func TestAccountsThatCouldNotBeReadAreFoundLater(t *testing.T) {
 	account := h.scheduler.accounts[h.target]
 	if account == nil || !h.scheduler.discoverAt.IsZero() {
 		t.Fatalf("account %+v, next discovery %v", account, h.scheduler.discoverAt)
+	}
+	if ready := h.scheduler.takeReady(time.Now()); len(ready) != 1 || ready[0] != h.target {
+		t.Fatalf("accounts ready after a late discovery: %+v", ready)
 	}
 	h.record(t, planAgo(5*time.Second), startAction("focus"))
 	h.refresh(t, 1)
