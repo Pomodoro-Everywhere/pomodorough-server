@@ -250,6 +250,8 @@ func TestNewBrowserDoesNotHearAboutAnEarlierPhaseEnd(t *testing.T) {
 	h := newPhaseEndHarness(t)
 	h.scheduler.accounts = make(map[accountTarget]*phaseEndAccount)
 	h.record(t, planAgo(5*time.Second), startAction("focus"))
+	h.scheduler.timerChanged(h.target.userID, h.target.generation)
+	h.scheduler.takeReady(time.Now())
 	h.refresh(t, 0)
 	h.refresh(t, 0)
 }
