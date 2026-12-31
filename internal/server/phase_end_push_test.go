@@ -234,10 +234,12 @@ func TestFinishNearThePlannedEndIsAnnouncedOnce(t *testing.T) {
 			h.refresh(t, 0)
 			startedAt := planAgo(afterEnd)
 			h.record(t, startedAt, startAction("focus"))
-			h.record(t, time.Now(), `{"type":"timer.finish","timerId":"tm-phase"}`)
+			finishedAt := time.Now()
+			h.record(t, finishedAt, `{"type":"timer.finish","timerId":"tm-phase"}`)
 			h.refresh(t, 1)
-			if got, plannedEnd := h.announced[0].EndsAtMs, startedAt.UnixMilli()+phaseEndTestPlanMs; got > plannedEnd {
-				t.Fatalf("announced end %d is after the planned end %d", got, plannedEnd)
+			want := min(finishedAt.UnixMilli(), startedAt.UnixMilli()+phaseEndTestPlanMs)
+			if got := h.announced[0].EndsAtMs; got != want {
+				t.Fatalf("announced end %d, want %d", got, want)
 			}
 			h.refresh(t, 1)
 		})

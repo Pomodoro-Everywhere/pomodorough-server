@@ -144,8 +144,9 @@ func recentPhaseEnds(ctx context.Context, payload map[string]any, history []time
 }
 
 // withoutFinishes copies the replay input and leaves out every timer.finish of
-// the given sessions. Compaction keeps recent events, so a recent finish is
-// still an event and not a part of the snapshot.
+// the given sessions. Compaction keeps the last 200 events, so a recent finish
+// is normally still an event. If more events than that follow it within the
+// lookback, the snapshot holds it and the session keeps the time of the finish.
 func withoutFinishes(payload map[string]any, ends []PhaseEnd) (map[string]any, bool, error) {
 	events, ok := payload["events"].([]SyncV2Event)
 	if !ok {
