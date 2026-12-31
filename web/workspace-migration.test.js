@@ -4,6 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
+const coreMetadata = require("./shared-core-metadata.js");
 const { fixture, seedMeta, seedQueues, dump, meta, startFocus, nowMs, user, storage, sync } = require("./test/p222-completion-fixture.js");
 const workspace = require("./workspace-core.js");
 const receipts = [];
@@ -703,7 +705,7 @@ test("migration ownership change after planning aborts every member before effec
   await assert.rejects(storage.planWorkspaceMutation(client.use.database(), input), storage.AccountOwnershipError);
   assert.deepEqual(await dump(client.use.database()), before);
   assert.equal(checks, 2);
-  assert.equal(call("core.version", {}).coreVersion, "0.65.0");
+  assert.equal(call("core.version", {}).schemaVersion, 1);
 });
 
 test("migration claimed head-covered timer survives reload and permits a scoped Pause without rewriting its claim", async (t) => {
@@ -741,8 +743,9 @@ test("migration timer and preference routes invoke official workspace planners",
   assert.doesNotMatch(source, /buildTimerCommand\(|buildRetargetCommand\(/);
 });
 
-test("migration uses the pinned Core version and canonical artifact size", async (t) => {
+test("migration uses the pinned Core artifact", async (t) => {
   const { core } = await prepared(t);
-  assert.equal(core.call("core.version", {}).coreVersion, "0.65.0");
-  assert.equal(fs.statSync(path.join(__dirname, "pomodorough_core.wasm")).size, 4489200);
+  const artifact = fs.readFileSync(path.join(__dirname, "pomodorough_core.wasm"));
+  assert.equal(core.call("core.version", {}).schemaVersion, 1);
+  assert.equal(crypto.createHash("sha256").update(artifact).digest("hex"), coreMetadata.sha256);
 });
