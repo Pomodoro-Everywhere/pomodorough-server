@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"time"
 
@@ -53,7 +54,7 @@ func (s *Store) PhaseEndsForGeneration(ctx context.Context, userID string, gener
 	if err != nil {
 		return PhaseEnds{}, err
 	}
-	reached, err := reachedPhaseEnds(history, nowMs-lookback.Milliseconds())
+	reached, err := recentPhaseEnds(ctx, payload, history, nowMs-lookback.Milliseconds())
 	if err != nil {
 		return PhaseEnds{}, err
 	}
@@ -103,6 +104,73 @@ func hasBrowserPush(ctx context.Context, tx *sql.Tx, nowMs int64) (bool, error) 
 	query := `SELECT EXISTS (` + livePushRegistrationQuery + ` AND p.platform = 'webpush')`
 	err := tx.QueryRowContext(ctx, query, nowMs).Scan(&registered)
 	return registered, err
+}
+
+// recentPhaseEnds dates each end by the moment the timer ran out. A finish that
+// a client records later moves the projected end to the time of that finish, so
+// Core projects the log again without the finishes of the sessions it found.
+func recentPhaseEnds(ctx context.Context, payload map[string]any, history []timer.HistoryItem, sinceMs int64) ([]PhaseEnd, error) {
+	reached, err := reachedPhaseEnds(history, sinceMs)
+	if err != nil || len(reached) == 0 {
+		return reached, err
+	}
+	unfinished, removed, err := withoutFinishes(payload, reached)
+	if err != nil || !removed {
+		return reached, err
+	}
+	history, _, err = projectSessions(ctx, unfinished)
+	if err != nil {
+		return nil, err
+	}
+	ranOut, err := reachedPhaseEnds(history, math.MinInt64)
+	if err != nil {
+		return nil, err
+	}
+	ranOutAtMs := make(map[string]int64, len(ranOut))
+	for _, end := range ranOut {
+		ranOutAtMs[end.TimerID] = end.EndsAtMs
+	}
+	var recent []PhaseEnd
+	for _, end := range reached {
+		// A timer that was finished just before its end has not run out yet.
+		if atMs, ok := ranOutAtMs[end.TimerID]; ok {
+			end.EndsAtMs = min(end.EndsAtMs, atMs)
+		}
+		if end.EndsAtMs >= sinceMs {
+			recent = append(recent, end)
+		}
+	}
+	return recent, nil
+}
+
+// withoutFinishes copies the replay input and leaves out every timer.finish of
+// the given sessions. Compaction keeps recent events, so a recent finish is
+// still an event and not a part of the snapshot.
+func withoutFinishes(payload map[string]any, ends []PhaseEnd) (map[string]any, bool, error) {
+	events, ok := payload["events"].([]SyncV2Event)
+	if !ok {
+		return nil, false, errors.New("phase end replay has no events")
+	}
+	timerIDs := make(map[string]struct{}, len(ends))
+	for _, end := range ends {
+		timerIDs[end.TimerID] = struct{}{}
+	}
+	kept := make([]SyncV2Event, 0, len(events))
+	for _, event := range events {
+		var action struct {
+			Type    string `json:"type"`
+			TimerID string `json:"timerId"`
+		}
+		if err := json.Unmarshal(event.Action, &action); err != nil {
+			return nil, false, fmt.Errorf("decode timer action: %w", err)
+		}
+		if _, ended := timerIDs[action.TimerID]; !ended || action.Type != "timer.finish" {
+			kept = append(kept, event)
+		}
+	}
+	unfinished := maps.Clone(payload)
+	unfinished["events"] = kept
+	return unfinished, len(kept) < len(events), nil
 }
 
 func reachedPhaseEnds(history []timer.HistoryItem, sinceMs int64) ([]PhaseEnd, error) {

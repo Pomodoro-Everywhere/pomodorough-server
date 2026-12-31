@@ -188,6 +188,56 @@ func TestPhaseEndThatIsTooOldIsNotAnnounced(t *testing.T) {
 	h.refresh(t, 0)
 }
 
+func TestLateFinishDoesNotAnnounceAnOldPhaseEnd(t *testing.T) {
+	late := `{"type":"timer.finish","timerId":"tm-phase"}`
+	t.Run("uploaded with its start", func(t *testing.T) {
+		h := newPhaseEndHarness(t)
+		h.refresh(t, 0)
+		h.record(t, planAgo(phaseEndLookback+time.Minute), startAction("focus"))
+		h.record(t, time.Now().Add(-time.Second), late)
+		h.refresh(t, 0)
+		h.record(t, time.Now(), `{"type":"timer.start","timerId":"tm-break","phase":"short_break","plannedDurationMs":300000}`)
+		if account := h.refresh(t, 0); account.due.IsZero() {
+			t.Fatal("the break after the late finish is not scheduled")
+		}
+	})
+	t.Run("uploaded after a restart", func(t *testing.T) {
+		h := newPhaseEndHarness(t)
+		h.record(t, planAgo(phaseEndLookback+time.Minute), startAction("focus"))
+		h.refresh(t, 0)
+		h.restart(t)
+		h.record(t, time.Now(), late)
+		h.refresh(t, 0)
+	})
+	t.Run("after a pause", func(t *testing.T) {
+		h := newPhaseEndHarness(t)
+		h.refresh(t, 0)
+		resumedAt := planAgo(phaseEndLookback)
+		h.record(t, resumedAt.Add(-time.Hour), startAction("focus"))
+		h.record(t, resumedAt.Add(-59*time.Minute), `{"type":"timer.pause","timerId":"tm-phase","observedElapsedMs":60000}`)
+		h.record(t, resumedAt, `{"type":"timer.resume","timerId":"tm-phase","observedElapsedMs":60000}`)
+		h.record(t, time.Now(), late)
+		h.refresh(t, 0)
+	})
+}
+
+func TestFinishNearThePlannedEndIsAnnouncedOnce(t *testing.T) {
+	for name, afterEnd := range map[string]time.Duration{"just before": -time.Second, "after": 20 * time.Second} {
+		t.Run(name, func(t *testing.T) {
+			h := newPhaseEndHarness(t)
+			h.refresh(t, 0)
+			startedAt := planAgo(afterEnd)
+			h.record(t, startedAt, startAction("focus"))
+			h.record(t, time.Now(), `{"type":"timer.finish","timerId":"tm-phase"}`)
+			h.refresh(t, 1)
+			if got, plannedEnd := h.announced[0].EndsAtMs, startedAt.UnixMilli()+phaseEndTestPlanMs; got > plannedEnd {
+				t.Fatalf("announced end %d is after the planned end %d", got, plannedEnd)
+			}
+			h.refresh(t, 1)
+		})
+	}
+}
+
 func TestNewBrowserDoesNotHearAboutAnEarlierPhaseEnd(t *testing.T) {
 	h := newPhaseEndHarness(t)
 	h.scheduler.accounts = make(map[accountTarget]*phaseEndAccount)
