@@ -53,17 +53,20 @@ function accountState(user = "user-1") {
   };
 }
 
-function pushFixture({ user, service = browserPushService(), localStorage = memoryStorage(), permission = "granted", respond } = {}) {
+function pushFixture({ user, service = browserPushService(), localStorage = memoryStorage(), permission = "granted", respond, legacy = null } = {}) {
   const state = accountState(user);
   const requests = [];
   const warnings = [];
   const streams = [];
   const fixture = { connect: true };
   const registration = { pushManager: service.pushManager };
+  // Old versions installed the worker for the whole site.
+  const registrationsFound = [registration, ...(legacy ? [{ pushManager: legacy.pushManager }] : [])];
   const host = {
     crypto: require("node:crypto").webcrypto, localStorage, Notification: { permission },
     console: { warn: (...args) => warnings.push(args) },
-    navigator: { onLine: true, serviceWorker: { ready: Promise.resolve(registration), getRegistration: async () => registration } },
+    navigator: { onLine: true, serviceWorker: { ready: Promise.resolve(registration), getRegistration: async () => registration,
+      getRegistrations: async () => registrationsFound } },
     location: { assign() {} }, setTimeout: () => 1,
     EventSource: class {
       constructor() {
@@ -161,6 +164,49 @@ test("the same account registers a new subscription after a release", async () =
   assert.equal(await fixture.push.enable(fixture.context), true);
   assert.deepEqual(fixture.registrations().map(({ token }) => JSON.parse(token).endpoint),
     ["https://push.example/1", "https://push.example/2"]);
+});
+
+test("a stream reconnect registers again after the browser dropped or replaced the subscription", async () => {
+  const fixture = pushFixture();
+  await fixture.push.enable(fixture.context);
+  fixture.service.current = null;
+  assert.equal(await fixture.push.enable(fixture.context), true);
+  assert.equal(fixture.state.browserPushActive, true);
+  fixture.service.current = { ...fixture.service.current, toJSON: () => ({ endpoint: "https://push.example/rotated" }),
+    endpoint: "https://push.example/rotated" };
+  await fixture.push.enable(fixture.context);
+  assert.deepEqual(fixture.registrations().map(({ token }) => JSON.parse(token).endpoint),
+    ["https://push.example/1", "https://push.example/2", "https://push.example/rotated"]);
+});
+
+test("sign-out while a reconnect checks the subscription leaves push off", async () => {
+  const fixture = pushFixture();
+  await fixture.push.enable(fixture.context);
+  const { getSubscription } = fixture.service.pushManager;
+  let released;
+  fixture.service.pushManager.getSubscription = async () => {
+    fixture.service.pushManager.getSubscription = getSubscription;
+    released = fixture.push.release();
+    return getSubscription();
+  };
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  await released;
+  assert.equal(fixture.state.browserPushActive, false);
+  assert.equal(fixture.service.current, null);
+  assert.equal(fixture.registrations().length, 1);
+});
+
+test("a subscription on an old site-wide worker is removed at sign-out and on a new registration", async () => {
+  const legacy = browserPushService();
+  const fixture = pushFixture({ legacy });
+  await legacy.pushManager.subscribe({});
+  await fixture.push.enable(fixture.context);
+  assert.equal(legacy.current, null, "two subscriptions would show every push twice");
+  await legacy.pushManager.subscribe({});
+  await fixture.push.release();
+  assert.equal(legacy.current, null);
+  assert.equal(fixture.service.current, null);
+  assert.equal(fixture.localStorage.getItem("pomodoroughPushOwner"), null);
 });
 
 test("a page reload keeps the subscription and another account replaces it", async () => {

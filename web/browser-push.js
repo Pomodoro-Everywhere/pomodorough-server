@@ -14,13 +14,13 @@
   const SUBSCRIPTION_OWNER_KEY = "pomodoroughPushOwner";
   // Replaces the owner while a signed-out account's subscription may remain.
   const RELEASED = "released";
-  const WORKER_SCOPE = "/app";
 
   class BrowserPush {
     constructor({ state, host, syncCore }) {
       Object.assign(this, { state, host, syncCore });
       this.releases = 0;
       this.registeredOwnerId = null;
+      this.registeredEndpoint = null;
       this.attempts = Promise.resolve();
     }
 
@@ -46,13 +46,27 @@
         this.state.browserPushActive = false;
         return false;
       }
-      if (this.registeredOwnerId === context.ownerId) return true;
+      const releases = this.releases;
+      const registered = await this.isRegistered(context.ownerId);
+      if (releases !== this.releases || !accountOperation.isCurrent(context)) return false;
+      if (registered) return true;
       this.state.browserPushActive = false;
       try {
         return await this.register(context);
       } catch (error) {
         this.host.console.warn("Pomodorough browser push unavailable:", error);
         return false;
+      }
+    }
+
+    // The browser may drop or replace a subscription while permission stays granted.
+    async isRegistered(ownerId) {
+      if (this.registeredOwnerId !== ownerId) return false;
+      try {
+        const { pushManager } = await this.host.navigator.serviceWorker.ready;
+        return (await pushManager.getSubscription())?.endpoint === this.registeredEndpoint;
+      } catch {
+        return false; // The new registration reports what is wrong.
       }
     }
 
@@ -76,6 +90,7 @@
       });
       if (!isCurrent()) return false;
       this.registeredOwnerId = context.ownerId;
+      this.registeredEndpoint = subscription.endpoint;
       this.state.browserPushActive = true;
       return true;
     }
@@ -97,7 +112,7 @@
       const owner = JSON.stringify([ownerId, serverKey]);
       const existing = await pushManager.getSubscription();
       if (existing && this.storedOwner() === owner) return existing;
-      if (existing) await existing.unsubscribe();
+      await this.unsubscribeAll();
       const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
       this.storeOwner(owner);
       return subscription;
@@ -134,11 +149,18 @@
       return this.attempts;
     }
 
+    // Old versions installed the worker for the whole site. Until the /app worker
+    // is there, the page uses the old one, so any worker may hold a subscription.
+    async unsubscribeAll() {
+      const registrations = await this.host.navigator?.serviceWorker?.getRegistrations?.() || [];
+      for (const { pushManager } of registrations) {
+        await (await pushManager?.getSubscription())?.unsubscribe();
+      }
+    }
+
     async removeSubscription() {
       try {
-        const registration = await this.host.navigator?.serviceWorker?.getRegistration?.(WORKER_SCOPE);
-        const subscription = await registration?.pushManager?.getSubscription();
-        await subscription?.unsubscribe();
+        await this.unsubscribeAll();
         if (this.storedOwner() === RELEASED) this.host.localStorage.removeItem(SUBSCRIPTION_OWNER_KEY);
       } catch (error) {
         this.host.console.warn("Pomodorough browser push was not removed:", error);

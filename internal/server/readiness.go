@@ -71,7 +71,7 @@ var readinessAssets = []readinessAsset{
 	{"locales/ar-XB.json", "764f7867e5bae2c2e74bcfb050fd53e217064c71bdaf6f09e444beb3e04419ac", false},
 	{"app-runtime.js", "8193392c8dd148a709935a3fa76f020fe84afcb93a6ae0aa5a195d978377b351", false},
 	{"account-operation.js", "10b7912df48b013b5ea0adc5dd71ac889f00f50a85c27039a15c6b065ec4ab33", false},
-	{"browser-push.js", "1a53f62fa5fc2d33c624e1eaa7887758eda2460a013503958cfdceb2b4a22c6a", false},
+	{"browser-push.js", "67d64d6c6690a567f0fb51b0d89c0dd3ded01ddc062957c79ab8f5da2f33d1e8", false},
 	{"app-state.js", "0b18f0640c9d8d05764105283080799409369ee4413d04c21ad27ea02dff6564", false},
 	{"app-storage.js", "903f3b4f853d94cf5dd97e0ca29e7e3f12649db9c76917df9edeb29d32e6a1e9", false},
 	{"task-planning.js", "547a2d96f907622ef038a69b2cc4fc0eae2c145b5e3156f2bf5175602f3edb53", false},
