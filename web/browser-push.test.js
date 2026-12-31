@@ -179,6 +179,24 @@ test("a stream reconnect registers again after the browser dropped or replaced t
     ["https://push.example/1", "https://push.example/2", "https://push.example/rotated"]);
 });
 
+test("push is active again when a reconnect finds the subscription that one failed check missed", async () => {
+  let offline = false;
+  const fixture = pushFixture({ respond: async () => { if (offline) throw new Error("offline"); } });
+  await fixture.push.enable(fixture.context);
+  const { getSubscription } = fixture.service.pushManager;
+  fixture.service.pushManager.getSubscription = async () => {
+    fixture.service.pushManager.getSubscription = getSubscription;
+    throw new Error("lookup failed");
+  };
+  offline = true;
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.equal(fixture.state.browserPushActive, false);
+  offline = false;
+  assert.equal(await fixture.push.enable(fixture.context), true);
+  assert.equal(fixture.state.browserPushActive, true);
+  assert.equal(fixture.registrations().length, 1);
+});
+
 test("sign-out while a reconnect checks the subscription leaves push off", async () => {
   const fixture = pushFixture();
   await fixture.push.enable(fixture.context);
@@ -206,6 +224,21 @@ test("a subscription on an old site-wide worker is removed at sign-out and on a 
   await fixture.push.release();
   assert.equal(legacy.current, null);
   assert.equal(fixture.service.current, null);
+  assert.equal(fixture.localStorage.getItem("pomodoroughPushOwner"), null);
+});
+
+test("one worker's failure keeps the marker and does not stop the others' removal", async () => {
+  const legacy = browserPushService();
+  const fixture = pushFixture({ legacy });
+  await fixture.push.enable(fixture.context);
+  await legacy.pushManager.subscribe({});
+  failNextRemoval(fixture.service);
+  await fixture.push.release();
+  assert.equal(legacy.current, null);
+  assert.match(String(fixture.warnings[0][1]), /push service down/);
+  assert.notEqual(fixture.service.current, null);
+  await fixture.push.finishRelease();
+  assert.equal(fixture.service.current, null, "the marker makes the next start try again");
   assert.equal(fixture.localStorage.getItem("pomodoroughPushOwner"), null);
 });
 

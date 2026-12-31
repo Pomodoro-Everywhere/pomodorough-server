@@ -49,8 +49,8 @@
       const releases = this.releases;
       const registered = await this.isRegistered(context.ownerId);
       if (releases !== this.releases || !accountOperation.isCurrent(context)) return false;
+      this.state.browserPushActive = registered;
       if (registered) return true;
-      this.state.browserPushActive = false;
       try {
         return await this.register(context);
       } catch (error) {
@@ -151,11 +151,13 @@
 
     // Old versions installed the worker for the whole site. Until the /app worker
     // is there, the page uses the old one, so any worker may hold a subscription.
+    // One worker's failure must not leave the others subscribed.
     async unsubscribeAll() {
       const registrations = await this.host.navigator?.serviceWorker?.getRegistrations?.() || [];
-      for (const { pushManager } of registrations) {
-        await (await pushManager?.getSubscription())?.unsubscribe();
-      }
+      const removals = await Promise.allSettled(registrations.map(async ({ pushManager }) =>
+        (await pushManager?.getSubscription())?.unsubscribe()));
+      const failure = removals.find(({ status }) => status === "rejected");
+      if (failure) throw failure.reason;
     }
 
     async removeSubscription() {
