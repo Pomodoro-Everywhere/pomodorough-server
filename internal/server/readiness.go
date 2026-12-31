@@ -84,7 +84,7 @@ var readinessAssets = []readinessAsset{
 	{"today-view.js", "cce2bab3753f2a55392165237d7fecd6c9561fc729d2925260bc128816974430", false},
 	{"mountains-view.js", "314a383d0324023aabe5a0f13a1710562020c2a6fb031b15915f93dfffb1aeee", false},
 	{"history-view.js", "fad632417c506165b828d507ab534cb255ac43ca6572c393b0e303229c66f776", false},
-	{"app-actions.js", "2fc3523733b1eadae26cd9ed3b31ca0221701758afe1c5d47345c66dc17ea3e1", false},
+	{"app-actions.js", "57e69475b07ad6091f4ad39fb8dc62598c6e9abf9fa8f7947285aa1bdf0fc216", false},
 	{"app-sync.js", "d0c9f9da23df0eea4a2e4024c7ed24df23f78a5c1d2dfcf4bcbe47a18f3a0848", false},
 	{"app-bootstrap.js", "fd8ad5cd72d838296b4449492e1c317d12c0b0131d1e1ea6d4b7b80a1724da56", false},
 	{"app-session.js", "a7e283c72d4fb167008b5b311f5d59f904fa983c648e0b575d46d9e994884bbd", false},
@@ -92,7 +92,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "467c0d069e07e2cff8d87fb3993d84bf484df1d30277a160b5d3b5fa3cc12bad", false},
 	{"manifest.webmanifest", "83a332ee832b3d2a5e993b8fddf2c9348f17c1a57838c71f91a2653a4fe170cf", false},
 	{"icon.svg", "f4d3a9573b419a4cf75567f787da865a9bfcaa4dcc8f31e205df80b9991e8270", false},
-	{"sw.js", "72c3cb5a2f0601d54808347030b0f24d9e89628f62b12c9e8fab47def30a8660", false},
+	{"sw.js", "5d4f9558b16ec228bd6869a370f7cf1eb3b64cce4b0a0df64a14c1dd29a92dd8", false},
 	{"openapi.yaml", "ad3339c0646d99310f5772ff5cf5a76c58e2e1ae749bfa630c13f86e2e68a490", false},
 }
 

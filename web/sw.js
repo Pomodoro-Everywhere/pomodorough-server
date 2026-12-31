@@ -113,7 +113,8 @@ async function showPhaseEnd(data) {
   const title = phase ? messages["timer.complete"].replace("{phase}", () => phase) : "Pomodorough";
   await self.registration.showNotification(title, {
     body: messages["timer.notification.body"],
-    // The open page alerts under the same tag, so the two never stack.
+    // The open page alerts through this registration under the same tag, so
+    // one replaces the other.
     tag: `pomodorough-${end.timerId}`, requireInteraction: true, icon: "/icon.svg",
     data: { timerId: end.timerId }
   });

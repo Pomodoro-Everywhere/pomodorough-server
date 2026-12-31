@@ -794,6 +794,84 @@ test("S53 completion notification failure warns and reports once", async (t) => 
   fixture.actions.stopCompletionAlert();
 });
 
+function workerNotificationFixture({ controller = {}, showNotification = async () => {}, state = {} } = {}) {
+  const calls = { page: [], worker: [], closed: [] };
+  class PageNotification {
+    static permission = "granted";
+    constructor(title, options) { calls.page.push({ title, options }); }
+    close() { calls.closed.push("page"); }
+  }
+  const registration = {
+    showNotification: async (title, options) => { calls.worker.push({ title, options }); await showNotification(); },
+    getNotifications: async ({ tag }) => [{ close: () => calls.closed.push(tag) }]
+  };
+  const serviceWorker = { controller, ready: Promise.resolve(registration), getRegistration: async () => registration };
+  const fixture = completionFixture({ Notification: PageNotification, navigator: { serviceWorker } });
+  Object.assign(fixture.state, state);
+  return { ...fixture, calls };
+}
+
+for (const [name, options] of [
+  ["a controlled page", {}], ["a page with push on", { controller: null, state: { browserPushActive: true } }]
+]) {
+  test(`${name} alerts through the worker so a push replaces the notification`, async () => {
+    const { actions, calls, warnings } = workerNotificationFixture(options);
+    actions.startCompletionAlert({ id: "timer-1", phase: "focus" });
+    await actions.primeCompletionAlerts();
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.page, [], "Chromium would show a page notification beside the pushed one");
+    assert.equal(calls.worker.length, 1);
+    const { body, ...shown } = calls.worker[0].options;
+    assert.ok(body);
+    assert.deepEqual(shown, {
+      tag: "pomodorough-timer-1", requireInteraction: true, icon: "/icon.svg", data: { timerId: "timer-1" }
+    });
+    assert.deepEqual(calls.closed, []);
+    actions.stopCompletionAlert();
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.closed, ["pomodorough-timer-1"]);
+    assert.deepEqual(warnings, []);
+  });
+}
+
+test("a page without a worker keeps its own notification", async () => {
+  const { actions, calls } = workerNotificationFixture({ controller: null });
+  actions.startCompletionAlert({ id: "timer-1", phase: "focus" });
+  await new Promise(setImmediate);
+  assert.equal(calls.page.length, 1);
+  assert.deepEqual(calls.worker, []);
+});
+
+test("an alert that stops before its worker notification is up closes it afterwards", async () => {
+  let show;
+  const { actions, calls } = workerNotificationFixture({ showNotification: () => new Promise((resolve) => { show = resolve; }) });
+  actions.startCompletionAlert({ id: "timer-1", phase: "focus" });
+  await new Promise(setImmediate);
+  actions.stopCompletionAlert();
+  await new Promise(setImmediate);
+  calls.closed.length = 0;
+  show();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.closed, ["pomodorough-timer-1"]);
+});
+
+test("a refused worker notification warns, reports and can be shown again", async (t) => {
+  let refuse = true;
+  const { actions, calls, warnings } = workerNotificationFixture({
+    showNotification: async () => { if (refuse) throw new Error("worker denied"); }
+  });
+  const reports = withSentryCapture(t);
+  actions.startCompletionAlert({ id: "timer-1", phase: "focus" });
+  await new Promise(setImmediate);
+  assert.deepEqual(reports.map((report) => report[1]), ["actions.completion.notification-failed"]);
+  assert.equal(warnings.length, 1);
+  refuse = false;
+  await actions.primeCompletionAlerts();
+  await new Promise(setImmediate);
+  assert.equal(calls.worker.length, 2);
+  assert.equal(reports.length, 1);
+});
+
 test("stopping the completion alert closes the notification the service worker showed", async () => {
   const closed = [];
   const shown = (tag) => ({ tag, close: () => closed.push(tag) });

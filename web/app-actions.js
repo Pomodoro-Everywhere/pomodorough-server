@@ -605,21 +605,47 @@
       const NotificationType = this.host.Notification;
       if (!this.completionAlertSnapshot || this.completionAlertNotification
         || NotificationType?.permission !== "granted") return false;
+      const options = {
+        body: this.use.tr("timer.notification.body", {}, "Your next Pomodorough interval is ready."),
+        tag: `pomodorough-${this.completionAlertSnapshot.id}`, requireInteraction: true
+      };
+      const title = this.completionAlertTitle(this.completionAlertSnapshot);
       try {
-        this.completionAlertNotification = new NotificationType(this.completionAlertTitle(this.completionAlertSnapshot), {
-          body: this.use.tr("timer.notification.body", {}, "Your next Pomodorough interval is ready."),
-          tag: `pomodorough-${this.completionAlertSnapshot.id}`, requireInteraction: true
-        });
+        this.completionAlertNotification = this.showWorkerNotification(title, options)
+          || new NotificationType(title, options);
         this.completionAlertNotification.onclick = this.stopCompletionAlert;
         return true;
       } catch (error) {
-        // S53: a denied/broken Notification ctor must stay visible in
-        // diagnostics; audio + retry paths still alert.
-        this.host.console.warn("Pomodorough completion notification unavailable:", error);
-        reportFrontendError(error, "actions.completion.notification-failed");
-        this.completionAlertNotification = null;
+        this.completionNotificationFailed(error);
         return false;
       }
+    }
+
+    // A push for this phase end replaces only a notification that the service
+    // worker's registration shows. Chromium keeps a page's own notification
+    // apart, even under the same tag, and would show both.
+    showWorkerNotification(title, options) {
+      const worker = this.host.navigator?.serviceWorker;
+      if (!worker || (!worker.controller && !this.state.browserPushActive)) return null;
+      const timerId = this.completionAlertSnapshot.id;
+      // Stopping the alert closes the notification through its tag.
+      const shown = { close() {} };
+      worker.ready.then(async (registration) => {
+        await registration.showNotification(title, { ...options, icon: "/icon.svg", data: { timerId } });
+        // The alert can stop before the notification is up.
+        if (this.completionAlertNotification !== shown) await this.closePushedNotification(timerId);
+      }).catch((error) => {
+        if (this.completionAlertNotification === shown) this.completionNotificationFailed(error);
+      });
+      return shown;
+    }
+
+    completionNotificationFailed(error) {
+      // S53: a denied/broken Notification ctor must stay visible in
+      // diagnostics; audio + retry paths still alert.
+      this.host.console.warn("Pomodorough completion notification unavailable:", error);
+      reportFrontendError(error, "actions.completion.notification-failed");
+      this.completionAlertNotification = null;
     }
 
     async primeCompletionAlerts({ requestPermission = true } = {}) {
