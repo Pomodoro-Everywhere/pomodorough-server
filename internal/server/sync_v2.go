@@ -44,6 +44,9 @@ func (s *Server) handleSyncV2(w http.ResponseWriter, r *http.Request, identity p
 			TimerChanged: result.HasTimerChange,
 		})
 	}
+	if result.HasTimerChange || request.CutoverRevision != nil {
+		s.phaseEnds.accountChanged(identity.UserID, identity.Generation)
+	}
 	writeEventLogPage(w, r, identity, result)
 }
 
@@ -115,6 +118,7 @@ func (s *Server) publishReplacedLog(
 		HeadSeq:      result.HeadSeq,
 		TimerChanged: true,
 	})
+	s.phaseEnds.accountChanged(identity.UserID, identity.Generation)
 	writeEventLogPage(w, r, identity, result)
 }
 

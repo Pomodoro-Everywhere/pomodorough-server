@@ -67,6 +67,10 @@ type PushWakePayload struct {
 	LogEpoch     int64  `json:"logEpoch"`
 	HeadSeq      int64  `json:"headSeq"`
 	TimerChanged bool   `json:"timerChanged"`
+	// The fields below are set only when Type is phaseEndPayloadType.
+	TimerID   string `json:"timerId,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	EndedAtMs int64  `json:"endedAtMs,omitempty"`
 }
 
 type PushNotifier interface {
@@ -91,9 +95,12 @@ type SyncV2DivergenceReport struct {
 	CoreVersion         string `json:"coreVersion,omitempty"`
 }
 
+// pushAccountKey names one pending job. Wakes for an account merge into one
+// job; each phase end stays separate under its timer ID.
 type pushAccountKey struct {
 	userID     string
 	generation int64
+	timerID    string
 }
 
 type pushDispatcher struct {
@@ -119,6 +126,12 @@ type pushJob struct {
 	payload         PushWakePayload
 }
 
+// reaches keeps silent wakes away from browsers and phase ends away from
+// native apps, which schedule their own alerts.
+func (j pushJob) reaches(platform string) bool {
+	return (platform == "webpush") == (j.payload.Type == phaseEndPayloadType)
+}
+
 func newPushDispatcher(userStore *store.Store, notifier PushNotifier, logger *slog.Logger) *pushDispatcher {
 	ctx, cancel := context.WithCancel(context.Background())
 	dispatcher := &pushDispatcher{
@@ -140,16 +153,26 @@ func newPushDispatcher(userStore *store.Store, notifier PushNotifier, logger *sl
 }
 
 func (d *pushDispatcher) enqueue(userID string, generation int64, excludeDeviceID string, payload PushWakePayload) {
+	d.enqueueJob(pushAccountKey{userID: userID, generation: generation}, excludeDeviceID, payload)
+}
+
+func (d *pushDispatcher) enqueuePhaseEnd(target accountTarget, end store.PhaseEnd) {
+	key := pushAccountKey{userID: target.userID, generation: target.generation, timerID: end.TimerID}
+	d.enqueueJob(key, "", PushWakePayload{
+		Type: phaseEndPayloadType, TimerID: end.TimerID, Phase: end.Phase, EndedAtMs: end.EndsAtMs,
+	})
+}
+
+func (d *pushDispatcher) enqueueJob(key pushAccountKey, excludeDeviceID string, payload PushWakePayload) {
 	if d == nil || d.notifier == nil || d.store == nil {
 		return
 	}
-	key := pushAccountKey{userID: userID, generation: generation}
 	d.mu.Lock()
 	if existing, ok := d.pending[key]; ok {
 		d.pending[key] = mergePushJobs(existing, excludeDeviceID, payload)
 	} else if len(d.pending) < pushMaxPendingAccounts {
 		d.pending[key] = pushJob{
-			userID: userID, generation: generation, excludeDeviceID: excludeDeviceID, payload: payload,
+			userID: key.userID, generation: key.generation, excludeDeviceID: excludeDeviceID, payload: payload,
 		}
 	}
 	d.mu.Unlock()
@@ -258,6 +281,9 @@ func (d *pushDispatcher) dispatch(job pushJob) {
 		if ctx.Err() != nil {
 			return
 		}
+		if !job.reaches(reg.Platform) {
+			continue
+		}
 		if retryAfter, shouldRetry := d.tryDeliver(ctx, job, reg, 0); shouldRetry {
 			delay := d.computeRetryDelay(retryAfter, 0)
 			retries = append(retries, pushPendingRetry{reg: reg, readyAt: time.Now().Add(delay)})
@@ -312,7 +338,7 @@ func (d *pushDispatcher) sendToCurrentRegistration(ctx context.Context, job push
 		if err != nil && ctx.Err() == nil && d.logger != nil {
 			d.logger.Warn("push registration check failed", "platform", prepared, "error", err)
 		}
-		if err != nil || !live {
+		if err != nil || !live || !job.reaches(current.Platform) {
 			return reg, errPushDeliverySkipped
 		}
 		reg = current
@@ -799,10 +825,14 @@ func parseRetryAfterHeader(raw string) time.Duration {
 }
 
 func (s *Server) SetPushNotifier(notifier PushNotifier) {
-	if s.push != nil {
-		s.push.close()
-	}
+	s.phaseEnds.close()
+	s.push.close()
+	s.startPush(notifier)
+}
+
+func (s *Server) startPush(notifier PushNotifier) {
 	s.push = newPushDispatcher(s.store, notifier, s.logger)
+	s.phaseEnds = newPhaseEndScheduler(s.store, s.push, s.logger)
 }
 
 func (s *Server) handlePushConfig(w http.ResponseWriter, r *http.Request, _ principal) {
@@ -838,6 +868,9 @@ func (s *Server) handleRegisterPush(w http.ResponseWriter, r *http.Request, iden
 		}
 		s.writeSyncV2Error(w, r, err)
 		return
+	}
+	if reg.Platform == "webpush" {
+		s.phaseEnds.accountChanged(identity.UserID, identity.Generation)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"registered": true})
 }

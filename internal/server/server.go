@@ -40,6 +40,7 @@ type Server struct {
 	compaction              *accountWorker
 	fingerprints            *accountWorker
 	push                    *pushDispatcher
+	phaseEnds               *phaseEndScheduler
 	streamKeepaliveInterval time.Duration
 	authIPLimiter           *windowRateLimiter
 	clientIPs               clientIPPolicy
@@ -87,7 +88,6 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		hub:                     newRevisionHub(),
 		compaction:              newCompactionWorker(userStore, logger),
 		fingerprints:            newFingerprintWorker(userStore, logger),
-		push:                    newPushDispatcher(userStore, newDefaultPushNotifier(logger), logger),
 		streamKeepaliveInterval: 20 * time.Second,
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),
 		clientIPs:               clientIPs,
@@ -102,6 +102,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 			SkipClientIDCheck: true,
 		}),
 	}
+	s.startPush(newDefaultPushNotifier(logger))
 	return s, nil
 }
 
@@ -134,6 +135,7 @@ func (s *Server) Shutdown() {
 	s.hub.shutdown()
 	s.compaction.close()
 	s.fingerprints.close()
+	s.phaseEnds.close()
 	s.push.close()
 }
 
