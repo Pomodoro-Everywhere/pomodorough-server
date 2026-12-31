@@ -25,6 +25,7 @@ type phaseEndHarness struct {
 	scheduler *phaseEndScheduler
 	announced []store.PhaseEnd
 	seq       int64
+	queueFull bool
 }
 
 // newPhaseEndHarness builds a scheduler without its goroutine, so a test calls
@@ -33,8 +34,8 @@ func newPhaseEndHarness(t *testing.T) *phaseEndHarness {
 	t.Helper()
 	fixture := newServerFixture(t)
 	h := &phaseEndHarness{fixture: fixture, target: accountTarget{userID: fixture.userID, generation: 1}}
-	h.restart(t)
 	registerTestPush(t, fixture, "browser-1", "webpush")
+	h.restart(t)
 	return h
 }
 
@@ -43,11 +44,16 @@ func (h *phaseEndHarness) restart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	h.scheduler = &phaseEndScheduler{
-		store:    h.fixture.application.store,
-		announce: func(_ accountTarget, end store.PhaseEnd) { h.announced = append(h.announced, end) },
+		store: h.fixture.application.store,
+		announce: func(_ accountTarget, end store.PhaseEnd) bool {
+			if !h.queueFull {
+				h.announced = append(h.announced, end)
+			}
+			return !h.queueFull
+		},
 		ctx:      ctx,
 		cancel:   cancel,
-		changed:  make(map[accountTarget]struct{}),
+		changed:  make(map[accountTarget]time.Time),
 		accounts: make(map[accountTarget]*phaseEndAccount),
 	}
 	h.scheduler.loadAccounts()
@@ -246,6 +252,102 @@ func TestNewBrowserDoesNotHearAboutAnEarlierPhaseEnd(t *testing.T) {
 	h.refresh(t, 0)
 }
 
+func TestNewBrowserHearsAPhaseEndAfterAFailedRead(t *testing.T) {
+	h := newPhaseEndHarness(t)
+	h.scheduler.accounts = make(map[accountTarget]*phaseEndAccount)
+	h.scheduler.changed[h.target] = time.Now().Add(-20 * time.Second)
+	h.scheduler.takeReady(time.Now())
+	h.scheduler.retryLater(h.target, h.scheduler.accounts[h.target], errors.New("disk is busy"))
+	// Another device and a second browser report changes before the next read.
+	h.scheduler.timerChanged(h.target.userID, h.target.generation)
+	h.scheduler.takeReady(time.Now())
+	h.record(t, planAgo(5*time.Second), startAction("focus"))
+	h.scheduler.accounts[h.target].failures = 0
+	h.refresh(t, 1)
+}
+
+func TestSecondBrowserDoesNotSilenceTheFirst(t *testing.T) {
+	for name, read := range map[string]bool{"after a restart": false, "while watched": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newPhaseEndHarness(t)
+			h.restart(t)
+			if read {
+				h.scheduler.accounts[h.target] = &phaseEndAccount{silentBefore: time.Now().Add(-time.Minute)}
+				h.refresh(t, 0)
+			}
+			h.record(t, planAgo(5*time.Second), startAction("focus"))
+			h.scheduler.browserRegistered(h.target.userID, h.target.generation)
+			h.scheduler.takeReady(time.Now())
+			h.refresh(t, 1)
+		})
+	}
+}
+
+func TestFullPushQueueKeepsThePhaseEndForLater(t *testing.T) {
+	h := newPhaseEndHarness(t)
+	h.refresh(t, 0)
+	h.record(t, planAgo(5*time.Second), startAction("focus"))
+	h.record(t, time.Now(), `{"type":"timer.start","timerId":"tm-break","phase":"short_break","plannedDurationMs":300000}`)
+	h.queueFull = true
+	if wait := time.Until(h.refresh(t, 0).due); wait <= 0 || wait > phaseEndRetryDelay {
+		t.Fatalf("next try in %v, want at most %v", wait, phaseEndRetryDelay)
+	}
+	h.queueFull = false
+	if wait := time.Until(h.refresh(t, 1).due); wait < 4*time.Minute {
+		t.Fatalf("the break is due in %v", wait)
+	}
+	h.refresh(t, 1)
+}
+
+func TestDispatcherReportsAFullQueueAndKeepsTheLatestEnd(t *testing.T) {
+	fixture := newServerFixture(t)
+	dispatcher := &pushDispatcher{
+		store: fixture.application.store, notifier: &funcPushNotifier{},
+		pending: make(map[pushAccountKey]pushJob), wake: make(chan struct{}, 1),
+	}
+	target := accountTarget{userID: fixture.userID, generation: 1}
+	for index := range pushMaxPendingAccounts {
+		if !dispatcher.enqueuePhaseEnd(target, store.PhaseEnd{TimerID: fmt.Sprint(index), Phase: "focus", EndsAtMs: 1000}) {
+			t.Fatalf("job %d was dropped", index)
+		}
+	}
+	if dispatcher.enqueuePhaseEnd(target, store.PhaseEnd{TimerID: "one too many"}) {
+		t.Fatal("a dropped phase end was reported as stored")
+	}
+	if !dispatcher.enqueuePhaseEnd(target, store.PhaseEnd{TimerID: "0", Phase: "focus", EndsAtMs: 1030}) {
+		t.Fatal("a later end of a pending timer was dropped")
+	}
+	job := dispatcher.pending[pushAccountKey{userID: fixture.userID, generation: 1, timerID: "0"}]
+	want := PushWakePayload{Type: phaseEndPayloadType, TimerID: "0", Phase: "focus", EndedAtMs: 1030}
+	if job.payload != want {
+		t.Fatalf("pending payload %+v, want %+v", job.payload, want)
+	}
+}
+
+func TestAccountsThatCouldNotBeReadAreFoundLater(t *testing.T) {
+	h := newPhaseEndHarness(t)
+	working := h.scheduler.ctx
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, want := range []time.Duration{phaseEndMaxSleep, 2 * phaseEndMaxSleep} {
+		h.scheduler.ctx = stopped
+		h.scheduler.loadAccounts()
+		if wait := time.Until(h.scheduler.discoverAt); wait > want || wait < want-5*time.Second {
+			t.Fatalf("next discovery in %v, want %v", wait, want)
+		}
+	}
+	h.scheduler.ctx = working
+	h.scheduler.loadAccounts()
+	account := h.scheduler.accounts[h.target]
+	if account == nil || !h.scheduler.discoverAt.IsZero() {
+		t.Fatalf("account %+v, next discovery %v", account, h.scheduler.discoverAt)
+	}
+	h.record(t, planAgo(5*time.Second), startAction("focus"))
+	h.refresh(t, 1)
+	h.scheduler.loadAccounts()
+	h.refresh(t, 1)
+}
+
 func TestRestartAnnouncesAPhaseEndThatItInterrupted(t *testing.T) {
 	h := newPhaseEndHarness(t)
 	h.record(t, planAgo(5*time.Second), startAction("focus"))
@@ -357,15 +459,18 @@ func TestPhaseEndScheduleRetriesAFailedRead(t *testing.T) {
 	h := newPhaseEndHarness(t)
 	account := h.refresh(t, 0)
 	broken := errors.New("disk is busy")
-	for attempt := 1; attempt < phaseEndMaxFailures; attempt++ {
+	for attempt := 1; attempt <= phaseEndQuickRetries+2; attempt++ {
+		want := phaseEndRetryDelay
+		if attempt > phaseEndQuickRetries {
+			want = phaseEndMaxSleep
+		}
 		h.scheduler.retryLater(h.target, account, broken)
-		if account.failures != attempt || !account.due.After(time.Now()) {
-			t.Fatalf("attempt %d: failures %d, due %v", attempt, account.failures, account.due)
+		if wait := time.Until(account.due); wait > want || wait < want-5*time.Second {
+			t.Fatalf("attempt %d: next read in %v, want %v", attempt, wait, want)
 		}
 	}
-	h.scheduler.retryLater(h.target, account, broken)
-	if account.failures != 0 || !account.due.IsZero() {
-		t.Fatalf("the schedule must rest after %d failures: %+v", phaseEndMaxFailures, account)
+	if h.scheduler.accounts[h.target] != account {
+		t.Fatal("an unreadable account is no longer watched")
 	}
 	h.scheduler.retryLater(h.target, account, store.ErrAccountGenerationChanged)
 	if len(h.scheduler.accounts) != 0 {

@@ -156,21 +156,24 @@ func (d *pushDispatcher) enqueue(userID string, generation int64, excludeDeviceI
 	d.enqueueJob(pushAccountKey{userID: userID, generation: generation}, excludeDeviceID, payload)
 }
 
-func (d *pushDispatcher) enqueuePhaseEnd(target accountTarget, end store.PhaseEnd) {
+func (d *pushDispatcher) enqueuePhaseEnd(target accountTarget, end store.PhaseEnd) bool {
 	key := pushAccountKey{userID: target.userID, generation: target.generation, timerID: end.TimerID}
-	d.enqueueJob(key, "", PushWakePayload{
+	return d.enqueueJob(key, "", PushWakePayload{
 		Type: phaseEndPayloadType, TimerID: end.TimerID, Phase: end.Phase, EndedAtMs: end.EndsAtMs,
 	})
 }
 
-func (d *pushDispatcher) enqueueJob(key pushAccountKey, excludeDeviceID string, payload PushWakePayload) {
+// enqueueJob returns false when the queue is full and the job was dropped.
+func (d *pushDispatcher) enqueueJob(key pushAccountKey, excludeDeviceID string, payload PushWakePayload) bool {
 	if d == nil || d.notifier == nil || d.store == nil {
-		return
+		return false
 	}
 	d.mu.Lock()
-	if existing, ok := d.pending[key]; ok {
+	existing, merged := d.pending[key]
+	stored := merged || len(d.pending) < pushMaxPendingAccounts
+	if merged {
 		d.pending[key] = mergePushJobs(existing, excludeDeviceID, payload)
-	} else if len(d.pending) < pushMaxPendingAccounts {
+	} else if stored {
 		d.pending[key] = pushJob{
 			userID: key.userID, generation: key.generation, excludeDeviceID: excludeDeviceID, payload: payload,
 		}
@@ -180,9 +183,15 @@ func (d *pushDispatcher) enqueueJob(key pushAccountKey, excludeDeviceID string, 
 	case d.wake <- struct{}{}:
 	default:
 	}
+	return stored
 }
 
 func mergePushJobs(existing pushJob, excludeDeviceID string, incoming PushWakePayload) pushJob {
+	if incoming.Type == phaseEndPayloadType {
+		// A late resume moved the end of this timer.
+		existing.payload = incoming
+		return existing
+	}
 	if incoming.LogEpoch > existing.payload.LogEpoch ||
 		(incoming.LogEpoch == existing.payload.LogEpoch && incoming.HeadSeq > existing.payload.HeadSeq) {
 		existing.payload.LogEpoch = incoming.LogEpoch
@@ -870,7 +879,7 @@ func (s *Server) handleRegisterPush(w http.ResponseWriter, r *http.Request, iden
 		return
 	}
 	if reg.Platform == "webpush" {
-		s.phaseEnds.accountChanged(identity.UserID, identity.Generation)
+		s.phaseEnds.browserRegistered(identity.UserID, identity.Generation)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"registered": true})
 }
