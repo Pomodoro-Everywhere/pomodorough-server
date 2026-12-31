@@ -379,12 +379,16 @@ test("view completion note hides only when alerts are granted inside an installe
 });
 
 test("view completion note says notifications arrive while closed only once push is active", () => {
-  const fixture = viewFixture({ host: { Notification: { permission: "granted" }, matchMedia: () => ({ matches: false }) } });
+  const host = { Notification: { permission: "granted" }, matchMedia: () => ({ matches: false }) };
+  const fixture = viewFixture({ host });
   fixture.view.renderCompletionLimit();
   assert.match(fixture.elements.completionLimit.textContent, /^Completion sound and notifications require/);
   fixture.state.browserPushActive = true;
   fixture.view.renderCompletionLimit();
   assert.match(fixture.elements.completionLimit.textContent, /^Notifications also arrive while Pomodorough is closed/);
+  host.Notification.permission = "denied";
+  fixture.view.renderCompletionLimit();
+  assert.match(fixture.elements.completionLimit.textContent, /^Completion sound and notifications require/);
 });
 
 function dialFixture(sky = {}, reducedMotion = false) {
@@ -801,6 +805,28 @@ test("stopping the completion alert closes the notification the service worker s
   await new Promise(setImmediate);
   assert.deepEqual(closed, ["pomodorough-timer-1"]);
   assert.deepEqual(fixture.warnings, []);
+});
+
+test("a clicked push stops its own timer's alert and a late push of a dismissed one closes", async () => {
+  const closed = [];
+  const registration = { getNotifications: async ({ tag }) => [{ close: () => closed.push(tag) }] };
+  const fixture = completionFixture({ navigator: { serviceWorker: { getRegistration: async () => registration } } });
+  const { actions } = fixture;
+  actions.startCompletionAlert({ id: "timer-1", phase: "focus" });
+  actions.receivePushMessage(undefined);
+  actions.receivePushMessage({ type: "phase-end-shown", timerId: "timer-1" });
+  actions.receivePushMessage({ type: "phase-end-clicked", timerId: "timer-0" });
+  await new Promise(setImmediate);
+  assert.equal(actions.completionAlertTimerIDTest(), "timer-1");
+  assert.deepEqual(closed, [], "the notification of a running alert stays");
+  actions.receivePushMessage({ type: "phase-end-clicked", timerId: "timer-1" });
+  await new Promise(setImmediate);
+  assert.equal(actions.completionAlertTimerIDTest(), null);
+  assert.deepEqual(closed, ["pomodorough-timer-1"]);
+  actions.receivePushMessage({ type: "phase-end-shown", timerId: "timer-1" });
+  actions.receivePushMessage({ type: "phase-end-shown", timerId: "timer-2" });
+  await new Promise(setImmediate);
+  assert.deepEqual(closed, ["pomodorough-timer-1", "pomodorough-timer-1"]);
 });
 
 test("S54 completion audio init failure warns and reports once", async (t) => {

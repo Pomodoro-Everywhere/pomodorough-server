@@ -57,13 +57,24 @@ function pushFixture({ user, service = browserPushService(), localStorage = memo
   const state = accountState(user);
   const requests = [];
   const warnings = [];
+  const streams = [];
+  const fixture = { connect: true };
   const registration = { pushManager: service.pushManager };
   const host = {
     crypto: require("node:crypto").webcrypto, localStorage, Notification: { permission },
     console: { warn: (...args) => warnings.push(args) },
     navigator: { onLine: true, serviceWorker: { ready: Promise.resolve(registration), getRegistration: async () => registration } },
     location: { assign() {} }, setTimeout: () => 1,
-    EventSource: class { addEventListener() {} close() {} },
+    EventSource: class {
+      constructor() {
+        this.listeners = {};
+        streams.push(this);
+        if (fixture.connect) setImmediate(() => this.emit("open"));
+      }
+      addEventListener(type, listener) { this.listeners[type] = listener; }
+      emit(type) { this.listeners[type]?.({}); }
+      close() {}
+    },
     fetch: async (url, options) => {
       requests.push({ url, ...options });
       if (respond) await respond(url);
@@ -73,7 +84,8 @@ function pushFixture({ user, service = browserPushService(), localStorage = memo
   const push = new BrowserPush({ state, host, syncCore: incarnationFixture.sync });
   const context = incarnationFixture.captureAccountContext(state, host);
   const registrations = () => requests.filter(({ url }) => url === "/api/v2/push/register").map(({ body }) => JSON.parse(body));
-  return { context, host, localStorage, push, registrations, requests, service, state, warnings };
+  return Object.assign(fixture,
+    { context, host, localStorage, push, registrations, requests, service, state, streams, warnings });
 }
 
 test("a signed-in browser with permission registers its subscription once", async () => {
@@ -223,18 +235,101 @@ test("the session registers push when its stream opens and removes it at sign-ou
   assert.deepEqual(fixture.service.removed, ["https://push.example/1"]);
 });
 
-test("a start after an interrupted sign-out removes the left-over subscription", async () => {
+test("every stream connection retries a registration that failed", async () => {
+  let failures = 1;
+  const fixture = pushFixture({ respond: async (url) => {
+    if (url.endsWith("/register") && failures-- > 0) throw new Error("offline");
+  } });
+  const session = sessionActions(fixture);
+  session.openRevisionStream(fixture.context);
+  await settle();
+  assert.equal(fixture.state.browserPushActive, false);
+  fixture.streams[0].emit("open");
+  await settle();
+  assert.equal(fixture.state.browserPushActive, true);
+  const sent = fixture.requests.length;
+  fixture.streams[0].emit("open");
+  await settle();
+  assert.equal(fixture.requests.length, sent, "a registered browser sends nothing on a reconnect");
+});
+
+test("a replaced stream's late connection does not register push", async () => {
+  const fixture = pushFixture();
+  fixture.connect = false;
+  const session = sessionActions(fixture);
+  session.openRevisionStream(fixture.context);
+  session.closeRevisionStream();
+  fixture.streams[0].emit("open");
+  await settle();
+  assert.deepEqual(fixture.requests, []);
+});
+
+function failNextRemoval(service) {
+  const { getSubscription } = service.pushManager;
+  service.pushManager.getSubscription = async () => {
+    service.pushManager.getSubscription = getSubscription;
+    return { unsubscribe: async () => { throw new Error("push service down"); } };
+  };
+}
+
+test("the next start removes a subscription that sign-out could not remove", async () => {
+  const first = pushFixture();
+  const { service, localStorage } = first;
+  await first.push.enable(first.context);
+  failNextRemoval(service);
+  sessionActions(first).markPendingLogout();
+  await settle();
+  assert.match(String(first.warnings[0][1]), /push service down/);
+  assert.deepEqual(service.removed, []);
+  first.localStorage.removeItem("pomodoroughPendingLogout");
+  const restarted = pushFixture({ service, localStorage });
+  await sessionActions(restarted).clearPendingLogoutData({}, restarted.context);
+  await settle();
+  assert.deepEqual(service.removed, ["https://push.example/1"]);
+  assert.equal(localStorage.getItem("pomodoroughPushOwner"), null);
+});
+
+test("a start removes nothing that an account owns", async () => {
+  const first = pushFixture();
+  const { service, localStorage } = first;
+  await first.push.enable(first.context);
+  failNextRemoval(service);
+  await first.push.release();
+  const next = pushFixture({ service, localStorage, user: "user-2" });
+  await next.push.enable(next.context);
+  const removed = service.removed.length;
+  await sessionActions(next).clearPendingLogoutData({}, next.context);
+  await settle();
+  assert.equal(service.removed.length, removed);
+  assert.equal(service.current.endpoint, "https://push.example/2");
+});
+
+test("a subscription made during sign-out stays marked when its removal fails", async () => {
+  const fixture = pushFixture();
+  const { pushManager } = fixture.service;
+  const { subscribe } = pushManager;
+  pushManager.subscribe = async (options) => {
+    await fixture.push.release();
+    const subscription = await subscribe(options);
+    failNextRemoval(fixture.service);
+    return subscription;
+  };
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.deepEqual(fixture.service.removed, []);
+  await fixture.push.finishRelease();
+  assert.deepEqual(fixture.service.removed, ["https://push.example/1"]);
+});
+
+test("a revoked permission turns push off and a new grant registers again", async () => {
   const fixture = pushFixture();
   await fixture.push.enable(fixture.context);
-  const session = sessionActions(fixture);
-  await session.clearPendingLogoutData({}, fixture.context);
-  await settle();
-  assert.deepEqual(fixture.service.removed, [], "no sign-out is pending");
-  fixture.localStorage.setItem("pomodoroughPendingLogout", "1");
-  const restarted = incarnationFixture.captureAccountContext(fixture.state, fixture.host);
-  await session.clearPendingLogoutData({}, restarted);
-  await settle();
-  assert.deepEqual(fixture.service.removed, ["https://push.example/1"]);
+  fixture.host.Notification.permission = "denied";
+  fixture.service.current = null;
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.equal(fixture.state.browserPushActive, false);
+  fixture.host.Notification.permission = "granted";
+  assert.equal(await fixture.push.enable(fixture.context), true);
+  assert.equal(fixture.registrations().length, 2);
 });
 
 test("the enable alerts button turns push on and updates the note", async (t) => {
@@ -281,6 +376,7 @@ test("a push names the phase that ended under the in-page alert's tag", async ()
   await worker.dispatch("push", focusEnd);
   assert.equal(worker.shown.length, 1);
   const { title, body, tag, requireInteraction } = worker.shown[0];
+  assert.equal(worker.shown[0].data.timerId, "timer-1");
   assert.deepEqual({ title, body, tag, requireInteraction }, {
     title: "Focus complete", body: "Your next Pomodorough interval is ready.", tag: "pomodorough-timer-1", requireInteraction: true
   });
@@ -317,16 +413,47 @@ test("an unreadable push still shows a notification", async () => {
   }
 });
 
-test("a notification click focuses the open app or opens it", async () => {
-  const focused = [];
-  const page = (url) => ({ url, focus: async () => { focused.push(url); } });
-  const notification = { closed: 0, close() { this.closed += 1; } };
-  const open = workerFixture({ windows: [page("https://pomodorough.test/privacy"), page("https://pomodorough.test/app?local=1")] });
-  await open.dispatch("notificationclick", { notification });
-  assert.deepEqual(focused, ["https://pomodorough.test/app?local=1"]);
-  assert.deepEqual(open.opened, []);
+function appPage(url, log) {
+  return { url: `https://pomodorough.test${url}`, focus: async () => { log.push(["focus", url]); },
+    postMessage: ({ type, timerId }) => { log.push([type, timerId, url]); } };
+}
+
+function clicked(timerId) {
+  const notification = { closed: 0, close() { this.closed += 1; }, data: { timerId } };
+  return { notification };
+}
+
+test("a notification click focuses the open app and tells its pages, or opens it", async () => {
+  for (const url of ["/app?local=1", "/app/history", "/app/tasks"]) {
+    const log = [];
+    const open = workerFixture({ windows: [appPage("/privacy", log), appPage("/apple", log), appPage(url, log)] });
+    const event = clicked("timer-1");
+    await open.dispatch("notificationclick", event);
+    assert.deepEqual(log, [["phase-end-clicked", "timer-1", url], ["focus", url]]);
+    assert.deepEqual(open.opened, []);
+    assert.equal(event.notification.closed, 1);
+  }
   const closed = workerFixture();
-  await closed.dispatch("notificationclick", { notification });
+  await closed.dispatch("notificationclick", { notification: { close() {} } });
   assert.deepEqual(closed.opened, ["/app"]);
-  assert.equal(notification.closed, 2);
+});
+
+test("a push tells the open pages which phase end it showed", async () => {
+  const log = [];
+  const worker = workerFixture({ windows: [appPage("/app/history", log), appPage("/privacy", log)] });
+  await worker.dispatch("push", focusEnd);
+  assert.equal(worker.shown.length, 1);
+  assert.deepEqual(log, [["phase-end-shown", "timer-1", "/app/history"]]);
+});
+
+test("the page passes the worker's messages to its alert", async (t) => {
+  const current = await viewFixture(t);
+  const received = [];
+  const listeners = {};
+  Object.defineProperty(current.host.navigator, "serviceWorker", { configurable: true,
+    value: { addEventListener: (type, listener) => { listeners[type] = listener; } } });
+  current.use.receivePushMessage = (message) => received.push(message);
+  current.view.setupTimerEvents();
+  listeners.message({ data: { type: "phase-end-clicked", timerId: "timer-1" } });
+  assert.deepEqual(received, [{ type: "phase-end-clicked", timerId: "timer-1" }]);
 });

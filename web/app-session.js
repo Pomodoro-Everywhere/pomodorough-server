@@ -241,11 +241,15 @@
         : new this.host.EventSource("/api/v1/stream");
       const stream = this.eventSource;
       this.streamContext = context;
-      this.push.enable(context);
       const handler = useEventLog ? this.receiveEventLogHead : this.receiveRevision;
       const receive = (event) => {
         if (stream === this.eventSource && accountOperation.isCurrent(context)) handler(event);
       };
+      // The browser reopens a dropped stream by itself, so a push registration
+      // that failed while offline is tried again on every connection.
+      this.eventSource.addEventListener("open", () => {
+        if (stream === this.eventSource) this.push.enable(context);
+      });
       this.eventSource.onmessage = receive;
       this.eventSource.addEventListener(useEventLog ? "head" : "revision", receive);
       this.eventSource.onerror = (event) => {
@@ -875,9 +879,8 @@
 
     async clearPendingLogoutData(identity, issuer) {
       accountOperation.requireBound(issuer);
+      this.push.finishRelease();
       if (!this.pendingLocalLogout()) return { cleared: true, context: issuer };
-      // The page may have closed before the sign-out removed the subscription.
-      this.push.release();
       try {
         const completed = await this.use.clearLocalData(identity, issuer);
         accountOperation.requireBound(completed);

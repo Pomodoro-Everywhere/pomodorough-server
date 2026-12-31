@@ -190,7 +190,7 @@
       "breakLengthMs",
       "selectedPhaseAfterRejectedFinish", "selectedPhaseAfterCommandAcknowledgements", "finishTimer",
       "completionRetryDelay", "completionAlertTitle", "primeCompletionAlerts", "startCompletionAlert",
-      "stopCompletionAlert", "scheduleCompletionRetry", "releaseCompletionRetry",
+      "stopCompletionAlert", "receivePushMessage", "scheduleCompletionRetry", "releaseCompletionRetry",
       "updateTimerCompletion", "activeCompletionAlertTimerId", "completionSoundIntervalMs",
       "completionAlertTimerIDTest", "completionAlertDismissedTimerIDTest", "flowAlertTimerIDTest",
       "setCompletionQueuedForTest", "completionQueuedForTest", "historyDateMs",
@@ -536,7 +536,7 @@
     actions() {
       return bindActions(this, [
         "finishTimer", "completionRetryDelay", "completionAlertTitle", "primeCompletionAlerts",
-        "startCompletionAlert", "stopCompletionAlert", "scheduleCompletionRetry",
+        "startCompletionAlert", "stopCompletionAlert", "receivePushMessage", "scheduleCompletionRetry",
         "releaseCompletionRetry", "updateTimerCompletion", "activeCompletionAlertTimerId",
         "completionSoundIntervalMs", "completionAlertTimerIDTest", "completionAlertDismissedTimerIDTest",
         "flowAlertTimerIDTest",
@@ -663,6 +663,18 @@
         for (const notification of shown || []) notification.close();
       } catch (error) {
         this.host.console.warn("Pomodorough pushed notification did not close:", error);
+      }
+    }
+
+    // The service worker reports each pushed phase end that it shows and each
+    // one the person clicks. A push can arrive after the page's own alert was
+    // dismissed, so that notification closes again.
+    receivePushMessage(message) {
+      const { type, timerId } = message || {};
+      if (!timerId) return;
+      if (type === "phase-end-clicked" && this.completionAlertTimerID === timerId) this.stopCompletionAlert();
+      if (type === "phase-end-shown" && this.completionAlertDismissedTimerID === timerId) {
+        this.closePushedNotification(timerId);
       }
     }
 

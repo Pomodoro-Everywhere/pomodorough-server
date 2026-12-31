@@ -103,7 +103,7 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(openApp());
+  event.waitUntil(openApp(event.notification.data?.timerId));
 });
 
 async function showPhaseEnd(data) {
@@ -114,8 +114,19 @@ async function showPhaseEnd(data) {
   await self.registration.showNotification(title, {
     body: messages["timer.notification.body"],
     // The open page alerts under the same tag, so the two never stack.
-    tag: `pomodorough-${end.timerId}`, requireInteraction: true, icon: "/icon.svg"
+    tag: `pomodorough-${end.timerId}`, requireInteraction: true, icon: "/icon.svg",
+    data: { timerId: end.timerId }
   });
+  tellPages(await appWindows(), "phase-end-shown", end.timerId);
+}
+
+async function appWindows() {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  return windows.filter((client) => /^\/app(\/|$)/.test(new URL(client.url).pathname));
+}
+
+function tellPages(pages, type, timerId) {
+  for (const page of pages) page.postMessage({ type, timerId });
 }
 
 function phaseEndPayload(data) {
@@ -131,10 +142,10 @@ async function notificationMessages() {
   return cached ? cached.json() : ENGLISH_MESSAGES;
 }
 
-async function openApp() {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const app = windows.find((client) => new URL(client.url).pathname === "/app");
-  if (app) return app.focus();
+async function openApp(timerId) {
+  const pages = await appWindows();
+  tellPages(pages, "phase-end-clicked", timerId);
+  if (pages.length > 0) return pages[0].focus();
   return self.clients.openWindow("/app");
 }
 

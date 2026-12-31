@@ -234,7 +234,7 @@
       "database", "tabId", "needsBootstrapResolution", "scheduleSync", "getWorkspaceReadModel", "issuePhaseSelection", "issueSkip",
       "quarantineAccountMismatch", "retryPendingLogout", "captureAccountContext", "captureDatabaseContext",
       "armSavedClaimRecovery", "cancelSavedClaimRecovery", "discardSavedClaimRecovery",
-      "markPendingTaskDeletion", "clearPendingTaskDeletion", "enableBrowserPush",
+      "markPendingTaskDeletion", "clearPendingTaskDeletion", "enableBrowserPush", "receivePushMessage",
       "replayPendingTaskDeletions", "workspaceOwnerId", "sharedTaskIdentity"
     ],
     provides: [
@@ -1377,7 +1377,7 @@
       const installed = host.matchMedia?.("(display-mode: standalone)")?.matches === true
         || host.navigator?.standalone === true;
       note.hidden = granted && installed;
-      setTextOnChange(note, this.state.browserPushActive
+      setTextOnChange(note, granted && this.state.browserPushActive
         ? this.use.tr("timer.completionPush", {},
           "Notifications also arrive while Pomodorough is closed. The completion sound requires an active browser or installed PWA.")
         : this.use.tr("timer.completionLimit", {},
@@ -3902,6 +3902,10 @@
         // Stop-sound only: terminal timers are never dismissed here. The
         // next Start replaces the finished timer.
         use.stopCompletionAlert();
+        view.renderTimer();
+      });
+      this.host.navigator?.serviceWorker?.addEventListener?.("message", ({ data }) => {
+        use.receivePushMessage(data);
         view.renderTimer();
       });
     }

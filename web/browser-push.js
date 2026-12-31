@@ -12,6 +12,8 @@
   // The browser keeps one subscription per service worker, so another account
   // must replace it: the first account's server would go on sending to it.
   const SUBSCRIPTION_OWNER_KEY = "pomodoroughPushOwner";
+  // Replaces the owner while a signed-out account's subscription may remain.
+  const RELEASED = "released";
   const WORKER_SCOPE = "/app";
 
   class BrowserPush {
@@ -37,7 +39,13 @@
     }
 
     async enableNext(context) {
-      if (!this.available() || !accountOperation.isCurrent(context)) return false;
+      if (!accountOperation.isCurrent(context)) return false;
+      if (!this.available()) {
+        // The browser drops the subscription when its permission is revoked.
+        this.registeredOwnerId = null;
+        this.state.browserPushActive = false;
+        return false;
+      }
       if (this.registeredOwnerId === context.ownerId) return true;
       this.state.browserPushActive = false;
       try {
@@ -58,7 +66,7 @@
       const subscription = await this.subscribe(pushManager, serverKey, context.ownerId);
       if (releases !== this.releases) {
         // Sign-out ran while the browser was subscribing and saw nothing to remove.
-        await subscription.unsubscribe();
+        await this.release();
         return false;
       }
       if (!isCurrent()) return false;
@@ -91,9 +99,13 @@
       if (existing && this.storedOwner() === owner) return existing;
       if (existing) await existing.unsubscribe();
       const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
-      // Without the marker the next start only replaces the subscription again.
-      try { this.host.localStorage.setItem(SUBSCRIPTION_OWNER_KEY, owner); } catch { /* see above */ }
+      this.storeOwner(owner);
       return subscription;
+    }
+
+    // Without the marker the next start only replaces the subscription again.
+    storeOwner(owner) {
+      try { this.host.localStorage.setItem(SUBSCRIPTION_OWNER_KEY, owner); } catch { /* see above */ }
     }
 
     storedOwner() {
@@ -103,15 +115,31 @@
     // Ends notifications for the account that signs out. Removing the browser's
     // subscription needs neither a session nor a connection, and the push
     // service then answers the server's next send with 410, which deletes the
-    // server's registration.
+    // server's registration. The marker outlives a failure or a closed page, so
+    // the next start tries again.
     async release() {
       this.releases += 1;
       this.registeredOwnerId = null;
       this.state.browserPushActive = false;
+      if (this.storedOwner()) this.storeOwner(RELEASED);
+      await this.removeSubscription();
+    }
+
+    // Removes what an earlier sign-out left behind. A subscription that an
+    // account has taken over since then has that account's marker and stays.
+    finishRelease() {
+      this.attempts = this.attempts.then(async () => {
+        if (this.storedOwner() === RELEASED) await this.removeSubscription();
+      });
+      return this.attempts;
+    }
+
+    async removeSubscription() {
       try {
         const registration = await this.host.navigator?.serviceWorker?.getRegistration?.(WORKER_SCOPE);
         const subscription = await registration?.pushManager?.getSubscription();
         await subscription?.unsubscribe();
+        if (this.storedOwner() === RELEASED) this.host.localStorage.removeItem(SUBSCRIPTION_OWNER_KEY);
       } catch (error) {
         this.host.console.warn("Pomodorough browser push was not removed:", error);
       }
