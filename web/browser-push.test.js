@@ -351,6 +351,42 @@ function failNextRemoval(service) {
   };
 }
 
+test("another account signing in without a sign-out removes the first account's subscription", async () => {
+  // Account 1 registers for push in this browser.
+  const first = pushFixture();
+  const { service, localStorage } = first;
+  sessionActions(first).openRevisionStream(first.context);
+  await settle();
+  assert.equal(service.current.endpoint, "https://push.example/1");
+  assert.equal(first.registrations().length, 1);
+
+  // Account 1's session ends without a sign-out (expiry). Account 2 signs in:
+  // a fresh page load with account 1's local data still on the device.
+  const next = pushFixture({ service, localStorage });
+  Object.assign(next.state, { authenticated: false, sessionIdentityValidated: false, csrfToken: null, user: null });
+  let blocked = false;
+  const capture = () => incarnationFixture.captureAccountContext(next.state, next.host);
+  const session = sessionActions(next, {
+    captureAccountContext: capture, needsBootstrapResolution: () => blocked,
+    quarantineOwnerState() {}, render() {}, renderProfile() {},
+    // The different_owner plan waits for the person's confirmation.
+    restartBootstrapForCurrentAccount: async () => { blocked = true; }
+  });
+  const pushFetch = next.host.fetch;
+  next.host.fetch = async (url, options) => url === "/api/v1/me"
+    ? { ok: true, status: 200, json: async () => ({ user: incarnationFixture.accountUser("user-2"), csrfToken: "csrf-2" }) }
+    : pushFetch(url, options);
+  await session.clearPendingLogoutData({}, capture()); // every start runs this
+  assert.equal(await session.loadSession(capture()), true);
+  session.openRevisionStream(capture());
+  await settle();
+
+  assert.equal(next.state.user.id, "user-2", "account 2 is signed in");
+  assert.equal(blocked, true, "bootstrap waits for the ownership confirmation");
+  assert.deepEqual(service.removed, ["https://push.example/1"],
+    "account 1's subscription must be gone once account 2 is signed in");
+});
+
 test("the next start removes a subscription that sign-out could not remove", async () => {
   const first = pushFixture();
   const { service, localStorage } = first;

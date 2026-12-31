@@ -419,6 +419,9 @@
       const previousOwnerId = this.syncCore.accountOwnerId(this.state.user) || this.state.localOwnerId;
       if (previousOwnerId && this.syncCore.accountOwnerId(payload.user) !== previousOwnerId) {
         const sourceOwnerId = this.state.localOwnerId || previousOwnerId;
+        // The first account's session can end without a sign-out. Its phase ends
+        // must stop now, not after the person has answered the ownership dialog.
+        this.push.release();
         this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
         context.publishIdentity(() => {
           this.use.quarantineOwnerState();
