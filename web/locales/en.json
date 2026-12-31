@@ -165,6 +165,7 @@
   "timer.resume": "Resume",
   "timer.skipTo": "Skip to {phase}",
   "timer.completionLimit": "Completion sound and notifications require an active browser or installed PWA. Overdue timers reconcile when you reopen it.",
+  "timer.completionPush": "Notifications also arrive while Pomodorough is closed. The completion sound requires an active browser or installed PWA.",
   "timer.complete": "{phase} complete",
   "timer.notification.body": "Your next Pomodorough interval is ready.",
   "timer.endedLabel": "{minutes} minutes {seconds} seconds, {phase}, {status}",

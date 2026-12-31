@@ -108,7 +108,7 @@
       offlineOwnerMode: false, user: null, csrfToken: null, deviceId: null,
       deviceSequence: 0, hlcWallMs: 0, hlcCounter: 0, clockOffset: null,
       activeScreen: "today", syncing: false, retrying: false, conflict: null, savedClaimRecovery: null,
-      storageFailure: null,
+      storageFailure: null, browserPushActive: false,
       durationSyncBootstrapped: false, autoStartSyncBootstrapped: false,
       selectedTaskSyncBootstrapped: false, actionLocked: false,
       tabId: tabID(host),

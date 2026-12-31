@@ -1,0 +1,332 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const incarnationFixture = require("./test/incarnation-fixture.js");
+const { BrowserPush } = require("./browser-push.js");
+const { viewFixture, waitFor } = require("./test/ux-view-fixture.js");
+const sessionModule = require("./app-session.js");
+const sharedCoreMetadata = require("./shared-core-metadata.js");
+
+const SERVER_KEY = "server-key";
+
+function memoryStorage() {
+  const values = new Map();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key)
+  };
+}
+
+// The browser side: one subscription per service worker, whoever created it.
+function browserPushService() {
+  const service = { current: null, created: 0, removed: [] };
+  service.pushManager = {
+    getSubscription: async () => service.current,
+    subscribe: async (options) => {
+      service.options = options;
+      service.created += 1;
+      const endpoint = `https://push.example/${service.created}`;
+      service.current = {
+        endpoint, toJSON: () => ({ endpoint }),
+        unsubscribe: async () => {
+          service.removed.push(endpoint);
+          if (service.current?.endpoint === endpoint) service.current = null;
+          return true;
+        }
+      };
+      return service.current;
+    }
+  };
+  return service;
+}
+
+function accountState(user = "user-1") {
+  return {
+    authenticated: true, sessionIdentityValidated: true, csrfToken: "csrf", deviceId: "browser-1",
+    user: incarnationFixture.accountUser(user), localOwnerId: incarnationFixture.ownerId(user),
+    pending: [], browserPushActive: false
+  };
+}
+
+function pushFixture({ user, service = browserPushService(), localStorage = memoryStorage(), permission = "granted", respond } = {}) {
+  const state = accountState(user);
+  const requests = [];
+  const warnings = [];
+  const registration = { pushManager: service.pushManager };
+  const host = {
+    crypto: require("node:crypto").webcrypto, localStorage, Notification: { permission },
+    console: { warn: (...args) => warnings.push(args) },
+    navigator: { onLine: true, serviceWorker: { ready: Promise.resolve(registration), getRegistration: async () => registration } },
+    location: { assign() {} }, setTimeout: () => 1,
+    EventSource: class { addEventListener() {} close() {} },
+    fetch: async (url, options) => {
+      requests.push({ url, ...options });
+      if (respond) await respond(url);
+      return { ok: true, status: 200, json: async () => ({ webPushPublicKey: SERVER_KEY }) };
+    }
+  };
+  const push = new BrowserPush({ state, host, syncCore: incarnationFixture.sync });
+  const context = incarnationFixture.captureAccountContext(state, host);
+  const registrations = () => requests.filter(({ url }) => url === "/api/v2/push/register").map(({ body }) => JSON.parse(body));
+  return { context, host, localStorage, push, registrations, requests, service, state, warnings };
+}
+
+test("a signed-in browser with permission registers its subscription once", async () => {
+  const fixture = pushFixture();
+  assert.equal(await fixture.push.enable(fixture.context), true);
+  assert.deepEqual({ ...fixture.service.options }, { userVisibleOnly: true, applicationServerKey: SERVER_KEY });
+  assert.deepEqual(fixture.registrations(), [{
+    deviceId: "browser-1", platform: "webpush", token: JSON.stringify({ endpoint: "https://push.example/1" })
+  }]);
+  assert.equal(fixture.requests[1].headers["X-CSRF-Token"], "csrf");
+  assert.equal(fixture.requests[1].credentials, "same-origin");
+  assert.equal(fixture.state.browserPushActive, true);
+  await fixture.push.enable(fixture.context);
+  assert.equal(fixture.requests.length, 2, "a stream reconnect must not register again");
+});
+
+test("push stays off without permission, a session, a device or a server key", async () => {
+  const cases = {
+    "permission not granted": ({ host }) => { host.Notification.permission = "default"; },
+    "signed out": ({ state }) => { state.authenticated = false; },
+    "no device": ({ state }) => { state.deviceId = null; },
+    "no service worker": ({ host }) => { delete host.navigator.serviceWorker; },
+    "server without push": ({ host }) => {
+      host.fetch = async () => ({ ok: true, json: async () => ({ webPushPublicKey: null }) });
+    }
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const fixture = pushFixture();
+    change(fixture);
+    assert.equal(await fixture.push.enable(fixture.context), false, name);
+    assert.equal(fixture.service.created, 0, name);
+    assert.equal(fixture.state.browserPushActive, false, name);
+    assert.deepEqual(fixture.warnings, [], name);
+  }
+});
+
+test("a failed registration is logged and the next stream connection retries it", async () => {
+  let failures = 1;
+  const fixture = pushFixture({ respond: async (url) => {
+    if (url.endsWith("/register") && failures-- > 0) throw new Error("offline");
+  } });
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.equal(fixture.state.browserPushActive, false);
+  assert.match(String(fixture.warnings[0][1]), /offline/);
+  assert.equal(await fixture.push.enable(fixture.context), true);
+  assert.equal(fixture.service.created, 1, "the retry reuses the subscription");
+});
+
+test("a registration that the server refuses leaves push off", async () => {
+  const fixture = pushFixture();
+  const { fetch } = fixture.host;
+  fixture.host.fetch = async (url, options) => {
+    const response = await fetch(url, options);
+    return url.endsWith("/register") ? { ...response, ok: false, status: 500 } : response;
+  };
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.equal(fixture.state.browserPushActive, false);
+  assert.match(String(fixture.warnings[0][1]), /500/);
+});
+
+test("overlapping attempts register one subscription once", async () => {
+  const fixture = pushFixture();
+  const attempts = [fixture.push.enable(fixture.context), fixture.push.enable(fixture.context)];
+  assert.deepEqual(await Promise.all(attempts), [true, true]);
+  assert.equal(fixture.service.created, 1);
+  assert.equal(fixture.registrations().length, 1);
+});
+
+test("the same account registers a new subscription after a release", async () => {
+  const fixture = pushFixture();
+  await fixture.push.enable(fixture.context);
+  await fixture.push.release();
+  assert.equal(await fixture.push.enable(fixture.context), true);
+  assert.deepEqual(fixture.registrations().map(({ token }) => JSON.parse(token).endpoint),
+    ["https://push.example/1", "https://push.example/2"]);
+});
+
+test("a page reload keeps the subscription and another account replaces it", async () => {
+  const service = browserPushService();
+  const localStorage = memoryStorage();
+  const first = pushFixture({ service, localStorage });
+  await first.push.enable(first.context);
+  const reloaded = pushFixture({ service, localStorage });
+  await reloaded.push.enable(reloaded.context);
+  assert.equal(service.created, 1);
+  const other = pushFixture({ service, localStorage, user: "user-2" });
+  await other.push.enable(other.context);
+  assert.deepEqual(service.removed, ["https://push.example/1"]);
+  assert.deepEqual(other.registrations().map(({ token }) => JSON.parse(token).endpoint), ["https://push.example/2"]);
+});
+
+test("release removes the subscription without a request", async () => {
+  const fixture = pushFixture();
+  await fixture.push.enable(fixture.context);
+  const sent = fixture.requests.length;
+  await fixture.push.release();
+  assert.deepEqual(fixture.service.removed, ["https://push.example/1"]);
+  assert.equal(fixture.state.browserPushActive, false);
+  assert.equal(fixture.requests.length, sent);
+});
+
+test("sign-out during the browser's subscribe step leaves no subscription", async () => {
+  const fixture = pushFixture();
+  const { pushManager } = fixture.service;
+  const subscribe = pushManager.subscribe;
+  pushManager.subscribe = async (options) => {
+    await fixture.push.release();
+    return subscribe(options);
+  };
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.equal(fixture.service.current, null);
+  assert.deepEqual(fixture.registrations(), []);
+});
+
+test("sign-out while the server registers does not mark push active", async () => {
+  const fixture = pushFixture({ respond: async (url) => {
+    if (url.endsWith("/register")) await fixture.push.release();
+  } });
+  assert.equal(await fixture.push.enable(fixture.context), false);
+  assert.equal(fixture.service.current, null);
+  assert.equal(fixture.state.browserPushActive, false);
+});
+
+function sessionActions(fixture, use = {}) {
+  return sessionModule.create({
+    state: fixture.state, emit() {},
+    external: { host: fixture.host, syncCore: incarnationFixture.sync, elements: {},
+      syncStorage: { AccountOwnershipError: incarnationFixture.storage.AccountOwnershipError } },
+    use: { captureAccountContext: () => fixture.context, needsBootstrapResolution: () => false,
+      tabId: () => "tab-1", cleanupIdentity: () => ({}), assertCleanupIdentity() {},
+      clearLocalData: async (_identity, issuer) => issuer, tr: (_key, _values, fallback) => fallback, ...use }
+  });
+}
+
+async function settle() {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise(setImmediate);
+}
+
+test("the session registers push when its stream opens and removes it at sign-out", async () => {
+  const fixture = pushFixture();
+  const session = sessionActions(fixture);
+  session.openRevisionStream(fixture.context);
+  await settle();
+  assert.equal(fixture.registrations().length, 1);
+  session.markPendingLogout();
+  await settle();
+  assert.deepEqual(fixture.service.removed, ["https://push.example/1"]);
+});
+
+test("a start after an interrupted sign-out removes the left-over subscription", async () => {
+  const fixture = pushFixture();
+  await fixture.push.enable(fixture.context);
+  const session = sessionActions(fixture);
+  await session.clearPendingLogoutData({}, fixture.context);
+  await settle();
+  assert.deepEqual(fixture.service.removed, [], "no sign-out is pending");
+  fixture.localStorage.setItem("pomodoroughPendingLogout", "1");
+  const restarted = incarnationFixture.captureAccountContext(fixture.state, fixture.host);
+  await session.clearPendingLogoutData({}, restarted);
+  await settle();
+  assert.deepEqual(fixture.service.removed, ["https://push.example/1"]);
+});
+
+test("the enable alerts button turns push on and updates the note", async (t) => {
+  const current = await viewFixture(t);
+  current.host.Notification = { permission: "granted" };
+  current.use.primeCompletionAlerts = async () => {};
+  current.use.enableBrowserPush = async () => { current.state.browserPushActive = true; return true; };
+  current.view.setupTimerEvents();
+  current.view.renderTimer();
+  const note = current.elements.completionLimit;
+  assert.match(note.textContent, /require an active browser/);
+  current.elements.enableAlerts.click();
+  await waitFor(() => /while Pomodorough is closed/.test(note.textContent), "the push note");
+});
+
+function workerFixture({ languages = ["en-GB"], cached = true, windows = [] } = {}) {
+  const listeners = {};
+  const shown = [];
+  const opened = [];
+  const self = {
+    PomodoroughSharedCoreMetadata: sharedCoreMetadata,
+    navigator: { languages }, location: { origin: "https://pomodorough.test" },
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    registration: { showNotification: async (title, options) => { shown.push({ title, ...options }); } },
+    clients: { matchAll: async () => windows, openWindow: async (url) => { opened.push(url); } }
+  };
+  const match = async (url) => cached
+    ? { json: async () => JSON.parse(fs.readFileSync(path.join(__dirname, url.split("?")[0]), "utf8")) } : undefined;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "sw.js"), "utf8"),
+    { self, URL, Promise, importScripts() {}, caches: { match } });
+  const dispatch = async (type, event) => {
+    let work;
+    listeners[type]({ ...event, waitUntil: (promise) => { work = promise; } });
+    await work;
+  };
+  return { dispatch, opened, shown };
+}
+
+const pushed = (value) => ({ data: { json: () => JSON.parse(value) } });
+const focusEnd = pushed('{"timerId":"timer-1","phase":"focus","endedAtMs":1}');
+
+test("a push names the phase that ended under the in-page alert's tag", async () => {
+  const worker = workerFixture();
+  await worker.dispatch("push", focusEnd);
+  assert.equal(worker.shown.length, 1);
+  const { title, body, tag, requireInteraction } = worker.shown[0];
+  assert.deepEqual({ title, body, tag, requireInteraction }, {
+    title: "Focus complete", body: "Your next Pomodorough interval is ready.", tag: "pomodorough-timer-1", requireInteraction: true
+  });
+});
+
+test("a push names both breaks by the server's phase names", async () => {
+  for (const [phase, title] of [["short_break", "Short break complete"], ["long_break", "Long break complete"]]) {
+    for (const cached of [true, false]) {
+      const worker = workerFixture({ cached });
+      await worker.dispatch("push", pushed(JSON.stringify({ timerId: "timer-1", phase, endedAtMs: 1 })));
+      assert.equal(worker.shown[0].title, title);
+    }
+  }
+});
+
+test("a push uses the browser's language and works without cached locales", async () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, "locales/ar-XB.json"), "utf8"));
+  const translated = workerFixture({ languages: ["xx", "ar-XB"] });
+  await translated.dispatch("push", focusEnd);
+  assert.equal(translated.shown[0].body, catalog["timer.notification.body"]);
+  const regional = workerFixture({ languages: ["en-GB", "ar-XB"] });
+  await regional.dispatch("push", focusEnd);
+  assert.equal(regional.shown[0].title, "Focus complete", "en-GB has no catalog of its own and uses English");
+  const evicted = workerFixture({ cached: false });
+  await evicted.dispatch("push", focusEnd);
+  assert.equal(evicted.shown[0].title, "Focus complete");
+});
+
+test("an unreadable push still shows a notification", async () => {
+  for (const event of [{ data: null }, pushed("not json"), pushed("null"), pushed('{"phase":"unknown"}')]) {
+    const worker = workerFixture();
+    await worker.dispatch("push", event);
+    assert.deepEqual(worker.shown.map(({ title }) => title), ["Pomodorough"]);
+  }
+});
+
+test("a notification click focuses the open app or opens it", async () => {
+  const focused = [];
+  const page = (url) => ({ url, focus: async () => { focused.push(url); } });
+  const notification = { closed: 0, close() { this.closed += 1; } };
+  const open = workerFixture({ windows: [page("https://pomodorough.test/privacy"), page("https://pomodorough.test/app?local=1")] });
+  await open.dispatch("notificationclick", { notification });
+  assert.deepEqual(focused, ["https://pomodorough.test/app?local=1"]);
+  assert.deepEqual(open.opened, []);
+  const closed = workerFixture();
+  await closed.dispatch("notificationclick", { notification });
+  assert.deepEqual(closed.opened, ["/app"]);
+  assert.equal(notification.closed, 2);
+});

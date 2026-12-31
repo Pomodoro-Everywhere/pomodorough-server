@@ -234,7 +234,7 @@
       "database", "tabId", "needsBootstrapResolution", "scheduleSync", "getWorkspaceReadModel", "issuePhaseSelection", "issueSkip",
       "quarantineAccountMismatch", "retryPendingLogout", "captureAccountContext", "captureDatabaseContext",
       "armSavedClaimRecovery", "cancelSavedClaimRecovery", "discardSavedClaimRecovery",
-      "markPendingTaskDeletion", "clearPendingTaskDeletion",
+      "markPendingTaskDeletion", "clearPendingTaskDeletion", "enableBrowserPush",
       "replayPendingTaskDeletions", "workspaceOwnerId", "sharedTaskIdentity"
     ],
     provides: [
@@ -1377,6 +1377,11 @@
       const installed = host.matchMedia?.("(display-mode: standalone)")?.matches === true
         || host.navigator?.standalone === true;
       note.hidden = granted && installed;
+      setTextOnChange(note, this.state.browserPushActive
+        ? this.use.tr("timer.completionPush", {},
+          "Notifications also arrive while Pomodorough is closed. The completion sound requires an active browser or installed PWA.")
+        : this.use.tr("timer.completionLimit", {},
+          "Completion sound and notifications require an active browser or installed PWA. Overdue timers reconcile when you reopen it."));
       const enable = this.document?.getElementById?.("enableAlerts");
       if (enable) enable.hidden = host.Notification?.permission !== "default";
     }
@@ -3881,6 +3886,7 @@
         if (this.host.Notification?.permission === "denied") {
           view.showNotice(use.tr("timer.denied", {}, "Allow notifications in your browser settings to enable alerts."));
         }
+        if (await use.enableBrowserPush()) view.renderTimer();
       });
       elements.timerToggle.addEventListener("click", issuePrimaryCommand);
       elements.timerDockToggle?.addEventListener("click", issuePrimaryCommand);

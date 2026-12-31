@@ -20,6 +20,7 @@ const WEB_RUNTIME_FILES = Object.freeze([
   "web/sentry-client.js",
   "web/app-runtime.js",
   "web/account-operation.js",
+  "web/browser-push.js",
   "web/app-state.js",
   "web/app-storage.js",
   "web/app-actions.js",

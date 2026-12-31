@@ -1,0 +1,122 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.PomodoroughBrowserPush = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const accountOperation = typeof module === "object" && module.exports
+    ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
+
+  // Names the account and server key that own this browser's push subscription.
+  // The browser keeps one subscription per service worker, so another account
+  // must replace it: the first account's server would go on sending to it.
+  const SUBSCRIPTION_OWNER_KEY = "pomodoroughPushOwner";
+  const WORKER_SCOPE = "/app";
+
+  class BrowserPush {
+    constructor({ state, host, syncCore }) {
+      Object.assign(this, { state, host, syncCore });
+      this.releases = 0;
+      this.registeredOwnerId = null;
+      this.attempts = Promise.resolve();
+    }
+
+    available() {
+      return this.host.Notification?.permission === "granted" && Boolean(this.host.navigator?.serviceWorker?.ready)
+        && Boolean(this.state.authenticated && this.state.csrfToken && this.state.deviceId);
+    }
+
+    // Asks the server to notify this browser when a focus or break ends. Push is
+    // an extra over the in-page alert, so a failure is logged and never raises
+    // a notice; the next stream connection tries again. Attempts run one after
+    // another because the browser has one subscription for every account.
+    enable(context) {
+      this.attempts = this.attempts.then(() => this.enableNext(context));
+      return this.attempts;
+    }
+
+    async enableNext(context) {
+      if (!this.available() || !accountOperation.isCurrent(context)) return false;
+      if (this.registeredOwnerId === context.ownerId) return true;
+      this.state.browserPushActive = false;
+      try {
+        return await this.register(context);
+      } catch (error) {
+        this.host.console.warn("Pomodorough browser push unavailable:", error);
+        return false;
+      }
+    }
+
+    async register(context) {
+      const releases = this.releases;
+      const isCurrent = () => releases === this.releases && accountOperation.isCurrent(context);
+      const serverKey = await this.serverKey(context.ownerId);
+      if (!serverKey || !isCurrent()) return false;
+      const { pushManager } = await this.host.navigator.serviceWorker.ready;
+      if (!pushManager || !isCurrent()) return false;
+      const subscription = await this.subscribe(pushManager, serverKey, context.ownerId);
+      if (releases !== this.releases) {
+        // Sign-out ran while the browser was subscribing and saw nothing to remove.
+        await subscription.unsubscribe();
+        return false;
+      }
+      if (!isCurrent()) return false;
+      await this.request("/api/v2/push/register", context.ownerId, {
+        method: "POST",
+        body: JSON.stringify({ deviceId: this.state.deviceId, platform: "webpush", token: JSON.stringify(subscription) })
+      });
+      if (!isCurrent()) return false;
+      this.registeredOwnerId = context.ownerId;
+      this.state.browserPushActive = true;
+      return true;
+    }
+
+    async serverKey(ownerId) {
+      const response = await this.request("/api/v2/push/config", ownerId, {});
+      return (await response.json()).webPushPublicKey || null;
+    }
+
+    async request(url, ownerId, options) {
+      const headers = { "Content-Type": "application/json", "X-CSRF-Token": this.state.csrfToken,
+        ...this.syncCore.accountHeaders(ownerId) };
+      const response = await this.host.fetch(url, { credentials: "same-origin", headers, ...options });
+      if (!response.ok) throw new Error(`Push request failed (${response.status}).`);
+      return response;
+    }
+
+    async subscribe(pushManager, serverKey, ownerId) {
+      const owner = JSON.stringify([ownerId, serverKey]);
+      const existing = await pushManager.getSubscription();
+      if (existing && this.storedOwner() === owner) return existing;
+      if (existing) await existing.unsubscribe();
+      const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
+      // Without the marker the next start only replaces the subscription again.
+      try { this.host.localStorage.setItem(SUBSCRIPTION_OWNER_KEY, owner); } catch { /* see above */ }
+      return subscription;
+    }
+
+    storedOwner() {
+      try { return this.host.localStorage.getItem(SUBSCRIPTION_OWNER_KEY); } catch { return null; }
+    }
+
+    // Ends notifications for the account that signs out. Removing the browser's
+    // subscription needs neither a session nor a connection, and the push
+    // service then answers the server's next send with 410, which deletes the
+    // server's registration.
+    async release() {
+      this.releases += 1;
+      this.registeredOwnerId = null;
+      this.state.browserPushActive = false;
+      try {
+        const registration = await this.host.navigator?.serviceWorker?.getRegistration?.(WORKER_SCOPE);
+        const subscription = await registration?.pushManager?.getSubscription();
+        await subscription?.unsubscribe();
+      } catch (error) {
+        this.host.console.warn("Pomodorough browser push was not removed:", error);
+      }
+    }
+  }
+
+  return Object.freeze({ BrowserPush });
+});

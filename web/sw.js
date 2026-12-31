@@ -7,7 +7,7 @@ if (!CORE_METADATA) throw new Error("Shared core metadata is unavailable");
 // Service-worker fetch failures stay silent by design: the worker has no
 // document/DSN context and must never phone error monitoring itself. Pages
 // report through the frontend error wrapper; offline fallbacks below serve cache.
-const CACHE_NAME = `pomodorough-shell-v155-${CORE_METADATA.cacheVersion}`;
+const CACHE_NAME = `pomodorough-shell-v156-${CORE_METADATA.cacheVersion}`;
 const CACHE_PREFIX = "pomodorough-shell-";
 const SHELL = [
   "/",
@@ -33,18 +33,19 @@ const SHELL = [
   "/sync-storage.js?v=48",
   "/event-log-sync.js?v=4",
   "/event-log-exchange.js?v=19",
-  "/i18n.js?v=26",
-  "/locales/en.json?v=25",
-  "/locales/ar-XB.json?v=25",
+  "/i18n.js?v=27",
+  "/locales/en.json?v=26",
+  "/locales/ar-XB.json?v=26",
   "/app-runtime.js?v=1",
   "/account-operation.js?v=1",
-  "/app-state.js?v=17",
+  "/browser-push.js?v=1",
+  "/app-state.js?v=18",
   "/app-storage.js?v=19",
-  "/app-actions.js?v=17",
+  "/app-actions.js?v=18",
   "/task-planning.js?v=5",
   "/app-sync.js?v=16",
   "/app-bootstrap.js?v=10",
-  "/app-session.js?v=19",
+  "/app-session.js?v=20",
   "/history-view.js?v=5",
   "/timer-preferences.js?v=3",
   "/dial-spec.js?v=1",
@@ -54,11 +55,18 @@ const SHELL = [
   "/typed-start.js?v=6",
   "/today-view.js?v=1",
   "/mountains-view.js?v=4",
-  "/app-view.js?v=48",
+  "/app-view.js?v=49",
   "/app.js?v=58",
   "/manifest.webmanifest",
   "/icon.svg"
 ];
+
+const PHASE_MESSAGE_KEYS = { focus: "phase.focus", short_break: "phase.shortBreak", long_break: "phase.longBreak" };
+// Used only when the browser evicted the cached locale files.
+const ENGLISH_MESSAGES = {
+  "phase.focus": "Focus", "phase.shortBreak": "Short break", "phase.longBreak": "Long break",
+  "timer.complete": "{phase} complete", "timer.notification.body": "Your next Pomodorough interval is ready."
+};
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -85,6 +93,49 @@ async function activateShell() {
   // navigate heals on the next load, and the worker has no Sentry/document
   // context to report through (see header).
   await Promise.all(windows.map((client) => client.navigate(client.url).catch(() => null)));
+}
+
+// The server pushes to browsers only when a focus or break ends. A browser may
+// drop a subscription whose push shows nothing, so every push shows something.
+self.addEventListener("push", (event) => {
+  event.waitUntil(showPhaseEnd(event.data));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(openApp());
+});
+
+async function showPhaseEnd(data) {
+  const end = phaseEndPayload(data);
+  const messages = await notificationMessages();
+  const phase = messages[PHASE_MESSAGE_KEYS[end.phase]];
+  const title = phase ? messages["timer.complete"].replace("{phase}", () => phase) : "Pomodorough";
+  await self.registration.showNotification(title, {
+    body: messages["timer.notification.body"],
+    // The open page alerts under the same tag, so the two never stack.
+    tag: `pomodorough-${end.timerId}`, requireInteraction: true, icon: "/icon.svg"
+  });
+}
+
+function phaseEndPayload(data) {
+  try { return data.json() || {}; } catch { return {}; }
+}
+
+async function notificationMessages() {
+  const codes = (self.navigator.languages || []).flatMap((language) => [language, language.split("-")[0]]);
+  const locales = [...codes, "en"].map((code) => SHELL.find(
+    (asset) => asset.toLowerCase().startsWith(`/locales/${code.toLowerCase()}.json?`)
+  )).filter(Boolean);
+  const cached = await caches.match(locales[0]);
+  return cached ? cached.json() : ENGLISH_MESSAGES;
+}
+
+async function openApp() {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const app = windows.find((client) => new URL(client.url).pathname === "/app");
+  if (app) return app.focus();
+  return self.clients.openWindow("/app");
 }
 
 self.addEventListener("fetch", (event) => {

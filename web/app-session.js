@@ -7,6 +7,8 @@
 
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
+  const { BrowserPush } = typeof module === "object" && module.exports
+    ? require("./browser-push.js") : globalThis.PomodoroughBrowserPush;
 
   const PENDING_LOGOUT_KEY = "pomodoroughPendingLogout";
   const PENDING_LOGOUT_OWNER_KEY = "pomodoroughPendingLogoutOwner";
@@ -180,7 +182,7 @@
       "accountDeletionConfirmationIsValid", "pendingLocalLogout", "markPendingLogout",
       "clearPendingLogout", "clearPendingLogoutData", "initializeSession",
       "requestSessionRevocation", "deleteAccount", "confirmDeleteAccount",
-      "cancelDeleteAccount", "logout", "retryPendingLogout",
+      "cancelDeleteAccount", "logout", "retryPendingLogout", "enableBrowserPush",
       "setFetchForTest", "setStorageMethodForTest", "setRevisionStreamForTest",
       "hasRevisionStreamForTest"
     ],
@@ -189,8 +191,8 @@
   });
 
   class RevisionStream {
-    constructor(state, host, use, emit, syncCore) {
-      Object.assign(this, { state, host, use, emit, syncCore });
+    constructor(state, { host, syncCore }, use, emit, push) {
+      Object.assign(this, { state, host, syncCore, use, emit, push });
       this.eventSource = null;
       this.streamContext = null;
       this.receiveRevision = this.receiveRevision.bind(this);
@@ -239,6 +241,7 @@
         : new this.host.EventSource("/api/v1/stream");
       const stream = this.eventSource;
       this.streamContext = context;
+      this.push.enable(context);
       const handler = useEventLog ? this.receiveEventLogHead : this.receiveRevision;
       const receive = (event) => {
         if (stream === this.eventSource && accountOperation.isCurrent(context)) handler(event);
@@ -281,8 +284,8 @@
   }
 
   class SessionLifecycle {
-    constructor(state, external, use, stream) {
-      Object.assign(this, { state, use, stream }, external);
+    constructor(state, external, use, stream, push) {
+      Object.assign(this, { state, use, stream, push }, external);
       this.redirecting = false;
       this.sessionRequestSequence = 0;
       this.logoutFailureContexts = new WeakMap();
@@ -302,7 +305,7 @@
         "restoreSessionAndSync", "settleDeferredSession", "handleOnline", "handleOffline", "accountDeletionConfirmationIsValid",
         "pendingLocalLogout", "markPendingLogout", "clearPendingLogout", "clearPendingLogoutData",
         "initializeSession", "requestSessionRevocation", "deleteAccount", "confirmDeleteAccount",
-        "cancelDeleteAccount", "logout", "retryPendingLogout",
+        "cancelDeleteAccount", "logout", "retryPendingLogout", "enableBrowserPush",
         "setFetchForTest", "setStorageMethodForTest"
       ]);
     }
@@ -690,7 +693,12 @@
       try { return this.host.localStorage.getItem(PENDING_LOGOUT_KEY) !== null; } catch { return false; }
     }
 
+    enableBrowserPush() {
+      return this.push.enable(this.use.captureAccountContext());
+    }
+
     markPendingLogout() {
+      this.push.release();
       try {
         this.host.localStorage.removeItem(PENDING_LOGOUT_SIGN_IN_KEY);
         this.host.localStorage.setItem(PENDING_LOGOUT_OWNER_KEY, JSON.stringify({
@@ -868,6 +876,8 @@
     async clearPendingLogoutData(identity, issuer) {
       accountOperation.requireBound(issuer);
       if (!this.pendingLocalLogout()) return { cleared: true, context: issuer };
+      // The page may have closed before the sign-out removed the subscription.
+      this.push.release();
       try {
         const completed = await this.use.clearLocalData(identity, issuer);
         accountOperation.requireBound(completed);
@@ -1420,8 +1430,9 @@
   }
 
   function create({ state, external, use, emit }) {
-    const stream = new RevisionStream(state, external.host, use, emit, external.syncCore);
-    const lifecycle = new SessionLifecycle(state, external, use, stream);
+    const push = new BrowserPush({ state, ...external });
+    const stream = new RevisionStream(state, external, use, emit, push);
+    const lifecycle = new SessionLifecycle(state, external, use, stream, push);
     return { ...stream.actions(), ...lifecycle.actions() };
   }
 

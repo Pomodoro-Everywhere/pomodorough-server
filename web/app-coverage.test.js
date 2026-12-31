@@ -378,6 +378,15 @@ test("view completion note hides only when alerts are granted inside an installe
   }
 });
 
+test("view completion note says notifications arrive while closed only once push is active", () => {
+  const fixture = viewFixture({ host: { Notification: { permission: "granted" }, matchMedia: () => ({ matches: false }) } });
+  fixture.view.renderCompletionLimit();
+  assert.match(fixture.elements.completionLimit.textContent, /^Completion sound and notifications require/);
+  fixture.state.browserPushActive = true;
+  fixture.view.renderCompletionLimit();
+  assert.match(fixture.elements.completionLimit.textContent, /^Notifications also arrive while Pomodorough is closed/);
+});
+
 function dialFixture(sky = {}, reducedMotion = false) {
   const lines = [];
   const dialTicks = {
@@ -779,6 +788,19 @@ test("S53 completion notification failure warns and reports once", async (t) => 
   assert.match(String(fixture.warnings[0][0]), /completion notification unavailable/);
   assert.match(String(reports[0][0]?.message || reports[0][0]), /notification denied/);
   fixture.actions.stopCompletionAlert();
+});
+
+test("stopping the completion alert closes the notification the service worker showed", async () => {
+  const closed = [];
+  const shown = (tag) => ({ tag, close: () => closed.push(tag) });
+  const registration = { getNotifications: async ({ tag }) => [shown("pomodorough-timer-1"), shown("pomodorough-other")]
+    .filter((notification) => notification.tag === tag) };
+  const fixture = completionFixture({ navigator: { serviceWorker: { getRegistration: async () => registration } } });
+  fixture.actions.startCompletionAlert({ id: "timer-1", phase: "focus" });
+  fixture.actions.stopCompletionAlert();
+  await new Promise(setImmediate);
+  assert.deepEqual(closed, ["pomodorough-timer-1"]);
+  assert.deepEqual(fixture.warnings, []);
 });
 
 test("S54 completion audio init failure warns and reports once", async (t) => {

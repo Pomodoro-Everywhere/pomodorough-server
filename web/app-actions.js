@@ -654,6 +654,18 @@
       }
     }
 
+    // The service worker shows a pushed phase end under the same tag as the
+    // in-page notification, so stopping the alert here also closes that one.
+    async closePushedNotification(timerId) {
+      try {
+        const registration = await this.host.navigator?.serviceWorker?.getRegistration?.("/app");
+        const shown = await registration?.getNotifications?.({ tag: `pomodorough-${timerId}` });
+        for (const notification of shown || []) notification.close();
+      } catch (error) {
+        this.host.console.warn("Pomodorough pushed notification did not close:", error);
+      }
+    }
+
     playCompletionTone() {
       if (!this.completionAlertContext || this.completionAlertContext.state !== "running") return false;
       const chimeIndex = this.completionChimeIndex || 0;
@@ -697,6 +709,7 @@
       this.completionAlertTimer = null;
       this.completionAlertNotification?.close();
       this.completionAlertNotification = null;
+      if (this.completionAlertTimerID) this.closePushedNotification(this.completionAlertTimerID);
       if (this.completionAlertTimerID) this.completionAlertDismissedTimerID = this.completionAlertTimerID;
       this.completionAlertTimerID = null;
       this.completionAlertSnapshot = null;
