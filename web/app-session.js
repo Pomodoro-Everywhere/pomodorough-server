@@ -7,6 +7,8 @@
 
   const accountOperation = typeof module === "object" && module.exports
     ? require("./account-operation.js") : globalThis.PomodoroughAccountOperation;
+  const { BrowserPush } = typeof module === "object" && module.exports
+    ? require("./browser-push.js") : globalThis.PomodoroughBrowserPush;
 
   const PENDING_LOGOUT_KEY = "pomodoroughPendingLogout";
   const PENDING_LOGOUT_OWNER_KEY = "pomodoroughPendingLogoutOwner";
@@ -180,7 +182,7 @@
       "accountDeletionConfirmationIsValid", "pendingLocalLogout", "markPendingLogout",
       "clearPendingLogout", "clearPendingLogoutData", "initializeSession",
       "requestSessionRevocation", "deleteAccount", "confirmDeleteAccount",
-      "cancelDeleteAccount", "logout", "retryPendingLogout",
+      "cancelDeleteAccount", "logout", "retryPendingLogout", "enableBrowserPush",
       "setFetchForTest", "setStorageMethodForTest", "setRevisionStreamForTest",
       "hasRevisionStreamForTest"
     ],
@@ -189,8 +191,8 @@
   });
 
   class RevisionStream {
-    constructor(state, host, use, emit, syncCore) {
-      Object.assign(this, { state, host, use, emit, syncCore });
+    constructor(state, { host, syncCore }, use, emit, push) {
+      Object.assign(this, { state, host, syncCore, use, emit, push });
       this.eventSource = null;
       this.streamContext = null;
       this.receiveRevision = this.receiveRevision.bind(this);
@@ -243,6 +245,11 @@
       const receive = (event) => {
         if (stream === this.eventSource && accountOperation.isCurrent(context)) handler(event);
       };
+      // The browser reopens a dropped stream by itself, so a push registration
+      // that failed while offline is tried again on every connection.
+      this.eventSource.addEventListener("open", () => {
+        if (stream === this.eventSource) this.push.enable(context);
+      });
       this.eventSource.onmessage = receive;
       this.eventSource.addEventListener(useEventLog ? "head" : "revision", receive);
       this.eventSource.onerror = (event) => {
@@ -281,8 +288,8 @@
   }
 
   class SessionLifecycle {
-    constructor(state, external, use, stream) {
-      Object.assign(this, { state, use, stream }, external);
+    constructor(state, external, use, stream, push) {
+      Object.assign(this, { state, use, stream, push }, external);
       this.redirecting = false;
       this.sessionRequestSequence = 0;
       this.logoutFailureContexts = new WeakMap();
@@ -302,7 +309,7 @@
         "restoreSessionAndSync", "settleDeferredSession", "handleOnline", "handleOffline", "accountDeletionConfirmationIsValid",
         "pendingLocalLogout", "markPendingLogout", "clearPendingLogout", "clearPendingLogoutData",
         "initializeSession", "requestSessionRevocation", "deleteAccount", "confirmDeleteAccount",
-        "cancelDeleteAccount", "logout", "retryPendingLogout",
+        "cancelDeleteAccount", "logout", "retryPendingLogout", "enableBrowserPush",
         "setFetchForTest", "setStorageMethodForTest"
       ]);
     }
@@ -399,6 +406,17 @@
       return authenticatedContext;
     }
 
+    setAsidePreviousOwner(sourceOwnerId, payload, context) {
+      // The first account's session can end without a sign-out. Its phase ends
+      // must stop now, not after the person has answered the ownership dialog.
+      this.push.release();
+      this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
+      context.publishIdentity(() => {
+        this.use.quarantineOwnerState();
+        this.state.localOwnerId = sourceOwnerId;
+      });
+    }
+
     async loadSession(context = this.use.captureAccountContext()) {
       accountOperation.requireBound(context);
       if (this.pendingDeletionAttempt() && await this.recoverPendingDeletion(context)) return false;
@@ -412,11 +430,7 @@
       const previousOwnerId = this.syncCore.accountOwnerId(this.state.user) || this.state.localOwnerId;
       if (previousOwnerId && this.syncCore.accountOwnerId(payload.user) !== previousOwnerId) {
         const sourceOwnerId = this.state.localOwnerId || previousOwnerId;
-        this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
-        context.publishIdentity(() => {
-          this.use.quarantineOwnerState();
-          this.state.localOwnerId = sourceOwnerId;
-        });
+        this.setAsidePreviousOwner(sourceOwnerId, payload, context);
         this.state.bootstrapBlocked = true;
         const authenticatedContext = this.applySessionPayload(payload, context);
         this.authenticatedContexts.set(context, authenticatedContext);
@@ -475,11 +489,7 @@
       ));
       if (!this.syncCore.accountOwnerId(payload.user) || this.syncCore.accountOwnerId(payload.user) !== expectedUserId) {
         const sourceOwnerId = this.state.localOwnerId || expectedUserId;
-        this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
-        context.publishIdentity(() => {
-          this.use.quarantineOwnerState();
-          this.state.localOwnerId = sourceOwnerId;
-        });
+        this.setAsidePreviousOwner(sourceOwnerId, payload, context);
         this.state.bootstrapBlocked = true;
         const authenticatedContext = this.applySessionPayload(payload, context);
         await this.use.restartBootstrapForCurrentAccount(authenticatedContext);
@@ -690,7 +700,12 @@
       try { return this.host.localStorage.getItem(PENDING_LOGOUT_KEY) !== null; } catch { return false; }
     }
 
+    enableBrowserPush() {
+      return this.push.enable(this.use.captureAccountContext());
+    }
+
     markPendingLogout() {
+      this.push.release();
       try {
         this.host.localStorage.removeItem(PENDING_LOGOUT_SIGN_IN_KEY);
         this.host.localStorage.setItem(PENDING_LOGOUT_OWNER_KEY, JSON.stringify({
@@ -867,6 +882,7 @@
 
     async clearPendingLogoutData(identity, issuer) {
       accountOperation.requireBound(issuer);
+      this.push.finishRelease();
       if (!this.pendingLocalLogout()) return { cleared: true, context: issuer };
       try {
         const completed = await this.use.clearLocalData(identity, issuer);
@@ -1420,8 +1436,9 @@
   }
 
   function create({ state, external, use, emit }) {
-    const stream = new RevisionStream(state, external.host, use, emit, external.syncCore);
-    const lifecycle = new SessionLifecycle(state, external, use, stream);
+    const push = new BrowserPush({ state, ...external });
+    const stream = new RevisionStream(state, external, use, emit, push);
+    const lifecycle = new SessionLifecycle(state, external, use, stream, push);
     return { ...stream.actions(), ...lifecycle.actions() };
   }
 

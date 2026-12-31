@@ -12,7 +12,7 @@ const landingSource = fs.readFileSync(path.join(webDirectory, "index.html"), "ut
 const appSource = fs.readFileSync(path.join(webDirectory, "app.html"), "utf8");
 const applicationScriptFiles = [
   "app.js", "app-state.js", "app-storage.js", "app-actions.js", "task-planning.js", "app-sync.js",
-  "app-bootstrap.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "today-view.js", "mountains-view.js",
+  "app-bootstrap.js", "browser-push.js", "app-session.js", "history-view.js", "timer-preferences.js", "dial-spec.js", "dial-face.js", "sync-attention.js", "device-role.js", "typed-start.js", "today-view.js", "mountains-view.js",
   "app-view.js"
 ];
 const appCompositionSource = fs.readFileSync(path.join(webDirectory, "app.js"), "utf8");
@@ -130,20 +130,20 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(source, /\/event-log-sync\.js\?v=4"/);
     assert.match(source, /\/event-log-exchange\.js\?v=19"/);
   }
-  assert.match(appSource, /\/i18n\.js\?v=26/);
-  for (const asset of ["/i18n.js?v=26", "/locales/en.json?v=25", "/locales/ar-XB.json?v=25"]) {
+  assert.match(appSource, /\/i18n\.js\?v=27/);
+  for (const asset of ["/i18n.js?v=27", "/locales/en.json?v=26", "/locales/ar-XB.json?v=26"]) {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
-    "app-state.js": 17, "app-storage.js": 19, "app-actions.js": 17, "task-planning.js": 5, "app-sync.js": 16,
-    "app-bootstrap.js": 10, "app-session.js": 19, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 48
+    "app-state.js": 18, "app-storage.js": 19, "app-actions.js": 18, "task-planning.js": 5, "app-sync.js": 16,
+    "app-bootstrap.js": 10, "app-session.js": 20, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 49
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
     const asset = `/${file}?v=${scriptVersions[file] || 1}`;
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v155-/);
+  assert.match(workerSource, /pomodorough-shell-v156-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

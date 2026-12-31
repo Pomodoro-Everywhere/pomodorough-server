@@ -184,6 +184,7 @@
   "timer.resume": "‏⟦Rësûmë⟧‏",
   "timer.skipTo": "‏⟦Skïp tö {phase}⟧‏",
   "timer.completionLimit": "‏⟦Cömplëtïön söûnd ànd nötïfïcàtïöns rëqûïrë àn àctïvë bröwsër ör ïnstàllëd PWÅ. Övërdûë tïmërs rëcöncïlë whën yöû rëöpën ït.⟧‏",
+  "timer.completionPush": "‏⟦Nötïfïcàtïöns àlsö àrrïvë whïlë Pömödöröûgh ïs clösëd. Thë cömplëtïön söûnd rëqûïrës àn àctïvë bröwsër ör ïnstàllëd PWÅ.⟧‏",
   "timer.complete": "‏⟦{phase} cömplëtë⟧‏",
   "timer.notification.body": "‏⟦Yöûr nëxt Pömödöröûgh ïntërvàl ïs rëàdy.⟧‏",
   "timer.endedLabel": "‏⟦{minutes} mïnûtës {seconds} sëcönds, {phase}, {status}⟧‏",

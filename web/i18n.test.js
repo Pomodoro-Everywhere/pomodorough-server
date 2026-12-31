@@ -28,9 +28,12 @@ test("HTML and dynamic application resource references exist in English catalog"
 test("dynamic presentation sinks do not bypass localization", () => {
   assert.equal([...applicationScript.matchAll(/showNotice\(\s*["`]/g)].length, 0);
   assert.equal([...applicationScript.matchAll(/\.textContent\s*=\s*["`][A-Za-z]/g)].length, 0);
-  const notification = applicationScript.match(/new NotificationType\(([\s\S]*?)\n\s*\);/)?.[1] || "";
-  assert.match(notification, /completionAlertTitle\(/, "notification title must be resource-backed");
-  assert.match(notification, /body:\s*this\.use\.tr\("timer\.notification\.body"/, "notification body must be resource-backed");
+  const notification = applicationScript.match(/\n    showCompletionNotification\(\) \{([\s\S]*?)\n    \}\n/)?.[1] || "";
+  assert.match(notification, /new NotificationType\(title, options\)/, "the page notification takes the checked text");
+  assert.match(notification, /showWorkerNotification\(title, options\)/, "the worker notification takes the checked text");
+  assert.match(applicationScript, /registration\.showNotification\(title, \{ \.\.\.options,/);
+  assert.match(notification, /const title = this\.completionAlertTitle\(/, "notification title must be resource-backed");
+  assert.match(notification, /const options = \{\s*body:\s*this\.use\.tr\("timer\.notification\.body"/, "notification body must be resource-backed");
   for (const phrase of [
     "Run cancelled. Start another.",
     "Another device is carrying this timer.",
@@ -196,7 +199,7 @@ test("browser locale loading honors query selection and applies the selected cat
     }
   }, loadBrowserI18n);
   assert.equal(instance.locale, "ar-XB");
-  assert.deepEqual(requests.map(([url]) => url), ["/locales/en.json?v=25", "/locales/ar-XB.json?v=25"]);
+  assert.deepEqual(requests.map(([url]) => url), ["/locales/en.json?v=26", "/locales/ar-XB.json?v=26"]);
   assert.ok(requests.every(([, options]) => options.cache === "no-cache"));
   assert.ok(attributes.some(([name, value]) => name === "dir" && value === "rtl"));
 });
