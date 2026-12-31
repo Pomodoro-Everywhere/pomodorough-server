@@ -406,6 +406,17 @@
       return authenticatedContext;
     }
 
+    setAsidePreviousOwner(sourceOwnerId, payload, context) {
+      // The first account's session can end without a sign-out. Its phase ends
+      // must stop now, not after the person has answered the ownership dialog.
+      this.push.release();
+      this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
+      context.publishIdentity(() => {
+        this.use.quarantineOwnerState();
+        this.state.localOwnerId = sourceOwnerId;
+      });
+    }
+
     async loadSession(context = this.use.captureAccountContext()) {
       accountOperation.requireBound(context);
       if (this.pendingDeletionAttempt() && await this.recoverPendingDeletion(context)) return false;
@@ -419,14 +430,7 @@
       const previousOwnerId = this.syncCore.accountOwnerId(this.state.user) || this.state.localOwnerId;
       if (previousOwnerId && this.syncCore.accountOwnerId(payload.user) !== previousOwnerId) {
         const sourceOwnerId = this.state.localOwnerId || previousOwnerId;
-        // The first account's session can end without a sign-out. Its phase ends
-        // must stop now, not after the person has answered the ownership dialog.
-        this.push.release();
-        this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
-        context.publishIdentity(() => {
-          this.use.quarantineOwnerState();
-          this.state.localOwnerId = sourceOwnerId;
-        });
+        this.setAsidePreviousOwner(sourceOwnerId, payload, context);
         this.state.bootstrapBlocked = true;
         const authenticatedContext = this.applySessionPayload(payload, context);
         this.authenticatedContexts.set(context, authenticatedContext);
@@ -485,11 +489,7 @@
       ));
       if (!this.syncCore.accountOwnerId(payload.user) || this.syncCore.accountOwnerId(payload.user) !== expectedUserId) {
         const sourceOwnerId = this.state.localOwnerId || expectedUserId;
-        this.stream.closeRevisionStreamForIdentityChange(this.syncCore.accountOwnerId(payload.user));
-        context.publishIdentity(() => {
-          this.use.quarantineOwnerState();
-          this.state.localOwnerId = sourceOwnerId;
-        });
+        this.setAsidePreviousOwner(sourceOwnerId, payload, context);
         this.state.bootstrapBlocked = true;
         const authenticatedContext = this.applySessionPayload(payload, context);
         await this.use.restartBootstrapForCurrentAccount(authenticatedContext);

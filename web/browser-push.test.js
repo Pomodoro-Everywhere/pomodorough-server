@@ -387,6 +387,29 @@ test("another account signing in without a sign-out removes the first account's 
     "account 1's subscription must be gone once account 2 is signed in");
 });
 
+test("an account change found while an edit is sent removes the first account's subscription", async () => {
+  // Another tab signed in to account 2 and landed outside the app.
+  const page = pushFixture();
+  let blocked = false;
+  const session = sessionActions(page, {
+    needsBootstrapResolution: () => blocked, quarantineOwnerState() {}, render() {}, renderProfile() {},
+    restartBootstrapForCurrentAccount: async () => { blocked = true; }
+  });
+  session.openRevisionStream(page.context);
+  await settle();
+  assert.equal(page.service.current.endpoint, "https://push.example/1");
+  const pushFetch = page.host.fetch;
+  page.host.fetch = async (url, options) => url === "/api/v1/me"
+    ? { ok: true, status: 200, json: async () => ({ user: incarnationFixture.accountUser("user-2"), csrfToken: "csrf-2" }) }
+    : pushFetch(url, options);
+
+  await assert.rejects(session.refreshMutationCsrf(page.context.ownerId, page.context), /account changed/i);
+  await settle();
+
+  assert.equal(blocked, true, "bootstrap waits for the ownership confirmation");
+  assert.deepEqual(page.service.removed, ["https://push.example/1"]);
+});
+
 test("the next start removes a subscription that sign-out could not remove", async () => {
   const first = pushFixture();
   const { service, localStorage } = first;
