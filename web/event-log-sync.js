@@ -135,6 +135,17 @@
     return req;
   }
 
+  /**
+   * Folds nothing while this device still has to end its own session. A fold over later events
+   * stores the session as completed, and this device could no longer end it. A later page folds
+   * the same events.
+   */
+  function foldableSeq(state, compactedSeq, coreCall) {
+    if (!Object.values(state.syncedEvents).some((event) => event.seq <= compactedSeq)) return null;
+    const timer = reduceState(coreCall, state, Math.max(state.maxAtMs, 1)).canonicalTimer;
+    return endsOnThisDevice(state, timer) ? null : compactedSeq;
+  }
+
   function applySyncResponse(state, response, coreCall = null) {
     if (coreCall && isFullSnapshot(state.snapshot) && isFullSnapshot(response.snapshot)) {
       const normalizedResponse = {
@@ -148,7 +159,9 @@
         snapshot: response.snapshot ?? null,
         acks: response.acks || [],
         events: response.events || [],
-        fingerprint: response.fingerprint ?? null
+        fingerprint: response.fingerprint ?? null,
+        // Core folds the same confirmed events as the server and compares afterwards.
+        compactedSeq: foldableSeq(state, response.compactedSeq, coreCall)
       };
       const out = coreCall("eventLog.engine.applySyncResponse.v1", {
         state: normalizeEngineState(state),
@@ -369,10 +382,13 @@
    */
   function keepOwnSessionOpen(coreCall, state, projection, segments = {}) {
     const timer = projection.canonicalTimer;
-    const lastIntent = timer?.lastIntent;
-    if (timer?.status !== "completed" || timer.startedByDeviceId !== state.deviceId
-      || !["start", "resume"].includes(lastIntent?.type)) return projection;
-    return reduceState(coreCall, state, Date.parse(lastIntent.occurredAt), segments);
+    if (timer?.status !== "completed" || !endsOnThisDevice(state, timer)) return projection;
+    return reduceState(coreCall, state, Date.parse(timer.lastIntent.occurredAt), segments);
+  }
+
+  /** Whether this device started the session and the log has no end or pause of it. */
+  function endsOnThisDevice(state, timer) {
+    return timer?.startedByDeviceId === state.deviceId && ["start", "resume"].includes(timer.lastIntent?.type);
   }
 
   function reduceForOwner(coreCall, state, nowMs, segments = {}) {
