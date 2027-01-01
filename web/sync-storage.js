@@ -231,6 +231,11 @@
       : globalThis.PomodoroughEventLogSync;
   }
 
+  /** The sealed history bodies, which are stored apart from the log that every action rewrites. */
+  function ownedSegments(stored, ownerId) {
+    return stored?.ownerId === ownerId ? stored.segments : {};
+  }
+
   function eventLogSnapshot(projection, user = null) {
     return {
       revision: 0,
@@ -255,7 +260,9 @@
     }
     const eventLogSync = loadEventLogSync();
     const coreCall = (operation, payload) => callWorkspaceCore(operation, payload, coreRuntime);
-    const projection = eventLogSync.reduceForOwner(coreCall, saved.state, input.nowMs);
+    const projection = eventLogSync.reduceForOwner(
+      coreCall, saved.state, input.nowMs, ownedSegments(records.eventLogSegments, ownerId)
+    );
     records.snapshot = eventLogSnapshot(projection, records.snapshot?.user || null);
   }
 
@@ -275,12 +282,13 @@
       : { ownerId, state: eventLogSync.createEmptyState(records.deviceId), rejected: [] };
     const recorded = actions.map((action) => eventLogSync.recordLocalAction(entry.state, action, input.nowMs));
     const coreCall = (operation, payload) => callWorkspaceCore(operation, payload, coreRuntime);
-    const projection = eventLogSync.reduceState(coreCall, entry.state, recorded[recorded.length - 1].atMs);
+    const segments = ownedSegments(records.eventLogSegments, ownerId);
+    const projection = eventLogSync.reduceState(coreCall, entry.state, recorded[recorded.length - 1].atMs, segments);
     for (const event of recorded) {
       const outcome = projection.outcomes?.[event.id];
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
     }
-    const shown = eventLogSync.keepOwnSessionOpen(coreCall, entry.state, projection);
+    const shown = eventLogSync.keepOwnSessionOpen(coreCall, entry.state, projection, segments);
     return { eventLogEntry: entry, snapshot: eventLogSnapshot(shown, records.snapshot?.user || null) };
   }
 
@@ -1531,6 +1539,7 @@
     const metaStore = transaction.objectStore(META_STORE);
     return {
       eventLog: metaStore.get("eventLog"),
+      eventLogSegments: metaStore.get("eventLogSegments"),
       eventLogCutover: metaStore.get("eventLogCutover"),
       taskPlanning: metaStore.get("taskPlanning"),
       gate: metaStore.get(GATE_KEY),
@@ -1666,7 +1675,7 @@
   }
 
   function switchEventLogOwner(store, results, ownerId) {
-    for (const key of ["eventLog", "eventLogCutover"]) {
+    for (const key of ["eventLog", "eventLogSegments", "eventLogCutover"]) {
       const current = results[key]?.value;
       if (current?.ownerId === ownerId) continue;
       if (current) {
@@ -2069,7 +2078,7 @@
       "readonly"
     );
     const metaStore = transaction.objectStore(META_STORE);
-    const [snapshot, hlc, clockOffset, commands, taskOperations, durationOperations, autoStartOperations, selectedTaskOperations, proof, outgoing, head, projectionPending, dependencies, observation, settings, deviceSequence, completionState, sourceAcknowledgements, deviceId, taskPlanning, eventLog, eventLogCutover] = await Promise.all([
+    const [snapshot, hlc, clockOffset, commands, taskOperations, durationOperations, autoStartOperations, selectedTaskOperations, proof, outgoing, head, projectionPending, dependencies, observation, settings, deviceSequence, completionState, sourceAcknowledgements, deviceId, taskPlanning, eventLog, eventLogSegments, eventLogCutover] = await Promise.all([
       requestResult(metaStore.get("snapshot")),
       requestResult(metaStore.get("hlc")),
       requestResult(metaStore.get(CLOCK_OFFSET_KEY)),
@@ -2087,12 +2096,14 @@
       requestResult(metaStore.get("completionState")), requestResult(metaStore.get("sourceAcknowledgements")), requestResult(metaStore.get("deviceId")),
       requestResult(metaStore.get("taskPlanning")),
       requestResult(metaStore.get("eventLog")),
+      requestResult(metaStore.get("eventLogSegments")),
       requestResult(metaStore.get("eventLogCutover"))
     ]);
     return {
       snapshot: snapshot?.value || null,
       taskPlanning: taskPlanning?.value ?? null,
       eventLog: eventLog?.value ?? null,
+      eventLogSegments: eventLogSegments?.value ?? null,
       eventLogCutover: eventLogCutover?.value ?? null,
       hlc: hlc?.value || null,
       clockOffset: core.validClockSample(clockOffset?.value) ? clockOffset.value : null,
@@ -2260,6 +2271,7 @@
     readBootstrapState,
     readCanonicalState,
     readQueues,
+    ownedSegments,
     readSyncState,
     requestResult,
     renewTimerOwnership,

@@ -176,7 +176,7 @@
     ],
     provides: [
       "activateCachedOwnerOffline", "fetchSessionPayload", "applySessionPayload", "loadSession",
-      "refreshMutationCsrf", "postMutation", "redirectToLogin", "openRevisionStream",
+      "refreshMutationCsrf", "postMutation", "fetchHistorySegment", "redirectToLogin", "openRevisionStream",
       "closeRevisionStreamForIdentityChange", "closeRevisionStream", "pollRemoteState",
       "queueSessionRevalidation", "restoreSessionAndSync", "settleDeferredSession", "handleOnline", "handleOffline",
       "accountDeletionConfirmationIsValid", "pendingLocalLogout", "markPendingLogout",
@@ -305,7 +305,7 @@
     actions() {
       return bindActions(this, [
         "activateCachedOwnerOffline", "fetchSessionPayload", "applySessionPayload", "loadSession",
-        "refreshMutationCsrf", "postMutation", "redirectToLogin", "queueSessionRevalidation",
+        "refreshMutationCsrf", "postMutation", "fetchHistorySegment", "redirectToLogin", "queueSessionRevalidation",
         "restoreSessionAndSync", "settleDeferredSession", "handleOnline", "handleOffline", "accountDeletionConfirmationIsValid",
         "pendingLocalLogout", "markPendingLogout", "clearPendingLogout", "clearPendingLogoutData",
         "initializeSession", "requestSessionRevocation", "deleteAccount", "confirmDeleteAccount",
@@ -531,6 +531,18 @@
       });
       context.assertCurrent();
       return { response, timing };
+    }
+
+    async fetchHistorySegment(segmentId, context) {
+      accountOperation.requireBound(context);
+      context.assertCurrent();
+      const response = await this.host.fetch(`/api/v2/sync/segments/${encodeURIComponent(segmentId)}`, {
+        signal: AbortSignal.timeout(30_000), credentials: "same-origin", cache: "no-store"
+      });
+      if (!response.ok) throw new Error(`History segment request failed (${response.status}).`);
+      const body = await response.text();
+      context.assertCurrent();
+      return body;
     }
 
     redirectToLogin() {

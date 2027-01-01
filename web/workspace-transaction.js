@@ -16,7 +16,7 @@
     "snapshot", "settings", "deviceId", "deviceSequence", "hlc", "uuidV7", "clockOffset",
     "canonicalHead", "deliveryProof", "projectionPending", "outgoingSync", "timerDependencies",
     "workspaceObservation", "workspaceGroups", "completionRecords", "completionState", "displayHistory", "timerOwner", "batchNextDomain", "bootstrapGate", "bootstrapResolution",
-    "sourceAcknowledgements", "eventLog", "eventLogCutover"
+    "sourceAcknowledgements", "eventLog", "eventLogSegments", "eventLogCutover"
   ]);
   const STORES = Object.freeze(["meta", ...Object.values(QUEUE_STORES)]);
 

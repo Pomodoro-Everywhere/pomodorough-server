@@ -278,27 +278,61 @@
     return out.rebasedCount;
   }
 
-  function reduceState(coreCall, state, nowMs, includeFingerprint = false) {
+  // Each tab keeps the sealed rows it projected last, so an action does not parse every sealed month again.
+  let sealedRows = { key: null, rows: [] };
+
+  /** The sealed months that a snapshot refers to but the stored segments do not contain. */
+  function missingSegmentRefs(snapshot, segments) {
+    return Object.values(snapshot?.historySegments ?? {}).filter(ref => !Object.hasOwn(segments, ref.segmentId));
+  }
+
+  /** `segments` maps a segment ID to its JSON text. */
+  function reduceState(coreCall, state, nowMs, segments = {}) {
     const input = { events: mergedEvents(state), nowMs: Math.trunc(nowMs) };
-    if (includeFingerprint) input.includeFingerprint = true;
     if (state.snapshot) input.snapshot = state.snapshot;
-    return coreCall("eventLog.reduce.v1", input);
+    const projection = coreCall("eventLog.reduce.v1", input);
+    // Without every sealed month, show the recent history. The next sync fetches the missing months.
+    if (!projection.historySegments?.length || missingSegmentRefs(state.snapshot, segments).length) return projection;
+    if (projection.historyRequiredEventIds?.length) {
+      return coreCall("eventLog.reduce.v1", { ...input, segments: referencedSegments(state.snapshot, segments) });
+    }
+    // Sealing archives only sessions that ended before every retained session started.
+    return { ...projection, history: [...sealedHistory(coreCall, input, segments), ...projection.history] };
+  }
+
+  function referencedSegments(snapshot, segments) {
+    return Object.keys(snapshot.historySegments).map(id => JSON.parse(segments[id]));
+  }
+
+  function sealedHistory(coreCall, { snapshot, events }, segments) {
+    // Only a rename changes sealed rows. A pending one depends on the events around it.
+    const renaming = events.some(event => event.action.type === "task.rename");
+    const key = JSON.stringify([snapshot.historySegments, snapshot.renames,
+      renaming && [snapshot.vectorClock, events]]);
+    if (sealedRows.key !== key) {
+      const { history } = coreCall("eventLog.projectSegments.v1", {
+        segments: referencedSegments(snapshot, segments),
+        expectedRefs: Object.values(snapshot.historySegments), snapshot, events
+      });
+      sealedRows = { key, rows: history };
+    }
+    return sealedRows.rows.map(row => ({ ...row }));
   }
 
   /**
    * The log completes every session that ran out. This device's own session stays open until the
    * device ends it itself: that end gives the signal, the finish event and the automatic break.
    */
-  function keepOwnSessionOpen(coreCall, state, projection) {
+  function keepOwnSessionOpen(coreCall, state, projection, segments = {}) {
     const timer = projection.canonicalTimer;
     const lastIntent = timer?.lastIntent;
     if (timer?.status !== "completed" || timer.startedByDeviceId !== state.deviceId
       || !["start", "resume"].includes(lastIntent?.type)) return projection;
-    return reduceState(coreCall, state, Date.parse(lastIntent.occurredAt));
+    return reduceState(coreCall, state, Date.parse(lastIntent.occurredAt), segments);
   }
 
-  function reduceForOwner(coreCall, state, nowMs) {
-    return keepOwnSessionOpen(coreCall, state, reduceState(coreCall, state, nowMs));
+  function reduceForOwner(coreCall, state, nowMs, segments = {}) {
+    return keepOwnSessionOpen(coreCall, state, reduceState(coreCall, state, nowMs, segments), segments);
   }
 
   function buildIrohHello(state, roomId, keyEpoch = undefined) {
@@ -449,6 +483,7 @@
     restoreRejectedEdit,
     dismissRejectedEdit,
     rotateDeviceId,
+    missingSegmentRefs,
     reduceState,
     keepOwnSessionOpen,
     reduceForOwner,

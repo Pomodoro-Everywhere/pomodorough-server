@@ -16,6 +16,7 @@
       if (!deviceId || records.deviceId?.value !== deviceId) throw new storage.AccountOwnershipError();
       const meta = transaction.objectStore("meta");
       const planning = meta.get("taskPlanning");
+      const sealed = meta.get("eventLogSegments");
       const request = meta.get("eventLog");
       request.onsuccess = () => {
         try {
@@ -28,7 +29,8 @@
           const marker = records.eventLogCutover?.value;
           if (marker && marker.ownerId !== ownerId) throw new storage.AccountOwnershipError();
           if (!exchanging && !marker?.active) throw new Error("Event log cutover incomplete.");
-          outcome.value = change(entry, records, planning.result?.value);
+          outcome.value = change(entry, records, planning.result?.value,
+            storage.ownedSegments(sealed.result?.value, ownerId));
           if (outcome.value.recoveredPreferences) {
             for (const name of ["pendingAutoStarts", "pendingDurations", "pendingSelectedTasks"]) {
               transaction.objectStore(name).clear();
@@ -39,6 +41,9 @@
           if (outcome.value.transferred) meta.put(planning.result);
           if (outcome.value.releaseCutover) meta.delete("eventLogCutover");
           if (outcome.value.cutover) meta.put({ key: "eventLogCutover", value: outcome.value.cutover });
+          if (outcome.value.segments) {
+            meta.put({ key: "eventLogSegments", value: { ownerId, segments: outcome.value.segments } });
+          }
           if (outcome.value.write) meta.put({ key: "eventLog", value: entry });
         } catch (error) { abort(error); }
       };
@@ -163,7 +168,7 @@
     };
   }
 
-  function applyPageToEntry(entry, page, request, records, board, context, coreCall, recovering) {
+  function applyPageToEntry(entry, page, request, records, board, context, coreCall, recovering, segments) {
     const { state } = entry;
     const expectedAfterSeq = entry.healingStaging ? entry.healingStaging.lastSeq : state.lastSeq;
     if (expectedAfterSeq !== request.afterSeq || state.logEpoch !== request.expectedLogEpoch) {
@@ -201,7 +206,7 @@
     } else if (!divergence && !result.hasMore && page.fingerprint) {
       entry.divergenceHealing = false;
     }
-    const projection = log.reduceState(coreCall, state, page.serverTimeMs);
+    const projection = log.reduceState(coreCall, state, page.serverTimeMs, segments);
     return { result, recoveredPreferences, transferred, divergence, healedRefetch, projection };
   }
 
@@ -222,9 +227,11 @@
   }
 
   async function exchangeLocked(database, context, postMutation, coreCall, cutoverRevision, options = null) {
-    const { request, cutover } = await transact(database, context, (entry, records, board) => {
+    const { request, cutover, sealed } = await transact(database, context, (entry, records, board, segments) => {
       const wantFingerprint = Boolean(options?.includeFingerprint);
-      const request = log.buildSyncRequest(stateForSyncRequest(entry), undefined, { includeFingerprint: wantFingerprint });
+      const source = stateForSyncRequest(entry);
+      const sealed = { snapshot: source.snapshot, segments, fetchSegment: options?.fetchSegment };
+      const request = log.buildSyncRequest(source, undefined, { includeFingerprint: wantFingerprint });
       const marker = records.eventLogCutover?.value;
       if (marker?.active && cutoverRevision !== undefined) throw new Error("Event log already active.");
       cutoverRevision = marker?.revision ?? cutoverRevision;
@@ -240,12 +247,12 @@
         }
         request.cutoverRevision = cutoverRevision;
         if (pendingLegacy(records)) request.cancelCutover = true;
-        return { request, cutover: beginAttempt(marker, context.ownerId, cutoverRevision) };
+        return { request, sealed, cutover: beginAttempt(marker, context.ownerId, cutoverRevision) };
       }
-      return { request };
+      return { request, sealed };
     }, true);
     try {
-      return await sendPage(database, context, postMutation, coreCall, request, cutover);
+      return await sendPage(database, context, postMutation, coreCall, request, cutover, sealed);
     } catch (error) {
       // Account changes invalidate the transaction context. Let its attempt expire.
       if (cutover && !(error instanceof storage.AccountOwnershipError)) {
@@ -293,12 +300,40 @@
     return !page.hasMore;
   }
 
-  async function sendPage(database, context, postMutation, coreCall, request, cutover, recovering = false) {
+  /**
+   * Bodies of the sealed months that this device lacks. Core checks each one before it is stored.
+   * The server keeps every segment until an account reset, so a failed read only needs the next sync.
+   */
+  async function fetchSegments(page, { snapshot, segments, fetchSegment }, coreCall) {
+    const refs = log.missingSegmentRefs(page.reset || page.snapshot ? page.snapshot : snapshot, segments);
+    const fetched = {};
+    for (const ref of refs) {
+      const body = await fetchSegment(ref.segmentId);
+      coreCall("eventLog.projectSegments.v1", { segments: [JSON.parse(body)], expectedRefs: [ref] });
+      fetched[ref.segmentId] = body;
+    }
+    return fetched;
+  }
+
+  /** The segments that the log still refers to, or null when the stored ones already match. */
+  function changedSegments(entry, stored, available) {
+    const kept = {};
+    for (const snapshot of [entry.state.snapshot, entry.healingStaging?.snapshot]) {
+      for (const id of Object.keys(snapshot?.historySegments ?? {})) {
+        if (Object.hasOwn(available, id)) kept[id] = available[id];
+      }
+    }
+    const ids = Object.keys(kept);
+    const same = ids.length === Object.keys(stored).length && ids.every(id => Object.hasOwn(stored, id));
+    return same ? null : kept;
+  }
+
+  async function sendPage(database, context, postMutation, coreCall, request, cutover, sealed, recovering = false) {
     context.assertCurrent();
     const { response, timing } = await postMutation("/api/v2/sync", JSON.stringify(request), context.ownerId, context);
     if (await checkResponse(database, context, cutover?.attempt, response, request.cancelCutover)) {
       const { cancelCutover, cutoverRevision, ...pull } = request;
-      return sendPage(database, context, postMutation, coreCall, pull, cutover, true);
+      return sendPage(database, context, postMutation, coreCall, pull, cutover, sealed, true);
     }
     const page = await response.json();
     sync.assertResponseAccount(page, context.ownerId);
@@ -306,16 +341,19 @@
     if (recovering && (page.reset || page.logEpoch !== 1)) {
       throw new Error("Account reset. Review offline changes before replay.");
     }
-    const outcome = await transact(database, context, (entry, records, board) => {
+    const fetched = await fetchSegments(page, sealed, coreCall);
+    context.assertCurrent();
+    const outcome = await transact(database, context, (entry, records, board, stored) => {
       if (cutover && pendingLegacy(records) && !recovering) {
         throw new Error("Account already switched. Recover pending legacy changes before continuing.");
       }
       if (records.eventLogCutover?.value.revision !== cutover?.revision) {
         throw new Error("Another tab changed the cutover state.");
       }
-      const applied = applyPageToEntry(entry, page, request, records, board, context, coreCall, recovering);
+      const segments = { ...stored, ...fetched };
+      const applied = applyPageToEntry(entry, page, request, records, board, context, coreCall, recovering, segments);
       const { state } = entry;
-      return { write: true, transferred: applied.transferred,
+      return { write: true, segments: changedSegments(entry, stored, segments), transferred: applied.transferred,
         cutover: cutover && applied.result.hasMore ? { ...cutover, attempts: [] } : { ownerId: context.ownerId, active: true },
         recoveredPreferences: applied.recoveredPreferences, projection: applied.projection,
         more: applied.result.hasMore || applied.healedRefetch || applied.result.retrySuggested || Object.keys(state.pendingEvents).length > 0,
@@ -335,11 +373,11 @@
   }
 
   function restoreRejected(database, context, coreCall, eventId, nowMs) {
-    return transact(database, context, (entry) => {
+    return transact(database, context, (entry, records, board, segments) => {
       migrateLegacyRejected(entry);
       const restored = log.restoreRejectedEdit(coreCall, entry.state, eventId, nowMs);
       entry.rejected = entry.rejected.filter(item => item.id !== eventId);
-      const projection = log.reduceState(coreCall, entry.state, restored.atMs);
+      const projection = log.reduceState(coreCall, entry.state, restored.atMs, segments);
       return { write: true, event: restored, projection, rejected: entry.rejected };
     });
   }
@@ -354,9 +392,9 @@
   }
 
   function commitAction(database, context, coreCall, action, nowMs) {
-    return transact(database, context, ({ state }) => {
+    return transact(database, context, ({ state }, records, board, segments) => {
       const event = log.recordLocalAction(state, action, nowMs);
-      const projection = log.reduceState(coreCall, state, event.atMs);
+      const projection = log.reduceState(coreCall, state, event.atMs, segments);
       const outcome = projection.outcomes[event.id];
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
       return { write: true, event, projection };
@@ -397,8 +435,8 @@
     return { ...item, editId: deterministicUuidV4(item.editId || item.taskId) };
   }
 
-  function projectToSnapshot(coreCall, entry, nowMs, user = null) {
-    const projection = log.reduceForOwner(coreCall, entry.state, nowMs);
+  function projectToSnapshot(coreCall, entry, nowMs, user = null, segments = {}) {
+    const projection = log.reduceForOwner(coreCall, entry.state, nowMs, segments);
     const edits = Object.fromEntries(
       (projection.taskCompletions || []).map((item) => [item.taskId, normalizeEditId(item)])
     );
