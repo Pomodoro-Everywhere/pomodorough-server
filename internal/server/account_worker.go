@@ -32,9 +32,12 @@ type accountWorker struct {
 	wg      sync.WaitGroup
 }
 
-func newCompactionWorker(userStore *store.Store, logger *slog.Logger) *accountWorker {
-	return newAccountWorker("compaction", 30*time.Second, logger, func(ctx context.Context, userID string, generation int64, now time.Time) error {
-		_, err := userStore.CompactSyncV2DefaultForGeneration(ctx, userID, generation, now)
+// Sealing a long history for the first time, or folding a late event into it, calls Core
+// more than once. A compaction that runs out of time starts again from zero, so the limit
+// is well above the slowest run measured: 42 s for 8,000 sessions.
+func newCompactionWorker(userStore *store.Store, historySealDays int, logger *slog.Logger) *accountWorker {
+	return newAccountWorker("compaction", 2*time.Minute, logger, func(ctx context.Context, userID string, generation int64, now time.Time) error {
+		_, err := userStore.CompactSyncV2DefaultForGeneration(ctx, userID, generation, now, historySealDays)
 		return err
 	})
 }

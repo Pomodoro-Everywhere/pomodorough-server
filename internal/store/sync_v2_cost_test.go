@@ -39,7 +39,7 @@ func seedSyncV2Sessions(tb testing.TB, s *Store, sessions int) (int64, time.Time
 		}
 		head = result.HeadSeq
 		if result.NeedsCompaction {
-			if _, err := s.CompactSyncV2DefaultForGeneration(ctx, costTestUser, 1, now); err != nil {
+			if _, err := s.CompactSyncV2DefaultForGeneration(ctx, costTestUser, 1, now, 0); err != nil {
 				tb.Fatalf("compact seeded sessions: %v", err)
 			}
 		}
