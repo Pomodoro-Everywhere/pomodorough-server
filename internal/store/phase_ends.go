@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"pomodorough/internal/timer"
@@ -55,6 +56,10 @@ func (s *Store) PhaseEndsForGeneration(ctx context.Context, userID string, gener
 		return PhaseEnds{}, err
 	}
 	reached, err := recentPhaseEnds(ctx, payload, history, nowMs-lookback.Milliseconds())
+	if err != nil {
+		return PhaseEnds{}, err
+	}
+	reached, err = withoutEndedBreaks(payload, reached)
 	if err != nil {
 		return PhaseEnds{}, err
 	}
@@ -143,6 +148,54 @@ func recentPhaseEnds(ctx context.Context, payload map[string]any, history []time
 	return recent, nil
 }
 
+// withoutEndedBreaks leaves out each automatic break that was already over when
+// a client finished its focus. The client dates such a break back to the end of
+// the focus, so nobody saw it run.
+func withoutEndedBreaks(payload map[string]any, ends []PhaseEnd) ([]PhaseEnd, error) {
+	if len(ends) == 0 {
+		return ends, nil
+	}
+	events, ok := payload["events"].([]SyncV2Event)
+	if !ok {
+		return nil, errors.New("phase end replay has no events")
+	}
+	finishedAtMs := make(map[string]int64)
+	focusOfBreak := make(map[string]string)
+	for _, event := range events {
+		action, err := decodePhaseEndAction(event)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case action.Type == "timer.start" && action.AfterTimerID != "":
+			focusOfBreak[action.TimerID] = action.AfterTimerID
+		case action.Type == "timer.finish":
+			if first, ok := finishedAtMs[action.TimerID]; !ok || event.AtMs < first {
+				finishedAtMs[action.TimerID] = event.AtMs
+			}
+		}
+	}
+	return slices.DeleteFunc(ends, func(end PhaseEnd) bool {
+		focusID, automatic := focusOfBreak[end.TimerID]
+		finishedAt, finished := finishedAtMs[focusID]
+		return automatic && finished && finishedAt >= end.EndsAtMs
+	}), nil
+}
+
+type phaseEndAction struct {
+	Type         string `json:"type"`
+	TimerID      string `json:"timerId"`
+	AfterTimerID string `json:"afterTimerId"`
+}
+
+func decodePhaseEndAction(event SyncV2Event) (phaseEndAction, error) {
+	var action phaseEndAction
+	if err := json.Unmarshal(event.Action, &action); err != nil {
+		return phaseEndAction{}, fmt.Errorf("decode timer action: %w", err)
+	}
+	return action, nil
+}
+
 // withoutFinishes copies the replay input and leaves out every timer.finish of
 // the given sessions. Compaction keeps the last 200 events, so a recent finish
 // is normally still an event. If more events than that follow it within the
@@ -158,12 +211,9 @@ func withoutFinishes(payload map[string]any, ends []PhaseEnd) (map[string]any, b
 	}
 	kept := make([]SyncV2Event, 0, len(events))
 	for _, event := range events {
-		var action struct {
-			Type    string `json:"type"`
-			TimerID string `json:"timerId"`
-		}
-		if err := json.Unmarshal(event.Action, &action); err != nil {
-			return nil, false, fmt.Errorf("decode timer action: %w", err)
+		action, err := decodePhaseEndAction(event)
+		if err != nil {
+			return nil, false, err
 		}
 		if _, ended := timerIDs[action.TimerID]; !ended || action.Type != "timer.finish" {
 			kept = append(kept, event)

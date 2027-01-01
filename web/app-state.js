@@ -86,7 +86,8 @@
       timerDependencies: null, workspaceObservation: null, workspaceBlocked: false,
       readModel: null, readModelNowMs: null,
       completionState: null,
-      eventLogCutover: null, eventLogLastSeq: 0, eventLogLogEpoch: 1, eventLogPendingCount: 0
+      eventLogCutover: null, eventLogLastSeq: 0, eventLogLogEpoch: 1, eventLogPendingCount: 0,
+      silentBreakId: null
     };
   }
 
@@ -365,7 +366,8 @@
         timerDependencies: clone(this.state.timerDependencies), workspaceObservation: clone(this.state.workspaceObservation),
         workspaceBlocked: this.state.workspaceBlocked, completionState: clone(this.state.completionState),
         eventLogCutover: clone(this.state.eventLogCutover), eventLogLastSeq: this.state.eventLogLastSeq,
-        eventLogLogEpoch: this.state.eventLogLogEpoch, eventLogPendingCount: this.state.eventLogPendingCount
+        eventLogLogEpoch: this.state.eventLogLogEpoch, eventLogPendingCount: this.state.eventLogPendingCount,
+        silentBreakId: this.state.silentBreakId
       };
     }
 
@@ -427,7 +429,7 @@
         "pendingSelectedTaskOperations", "user",
         "deliveryProof", "canonicalHead", "projectionPending", "outgoingSync",
         "timerDependencies", "workspaceObservation", "workspaceBlocked", "completionState",
-        "eventLogCutover", "eventLogLastSeq", "eventLogLogEpoch", "eventLogPendingCount"
+        "eventLogCutover", "eventLogLastSeq", "eventLogLogEpoch", "eventLogPendingCount", "silentBreakId"
       ];
       for (const field of fields) this.state[field] = local[field];
     }

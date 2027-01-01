@@ -266,6 +266,13 @@
     records.snapshot = eventLogSnapshot(projection, records.snapshot?.user || null);
   }
 
+  /** Selects focus, and keeps the alarm off, after an automatic break that ran out before the app was opened. */
+  function leaveEndedAutomaticBreak(plan, entry, lastAction, timer) {
+    if (!lastAction.afterTimerId || timer?.id !== lastAction.timerId || timer.status !== "completed") return;
+    plan.selection = { ...plan.selection, phase: "focus" };
+    entry.silentBreakId = timer.id;
+  }
+
   function applyEventLogMutation(records, plan, input, coreRuntime) {
     const eventLogSync = loadEventLogSync();
     const ownerId = records.eventLogCutover?.ownerId ?? null;
@@ -280,15 +287,19 @@
     const entry = saved
       ? JSON.parse(JSON.stringify(saved))
       : { ownerId, state: eventLogSync.createEmptyState(records.deviceId), rejected: [] };
-    const recorded = actions.map((action) => eventLogSync.recordLocalAction(entry.state, action, input.nowMs));
     const coreCall = (operation, payload) => callWorkspaceCore(operation, payload, coreRuntime);
+    const recorded = actions.map((action) => (
+      eventLogSync.recordLocalAction(entry.state, action, input.nowMs, undefined, coreCall)));
     const segments = ownedSegments(records.eventLogSegments, ownerId);
-    const projection = eventLogSync.reduceState(coreCall, entry.state, recorded[recorded.length - 1].atMs, segments);
+    // Core can date a late break back to the end of its focus.
+    const projectedAtMs = Math.max(input.nowMs, recorded[recorded.length - 1].atMs);
+    const projection = eventLogSync.reduceState(coreCall, entry.state, projectedAtMs, segments);
     for (const event of recorded) {
       const outcome = projection.outcomes?.[event.id];
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
     }
     const shown = eventLogSync.keepOwnSessionOpen(coreCall, entry.state, projection, segments);
+    leaveEndedAutomaticBreak(plan, entry, actions[actions.length - 1], shown.canonicalTimer);
     return { eventLogEntry: entry, snapshot: eventLogSnapshot(shown, records.snapshot?.user || null) };
   }
 

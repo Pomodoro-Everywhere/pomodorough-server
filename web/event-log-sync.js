@@ -280,6 +280,9 @@
 
   // Each tab keeps the sealed rows it projected last, so an action does not parse every sealed month again.
   let sealedRows = { key: null, rows: [] };
+  const MAX_CORE_INPUT_BYTES = 16 * 1024 * 1024;
+  // Leaves room for the snapshot and the events in each projection call.
+  const MAX_PROJECTED_SEGMENT_CHARS = 4 * 1024 * 1024;
 
   /** The sealed months that a snapshot refers to but the stored segments do not contain. */
   function missingSegmentRefs(snapshot, segments) {
@@ -293,30 +296,71 @@
     const projection = coreCall("eventLog.reduce.v1", input);
     // Without every sealed month, show the recent history. The next sync fetches the missing months.
     if (!projection.historySegments?.length || missingSegmentRefs(state.snapshot, segments).length) return projection;
-    if (projection.historyRequiredEventIds?.length) {
-      return coreCall("eventLog.reduce.v1", { ...input, segments: referencedSegments(state.snapshot, segments) });
-    }
+    const restored = restoreRequiredSegments(coreCall, input, projection, segments);
+    const sealed = sealedHistory(coreCall, input, restored.historySegments ?? [], segments);
     // Sealing archives only sessions that ended before every retained session started.
-    return { ...projection, history: [...sealedHistory(coreCall, input, segments), ...projection.history] };
+    return { ...restored, history: [...sealed, ...restored.history] };
   }
 
-  function referencedSegments(snapshot, segments) {
-    return Object.keys(snapshot.historySegments).map(id => JSON.parse(segments[id]));
+  /**
+   * Gives Core the sealed months that a late event reaches, until it asks for no more. When they do not
+   * fit in one request, the last projection stays valid and the event waits.
+   */
+  function restoreRequiredSegments(coreCall, input, projection, segments) {
+    let required = projection.historyRequiredSegmentIds ?? [];
+    while (required.length) {
+      const request = { ...input, segments: required.map(id => JSON.parse(segments[id])) };
+      if (new TextEncoder().encode(JSON.stringify(request)).length > MAX_CORE_INPUT_BYTES) return projection;
+      const supplied = required.length;
+      projection = coreCall("eventLog.reduce.v1", request);
+      required = projection.historyRequiredSegmentIds ?? [];
+      if (required.length && required.length <= supplied) throw new Error("Core asks for the same sealed months again.");
+    }
+    return projection;
   }
 
-  function sealedHistory(coreCall, { snapshot, events }, segments) {
-    // Only a rename changes sealed rows. A pending one depends on the events around it.
-    const renaming = events.some(event => event.action.type === "task.rename");
-    const key = JSON.stringify([snapshot.historySegments, snapshot.renames,
-      renaming && [snapshot.vectorClock, events]]);
+  /** The rows of the months that are still sealed, oldest first. */
+  function sealedHistory(coreCall, { snapshot, events }, historySegments, segments) {
+    const key = JSON.stringify([historySegments, renamingInputs(snapshot, events)]);
     if (sealedRows.key !== key) {
-      const { history } = coreCall("eventLog.projectSegments.v1", {
-        segments: referencedSegments(snapshot, segments),
-        expectedRefs: Object.values(snapshot.historySegments), snapshot, events
-      });
-      sealedRows = { key, rows: history };
+      const batches = segmentBatches(historySegments, segments);
+      const rows = batches.flatMap(expectedRefs => coreCall("eventLog.projectSegments.v1", {
+        segments: expectedRefs.map(ref => JSON.parse(segments[ref.segmentId])),
+        expectedRefs, historySegments, snapshot, events
+      }).history);
+      if (batches.length > 1) rows.sort(compareHistoryRows);
+      sealedRows = { key, rows };
     }
     return sealedRows.rows.map(row => ({ ...row }));
+  }
+
+  /** Only renames change sealed rows. They depend on the tasks and on the task events around them. */
+  function renamingInputs(snapshot, events) {
+    const taskEvents = events.filter(event => event.action.type.startsWith("task."));
+    const renaming = Object.keys(snapshot.renames ?? {}).length > 0
+      || taskEvents.some(event => event.action.type === "task.rename");
+    return renaming && [snapshot.renames, snapshot.tasks, snapshot.vectorClock, taskEvents];
+  }
+
+  function segmentBatches(historySegments, segments) {
+    const batches = [];
+    let chars = Infinity;
+    for (const ref of historySegments) {
+      const length = segments[ref.segmentId].length;
+      if (chars + length > MAX_PROJECTED_SEGMENT_CHARS) {
+        batches.push([]);
+        chars = 0;
+      }
+      batches.at(-1).push(ref);
+      chars += length;
+    }
+    return batches;
+  }
+
+  /** The order in which Core returns history rows. */
+  function compareHistoryRows(left, right) {
+    const [a, b] = left.endedAt === right.endedAt ? [left.timerId, right.timerId] : [left.endedAt, right.endedAt];
+    return a < b ? -1 : Number(a > b);
   }
 
   /**

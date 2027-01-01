@@ -658,6 +658,7 @@
 
     installEventLogProjection(cutover, entry, sealed, user) {
       this.state.eventLogCutover = cutover ?? null;
+      this.state.silentBreakId = entry?.silentBreakId ?? null;
       if (!cutover?.active || !entry?.state || typeof this.syncStorage.callCore !== "function" || !eventLogExchange?.projectToSnapshot) {
         this.state.eventLogLastSeq = 0;
         this.state.eventLogLogEpoch = 1;
