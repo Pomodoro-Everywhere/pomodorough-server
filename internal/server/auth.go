@@ -852,9 +852,12 @@ func (s *Server) internalError(w http.ResponseWriter, r *http.Request, operation
 }
 
 func (s *Server) internalAPIError(w http.ResponseWriter, r *http.Request, operation string, err error) {
-	if errors.Is(err, store.ErrUpgradeRequired) || errors.Is(err, store.ErrSplitHistory) {
-		writeAPIError(w, r, http.StatusConflict, err.Error())
-		return
+	// Clients compare this text exactly, so the store's wrapping context must not reach it.
+	for _, conflict := range []error{store.ErrUpgradeRequired, store.ErrSplitHistory} {
+		if errors.Is(err, conflict) {
+			writeAPIError(w, r, http.StatusConflict, conflict.Error())
+			return
+		}
 	}
 	recordRequestFailure(s.logger, s.metrics, r, operation, err, slog.LevelError)
 	echoIdempotencyKey(w, r)
