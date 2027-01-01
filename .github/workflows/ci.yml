@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Pomodoro-Everywhere/pomodorough-core
-          ref: 6a7531555005fe49645ac6c2908491a460491a13
+          ref: b52d283a522e3b9699dd566e1f4617c35e608bea
           path: shared-core
           persist-credentials: false
       - name: Restore Rust toolchain and cargo cache
@@ -53,14 +53,14 @@ jobs:
             "$rebuilt"
           python3 shared-core/scripts/verify_wasm_artifact.py \
             internal/sharedcore/pomodorough_core.wasm \
-            --sha256 c3aee611965e9c50f8827b01eee8283d632555ad0d81a48bfbf6692493b0caed
+            --sha256 a003fe6d5c914a04d7c427d8f2e006cbd2595b3c4448b6f3696bd258d4b72d67
           python3 scripts/verify_shared_core_provenance.py \
-            --sha256 c3aee611965e9c50f8827b01eee8283d632555ad0d81a48bfbf6692493b0caed \
+            --sha256 a003fe6d5c914a04d7c427d8f2e006cbd2595b3c4448b6f3696bd258d4b72d67 \
             "$rebuilt" \
             internal/sharedcore/pomodorough_core.wasm \
             web/pomodorough_core.wasm
           cmp internal/sharedcore/pomodorough_core.wasm web/pomodorough_core.wasm
-          test "$(cat internal/sharedcore/CORE_COMMIT)" = "6a7531555005fe49645ac6c2908491a460491a13"
+          test "$(cat internal/sharedcore/CORE_COMMIT)" = "b52d283a522e3b9699dd566e1f4617c35e608bea"
           (cd internal/sharedcore && sha256sum --check pomodorough_core.wasm.sha256)
       # Core ships package-server Go overlay tests under shared-core/scripts.
       # They run through a Go test overlay with PWA fixture drivers, which
