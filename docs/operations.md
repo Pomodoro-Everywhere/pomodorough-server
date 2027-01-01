@@ -137,7 +137,11 @@ provider is off until it is configured. Devices still sync when they open.
 
 - Create a VAPID key with
   `openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem`. Keep it:
-  after a new key a browser gets no notification until the app is opened there.
+  after a new key a browser gets no notification until the app is reloaded there.
+- The VAPID key alone subscribes no browser. Each user signs in, turns on alerts
+  in the app and allows notifications in the browser.
+- The server reads the variables and key files only at startup. After you set or
+  rotate them, run `systemctl restart pomodorough.service` on each instance.
 - A malformed key logs `push credential unusable` at startup and turns that
   provider's credentials off. A key file that cannot be read is treated as not
   set and logs nothing, so check the file permissions of the service user.
