@@ -107,6 +107,7 @@ Default and optional values are documented in
 | `TRUSTED_PROXY_CIDRS` | No | Empty | Comma-separated proxy networks allowed to supply `X-Forwarded-For` |
 | `TRUSTED_PROXY_HOPS` | With trusted CIDRs | Empty | Exact proxy count between client and server, including direct peer |
 | `HISTORY_SEAL_DAYS` | No | `0` (off) | Move finished sessions older than this many days (30–3650) out of the synced snapshot; see [History sealing](docs/operations.md#history-sealing) before you set it |
+| `POMODOROUGH_APNS_*`, `POMODOROUGH_FCM_*`, `POMODOROUGH_VAPID_*` | No | Empty (disabled) | Push credentials that wake other devices; see [Push wake](docs/operations.md#push-wake) |
 | `SENTRY_DSN` | No | Empty (disabled) | Backend error monitoring DSN, initialized at startup in `cmd/pomodorough` |
 | `SENTRY_DSN_WEB` | No | Empty (disabled) | Browser error monitoring + Session Replay DSN, server-rendered into the `sentry-dsn` meta tag of `index.html`/`app.html` |
 

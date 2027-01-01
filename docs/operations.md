@@ -123,6 +123,26 @@ and a device downloads each segment once from
 - `sha256` identifies a segment. It covers the field order of the shared Core,
   so verify a body with `eventLog.projectSegments.v1`, not by hashing the JSON.
 
+## Push wake
+
+After a sync the server can wake the account's other phones and tablets in the
+background. Browsers get a notification only when a focus or a break ends. Each
+provider is off until it is configured. Devices still sync when they open.
+
+| Provider | Variables |
+| --- | --- |
+| iPhone and iPad (APNs) | `POMODOROUGH_APNS_ENDPOINT=https://api.push.apple.com`, `POMODOROUGH_APNS_SANDBOX_ENDPOINT=https://api.sandbox.push.apple.com` for development builds, `POMODOROUGH_APNS_TOPIC=me.egigoka.pomodorough`, `POMODOROUGH_APNS_KEY_ID`, `POMODOROUGH_APNS_TEAM_ID`, and the `.p8` key in `POMODOROUGH_APNS_KEY_PATH` or `POMODOROUGH_APNS_KEY_PEM` |
+| Android (FCM) | `POMODOROUGH_FCM_ENDPOINT=https://fcm.googleapis.com/v1/projects/<project-id>/messages:send`, and the service account JSON in `POMODOROUGH_FCM_SERVICE_ACCOUNT_PATH` or `POMODOROUGH_FCM_SERVICE_ACCOUNT_JSON` |
+| Browsers (Web Push) | `POMODOROUGH_VAPID_SUBJECT` (`mailto:` or `https://`), and a P-256 private key as PEM or unpadded base64url in `POMODOROUGH_VAPID_PRIVATE_KEY` or `POMODOROUGH_VAPID_PRIVATE_KEY_PATH` |
+
+- Create a VAPID key with
+  `openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem`. Keep it:
+  after a new key a browser gets no notification until the app is opened there.
+- A malformed key logs `push credential unusable` at startup and turns that
+  provider's credentials off. A key file that cannot be read is treated as not
+  set and logs nothing, so check the file permissions of the service user.
+- Keep the keys out of `DATA_DIR`, so that backups do not contain them.
+
 ## Backups
 
 Treat `DELETION_LEDGER_DIR` and `DATA_DIR` as one recovery unit. The deletion
