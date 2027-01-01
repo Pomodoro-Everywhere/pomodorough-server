@@ -100,6 +100,26 @@ system, filesystem, and storage device honoring sync requests. Automated
 recovery tests use abrupt process termination and reopen the WAL-backed database;
 they verify process-kill recovery, not a true host power cut.
 
+## History sealing
+
+Every full sync sends the account snapshot, which keeps all finished sessions by
+default. `HISTORY_SEAL_DAYS` moves old sessions into immutable monthly segments
+in the `sync_history_segments` table. The snapshot then holds only references,
+and a device downloads each segment once from
+`GET /api/v2/sync/segments/{segmentId}`.
+
+- `0` or an empty value turns sealing off. Other values must be from 30 to 3650.
+- Compaction seals whole UTC months. The cutoff is the start of the month that
+  lies `HISTORY_SEAL_DAYS` back.
+- Turn it on only after every client runs a version that loads segments. Older
+  clients show only the history that is still in the snapshot.
+- Turning it off stops further sealing. Sealed months stay in their segments.
+- An event that changes a sealed session is folded in during compaction. If a
+  referenced segment is missing, the event stays in the log and the server logs
+  `compaction without sealed history; late events stay in the log`.
+- `sha256` identifies a segment. It covers the field order of the shared Core,
+  so verify a body with `eventLog.projectSegments.v1`, not by hashing the JSON.
+
 ## Backups
 
 Treat `DELETION_LEDGER_DIR` and `DATA_DIR` as one recovery unit. The deletion

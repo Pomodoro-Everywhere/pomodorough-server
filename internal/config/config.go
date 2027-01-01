@@ -38,6 +38,7 @@ type Config struct {
 	SentryEnvironment       string
 	TrustedProxyCIDRs       []netip.Prefix
 	TrustedProxyHops        int
+	HistorySealDays         int
 }
 
 func Load() (Config, error) {
@@ -72,6 +73,9 @@ func Load() (Config, error) {
 	}
 	cfg.TrustedProxyCIDRs = trustedCIDRs
 	cfg.TrustedProxyHops = trustedHops
+	if cfg.HistorySealDays, err = historySealDays(); err != nil {
+		return Config{}, err
+	}
 	cfg.GoogleNativeClientIDs, cfg.GoogleNativeClientIDSet = nativeClientIDs()
 	return cfg, nil
 }
@@ -114,6 +118,20 @@ func trustedProxySettings() ([]netip.Prefix, int, error) {
 		return nil, 0, err
 	}
 	return cidrs, hops, nil
+}
+
+// historySealDays is the age at which finished history leaves the sync snapshot.
+// The minimum matches the 30 days that compaction waits for an offline device.
+func historySealDays() (int, error) {
+	raw := strings.TrimSpace(os.Getenv("HISTORY_SEAL_DAYS"))
+	if raw == "" || raw == "0" {
+		return 0, nil
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days < 30 || days > 3650 {
+		return 0, errors.New("HISTORY_SEAL_DAYS must be 0 or an integer from 30 to 3650")
+	}
+	return days, nil
 }
 
 func parseTrustedProxyCIDRs(raw string) ([]netip.Prefix, error) {

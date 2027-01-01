@@ -32,9 +32,9 @@ type accountWorker struct {
 	wg      sync.WaitGroup
 }
 
-func newCompactionWorker(userStore *store.Store, logger *slog.Logger) *accountWorker {
+func newCompactionWorker(userStore *store.Store, historySealDays int, logger *slog.Logger) *accountWorker {
 	return newAccountWorker("compaction", 30*time.Second, logger, func(ctx context.Context, userID string, generation int64, now time.Time) error {
-		_, err := userStore.CompactSyncV2DefaultForGeneration(ctx, userID, generation, now)
+		_, err := userStore.CompactSyncV2DefaultForGeneration(ctx, userID, generation, now, historySealDays)
 		return err
 	})
 }

@@ -1,35 +1,64 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"pomodorough/internal/authn"
+	"pomodorough/internal/sharedcore"
 	"pomodorough/internal/store"
 )
 
+// makeTestHistorySegment lets Core seal one session, because Core verifies every stored segment.
+// The second session stays in the snapshot as the current one.
 func makeTestHistorySegment(t *testing.T, month string) store.SyncV2EmittedSegment {
 	t.Helper()
-	body := json.RawMessage(`{"version":1,"month":"` + month + `","sessions":[{"timerId":"tm-1","phase":"focus","status":"completed","plannedDurationMs":1500000,"startedAtMs":1735689600000,"endedAtMs":1735691100000,"elapsedMs":1500000}]}`)
-	sum := sha256.Sum256(body)
-	digest := hex.EncodeToString(sum[:])
-	return store.SyncV2EmittedSegment{
-		SyncV2HistorySegmentRef: store.SyncV2HistorySegmentRef{
-			SegmentID:    month + ":" + digest[:16],
-			Month:        month,
-			SHA256:       digest,
-			SessionCount: 1,
-			MinEndedAtMs: 1735691100000,
-			MaxEndedAtMs: 1735691100000,
-		},
-		Segment: body,
+	start, err := time.Parse("2006-01", month)
+	if err != nil {
+		t.Fatalf("parse month: %v", err)
 	}
+	event := func(seq int64, at time.Time, action string) map[string]any {
+		return map[string]any{
+			"id": fmt.Sprintf("seal-%d", seq), "deviceId": "seal-device", "originSeq": seq, "seq": seq,
+			"atMs": at.UnixMilli(), "action": json.RawMessage(action),
+		}
+	}
+	payload, err := json.Marshal(map[string]any{
+		"events": []any{
+			event(1, start.Add(time.Hour), `{"type":"timer.start","timerId":"tm-1","phase":"focus","plannedDurationMs":1500000}`),
+			event(2, start.Add(time.Hour+25*time.Minute), `{"type":"timer.finish","timerId":"tm-1"}`),
+			event(3, start.AddDate(0, 1, 1), `{"type":"timer.start","timerId":"tm-current","phase":"focus","plannedDurationMs":1500000}`),
+		},
+		"compactedUpToSeq": 3, "nowMs": start.AddDate(0, 2, 0).UnixMilli(),
+		"sealHistoryBeforeMs": start.AddDate(0, 1, 0).UnixMilli(),
+	})
+	if err != nil {
+		t.Fatalf("encode compaction: %v", err)
+	}
+	core, err := sharedcore.Default(t.Context())
+	if err != nil {
+		t.Fatalf("shared core: %v", err)
+	}
+	output, err := core.Call(t.Context(), "eventLog.compact.v1", payload)
+	if err != nil {
+		t.Fatalf("seal session: %v", err)
+	}
+	var sealed struct {
+		Value struct {
+			EmittedSegments []store.SyncV2EmittedSegment `json:"emittedSegments"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(output, &sealed); err != nil || len(sealed.Value.EmittedSegments) != 1 {
+		t.Fatalf("sealed segments: err=%v output=%s", err, output)
+	}
+	return sealed.Value.EmittedSegments[0]
 }
 
 func TestSyncV2SegmentsEndpointsAndCompactedSeq(t *testing.T) {
@@ -44,11 +73,11 @@ func TestSyncV2SegmentsEndpointsAndCompactedSeq(t *testing.T) {
 
 	// Tampered digest fails closed.
 	badSeg := seg
-	badSeg.Segment = json.RawMessage(`{"version":1,"month":"2025-01","sessions":[]}`)
+	badSeg.Segment = bytes.ReplaceAll(seg.Segment, []byte(`"tm-1"`), []byte(`"tm-2"`))
 	if err := fixture.application.store.PutSyncV2HistorySegmentsForGeneration(
 		ctx, fixture.userID, 1, []store.SyncV2EmittedSegment{badSeg},
-	); err == nil {
-		t.Fatal("expected digest mismatch error for tampered segment")
+	); !errors.Is(err, store.ErrInvalidHistorySegment) {
+		t.Fatalf("expected digest mismatch error for tampered segment, got %v", err)
 	}
 
 	// List segments returns metadata ref.

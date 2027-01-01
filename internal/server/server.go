@@ -86,7 +86,7 @@ func New(cfg config.Config, userStore *store.Store, logger *slog.Logger) (*Serve
 		readinessTimeout:        readinessCheckTimeout,
 		logger:                  logger,
 		hub:                     newRevisionHub(),
-		compaction:              newCompactionWorker(userStore, logger),
+		compaction:              newCompactionWorker(userStore, cfg.HistorySealDays, logger),
 		fingerprints:            newFingerprintWorker(userStore, logger),
 		streamKeepaliveInterval: 20 * time.Second,
 		authIPLimiter:           newWindowRateLimiter(30, time.Minute),

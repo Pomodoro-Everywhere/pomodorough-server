@@ -2,12 +2,12 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 var (
@@ -26,7 +26,9 @@ type SyncV2HistorySegmentRef struct {
 
 type SyncV2EmittedSegment struct {
 	SyncV2HistorySegmentRef
-	Segment json.RawMessage `json:"segment"`
+	// The snapshot keeps this digest in its segment reference, so it has no column here.
+	TimerKeysSHA256 string          `json:"timerKeysSha256"`
+	Segment         json.RawMessage `json:"segment"`
 }
 
 type SyncV2HistorySegmentRecord struct {
@@ -57,18 +59,44 @@ func validateEmittedSegment(seg SyncV2EmittedSegment) error {
 	if seg.SessionCount < 1 || seg.MinEndedAtMs < 1 || seg.MaxEndedAtMs < seg.MinEndedAtMs || seg.MaxEndedAtMs > MaxSafeRevision {
 		return fmt.Errorf("%w: invalid metadata", ErrInvalidHistorySegment)
 	}
-	sum := sha256.Sum256(seg.Segment)
-	if hex.EncodeToString(sum[:]) != seg.SHA256 {
-		return fmt.Errorf("%w: digest does not match body", ErrInvalidHistorySegment)
+	return nil
+}
+
+// verifySyncV2Segments lets Core compare the bodies with their digests. Core hashes its own
+// field order, so a hash of the JSON bytes does not equal sha256.
+func verifySyncV2Segments(ctx context.Context, segments []SyncV2EmittedSegment) error {
+	type coreRef struct {
+		SyncV2HistorySegmentRef
+		TimerKeysSHA256 string `json:"timerKeysSha256"`
+	}
+	refs := make([]coreRef, 0, len(segments))
+	bodies := make([]json.RawMessage, 0, len(segments))
+	for _, seg := range segments {
+		if err := validateEmittedSegment(seg); err != nil {
+			return err
+		}
+		refs = append(refs, coreRef{seg.SyncV2HistorySegmentRef, seg.TimerKeysSHA256})
+		bodies = append(bodies, seg.Segment)
+	}
+	var verified struct {
+		History      json.RawMessage `json:"history"`
+		VerifiedRefs json.RawMessage `json:"verifiedRefs"`
+	}
+	payload := map[string]any{"segments": bodies, "expectedRefs": refs}
+	if err := callAccountSharedCore(ctx, "eventLog.projectSegments.v1", payload, &verified); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidHistorySegment, err)
 	}
 	return nil
 }
 
 func persistSyncV2SegmentsTx(ctx context.Context, tx *sql.Tx, segments []SyncV2EmittedSegment) error {
+	if len(segments) == 0 {
+		return nil
+	}
+	if err := verifySyncV2Segments(ctx, segments); err != nil {
+		return err
+	}
 	for _, seg := range segments {
-		if err := validateEmittedSegment(seg); err != nil {
-			return err
-		}
 		if _, err := tx.ExecContext(
 			ctx,
 			`INSERT OR IGNORE INTO sync_history_segments(
@@ -81,6 +109,33 @@ func persistSyncV2SegmentsTx(ctx context.Context, tx *sql.Tx, segments []SyncV2E
 		}
 	}
 	return nil
+}
+
+func referencedSyncV2SegmentIDs(snapshot json.RawMessage) ([]string, error) {
+	if len(snapshot) == 0 {
+		return nil, nil
+	}
+	var sealed struct {
+		HistorySegments map[string]json.RawMessage `json:"historySegments"`
+	}
+	if err := json.Unmarshal(snapshot, &sealed); err != nil {
+		return nil, fmt.Errorf("decode snapshot segment references: %w", err)
+	}
+	return slices.Sorted(maps.Keys(sealed.HistorySegments)), nil
+}
+
+func loadSyncV2SegmentBodiesTx(ctx context.Context, tx *sql.Tx, segmentIDs []string) ([]json.RawMessage, error) {
+	bodies := make([]json.RawMessage, 0, len(segmentIDs))
+	for _, segmentID := range segmentIDs {
+		var body string
+		if err := tx.QueryRowContext(
+			ctx, `SELECT body_json FROM sync_history_segments WHERE segment_id = ?`, segmentID,
+		).Scan(&body); err != nil {
+			return nil, fmt.Errorf("load history segment %s: %w", segmentID, err)
+		}
+		bodies = append(bodies, json.RawMessage(body))
+	}
+	return bodies, nil
 }
 
 func (s *Store) PutSyncV2HistorySegmentsForGeneration(
