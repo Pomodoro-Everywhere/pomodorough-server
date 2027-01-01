@@ -411,6 +411,7 @@
         this.connection.requestResult(metaStore.get("workspaceObservation")),
         this.connection.requestResult(metaStore.get("completionState")),
         this.connection.requestResult(metaStore.get("eventLog")),
+        this.connection.requestResult(metaStore.get("eventLogSegments")),
         this.connection.requestResult(metaStore.get("eventLogCutover"))
       ]);
       const names = [
@@ -418,7 +419,7 @@
         "bootstrapResolution", "pending", "pendingTaskOperations", "pendingDurationOperations",
         "pendingAutoStartOperations", "pendingSelectedTaskOperations",
         "deliveryProof", "canonicalHead", "projectionPending", "outgoingSync", "timerDependencies", "workspaceObservation", "completionState",
-        "eventLog", "eventLogCutover"
+        "eventLog", "eventLogSegments", "eventLogCutover"
       ];
       return Object.fromEntries(names.map((name, index) => [name, values[index]]));
     }
@@ -465,7 +466,8 @@
       if (settings?.value) this.state.selectedPhase = this.use.phaseConfig()[settings.value.selectedPhase]
         ? settings.value.selectedPhase : "focus";
       this.restoreLocalSnapshot(snapshot?.value);
-      this.installEventLogProjection(records.eventLogCutover?.value, records.eventLog?.value, snapshot?.value?.user || null);
+      this.installEventLogProjection(records.eventLogCutover?.value, records.eventLog?.value,
+        records.eventLogSegments?.value, snapshot?.value?.user || null);
       const highest = this.state.pending.reduce(
         (value, command) => Math.max(value, Number(command.deviceSequence) || 0), 0
       );
@@ -649,11 +651,12 @@
       this.state.completionState = syncState.completionState ?? null;
       if (syncState.settings) this.state.selectedPhase = syncState.settings.selectedPhase;
       if (syncState.deviceSequence != null) this.state.deviceSequence = syncState.deviceSequence;
-      this.installEventLogProjection(syncState.eventLogCutover, syncState.eventLog, snapshot.user || this.state.user);
+      this.installEventLogProjection(syncState.eventLogCutover, syncState.eventLog,
+        syncState.eventLogSegments, snapshot.user || this.state.user);
       this.use.rebuildOptimisticState();
     }
 
-    installEventLogProjection(cutover, entry, user) {
+    installEventLogProjection(cutover, entry, sealed, user) {
       this.state.eventLogCutover = cutover ?? null;
       if (!cutover?.active || !entry?.state || typeof this.syncStorage.callCore !== "function" || !eventLogExchange?.projectToSnapshot) {
         this.state.eventLogLastSeq = 0;
@@ -665,7 +668,7 @@
       if (ownerId && entry.ownerId && entry.ownerId !== ownerId) return;
       const projected = eventLogExchange.projectToSnapshot(
         (operation, input) => this.syncStorage.callCore(operation, input),
-        entry, this.use.trustedNow(), user || null
+        entry, this.use.trustedNow(), user || null, this.syncStorage.ownedSegments(sealed, entry.ownerId)
       );
       this.state.baseDurationsMs = this.use.clone(projected.snapshot.durationsMs);
       this.state.durationsMs = this.use.clone(this.state.baseDurationsMs);

@@ -50,7 +50,7 @@
       "selectedPhaseAfterCommandAcknowledgements", "snapshotValue", "settingsValue", "tabId",
       "reloadPersistedState", "database", "setInFlightDurationOperationIds", "stopCompletionAlert",
       "closeRevisionStream", "openRevisionStream", "quarantineOwnerState", "render", "renderSyncStatus", "tr",
-      "postMutation", "redirectToLogin", "queueSessionRevalidation", "restoreSessionAndSync",
+      "postMutation", "fetchHistorySegment", "redirectToLogin", "queueSessionRevalidation", "restoreSessionAndSync",
       "settleDeferredSession", "compareDurationOperations", "rebuildOptimisticState"
     ],
     provides: [
@@ -496,7 +496,9 @@
       do {
         context.assertCurrent();
         const includeFingerprint = (this.state.eventLogPendingCount || 0) === 0;
-        result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision, { includeFingerprint });
+        result = await eventLogExchange.exchangePage(this.use.database(), context, this.use.postMutation, callCore, revision, {
+          includeFingerprint, fetchSegment: (segmentId) => this.use.fetchHistorySegment(segmentId, context)
+        });
         context.assertCurrent();
         await this.calibrateEventLogClock(result, context);
         revision = undefined;

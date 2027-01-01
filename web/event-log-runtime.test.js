@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const nodeCrypto = require("node:crypto");
-const { indexedDB, IDBKeyRange } = require("fake-indexeddb");
+const { indexedDB, IDBKeyRange, IDBObjectStore } = require("fake-indexeddb");
 
 const { SharedCore } = require("./shared-core.js");
 const incarnationFixture = require("./test/incarnation-fixture.js");
@@ -18,6 +18,7 @@ const syncCore = require("./sync-core.js");
 const syncStorage = require("./sync-storage.js");
 const eventLogExchange = require("./event-log-exchange.js");
 const taskPlanning = require("./task-planning.js");
+const { sealedHistory } = require("./test/sealed-history-fixture.js");
 
 function requestResult(request) {
   return new Promise((resolve, reject) => {
@@ -678,13 +679,13 @@ test("bootstrap 409 sync v2 required adopts cleanly on empty workspace and rejec
 
 const FOCUS_MS = 60_000;
 
-/** A signed-in client on Sync v2 whose own one-minute focus runs, with automatic breaks. */
-async function startOwnFocus(t) {
+/** A signed-in client whose server requires Sync v2. `answer` adds the fields of one sync page. */
+async function startSyncV2Client(t, now, answer) {
   await deleteTestDb();
   t.after(deleteTestDb);
-  t.mock.timers.enable({ apis: ["Date"], now: 1_766_728_900_000 });
+  t.mock.timers.enable({ apis: ["Date"], now });
   const user = incarnationFixture.accountUser("user-own-focus");
-  const { state, host, runtime } = await buildRuntime({ openedStreams: [] });
+  const { core, state, host, runtime } = await buildRuntime({ openedStreams: [] });
   const startedAt = Date.now();
   host.performance = { now: () => 1000 + Date.now() - startedAt };
   const db = await runtime.call("openDatabase");
@@ -697,22 +698,34 @@ async function startOwnFocus(t) {
     ready: true, authenticated: true, sessionIdentityValidated: true, bootstrapBlocked: false,
     bootstrapGatePersisted: false, csrfToken: "csrf-1", user, localOwnerId: syncCore.accountOwnerId(user)
   });
-  let serverSeq = 0;
   host.fetch = async (url, init) => {
-    const body = JSON.parse(init?.body || "{}");
     if (url === "/api/v1/sync") {
       return { ok: false, status: 409, headers: new Headers(), json: async () => ({ error: "sync v2 required" }) };
     }
-    const events = (body.push || []).map((event) => ({ ...event, seq: serverSeq += 1 }));
+    const body = JSON.parse(init.body);
     return {
       ok: true, status: 200, headers: new Headers(),
       json: async () => ({
-        accountIncarnation: user.accountIncarnation, logEpoch: 1, baseSeq: body.afterSeq, headSeq: serverSeq,
-        serverTimeMs: Date.now(), hasMore: false, reset: false,
-        acks: events.map(({ id, seq }) => ({ id, status: "accepted", seq })), events
+        accountIncarnation: user.accountIncarnation, logEpoch: 1, baseSeq: body.afterSeq,
+        serverTimeMs: Date.now(), hasMore: false, reset: false, ...answer(body)
       })
     };
   };
+  t.after(() => runtime.call("database").close());
+  return { core, state, host, runtime };
+}
+
+/** Accepts pushed events after `headSeq`. */
+function acceptPushes(headSeq = 0) {
+  return (body) => {
+    const events = (body.push || []).map((event) => ({ ...event, seq: headSeq += 1 }));
+    return { headSeq, acks: events.map(({ id, seq }) => ({ id, status: "accepted", seq })), events };
+  };
+}
+
+/** A signed-in client on Sync v2 whose own one-minute focus runs, with automatic breaks. */
+async function startOwnFocus(t) {
+  const { state, runtime } = await startSyncV2Client(t, 1_766_728_900_000, acceptPushes());
   await runtime.call("syncNow", true);
   const context = () => runtime.call("captureAccountContext");
   const change = (intent) => runtime.call("persistWorkspaceIntent", intent, { preference: true, context: context() });
@@ -722,7 +735,6 @@ async function startOwnFocus(t) {
   await runtime.call("syncNow", true);
   assert.equal(state.timer.status, "running");
   assert.equal(state.eventLogPendingCount, 0);
-  t.after(() => runtime.call("database").close());
   return {
     state, runtime, change,
     finish: () => runtime.call("persistWorkspaceCompletion", "automaticFinishCommit", state.timer, context())
@@ -809,4 +821,89 @@ for (const active of [false, true]) test(`a task board load that began before th
     taskPlanning.update(client, context, (value) => { value.order = []; }),
     /Workspace switched to the event log|Event log cutover incomplete/
   );
+});
+
+/** A client whose first pull gets a snapshot with sealed months. `reply` answers each segment read. */
+async function startSealedClient(t, reply = (body) => new Response(body)) {
+  const sealed = sealedHistory((operation, input) => loadWasmCore().call(operation, input));
+  const accept = acceptPushes(sealed.headSeq);
+  const pulls = [];
+  const client = await startSyncV2Client(t, sealed.nowMs + 1000, (body) => {
+    pulls.push(body.afterSeq);
+    const page = accept(body);
+    return body.afterSeq < sealed.headSeq ? { ...page, baseSeq: sealed.headSeq, snapshot: sealed.snapshot } : page;
+  });
+  const reads = [];
+  const sync = client.host.fetch;
+  client.host.fetch = async (url, init) => {
+    const [, id] = url.match(/^\/api\/v2\/sync\/segments\/(.+)$/) ?? [];
+    if (!id) return sync(url, init);
+    reads.push(decodeURIComponent(id));
+    return reply(sealed.segments[decodeURIComponent(id)], reads.length);
+  };
+  return { ...client, sealed, pulls, reads };
+}
+
+const SEALED_TIMERS = ["sealed-timer-1", "sealed-timer-2", "sealed-timer-3", "sealed-timer-4"];
+const historyTimers = ({ history }) => history.map((row) => row.timerId).sort();
+
+test("a sealed history is downloaded once and stays complete offline", async (t) => {
+  const { state, host, runtime, sealed, reads } = await startSealedClient(t);
+  const put = t.mock.method(IDBObjectStore.prototype, "put");
+  await runtime.call("syncNow", true);
+  assert.deepEqual(historyTimers(state), SEALED_TIMERS);
+  assert.deepEqual(reads.toSorted(), Object.keys(sealed.segments).sort());
+
+  await runtime.call("syncNow", true);
+  host.fetch = async () => { throw new TypeError("offline"); };
+  const context = runtime.call("captureAccountContext");
+  await runtime.call("persistWorkspaceIntent", { kind: "upsertTask", title: "Written offline" }, { preference: true, context });
+  assert.deepEqual(historyTimers(state), SEALED_TIMERS);
+  assert.equal(reads.length, 2);
+  const meta = runtime.call("database").transaction(["meta"]).objectStore("meta");
+  assert.deepEqual(historyTimers((await requestResult(meta.get("snapshot"))).value), SEALED_TIMERS);
+  assert.equal(put.mock.calls.filter(({ arguments: [row] }) => row?.key === "eventLogSegments").length, 1);
+
+  const restarted = await buildRuntime({ openedStreams: [] });
+  await restarted.runtime.call("loadLocalState");
+  t.after(() => restarted.runtime.call("database").close());
+  if (restarted.state.quarantinedLocal) restarted.runtime.call("restoreOwnerState", restarted.state.quarantinedLocal);
+  assert.deepEqual(historyTimers(restarted.state), SEALED_TIMERS);
+});
+
+for (const [name, reply] of [
+  ["missing", () => new Response("{}", { status: 404 })],
+  ["altered", (body) => new Response(body.replace("sealed-timer-", "forged-timer-"))]
+]) test(`a page is not applied while a sealed month is ${name}`, async (t) => {
+  const { state, runtime, pulls } = await startSealedClient(t, (body, read) => (
+    read === 1 ? reply(body) : new Response(body)
+  ));
+  await runtime.call("syncNow", true);
+  assert.deepEqual(historyTimers(state), []);
+  assert.equal(state.eventLogLastSeq ?? 0, 0);
+
+  await runtime.call("syncNow", true);
+  assert.deepEqual(historyTimers(state), SEALED_TIMERS);
+  assert.deepEqual(pulls.slice(0, 2), [0, 0]);
+});
+
+test("one account never reads the sealed months of another", () => {
+  const stored = { ownerId: "one", segments: { "2025-01:0000000000000000": "{}" } };
+  assert.deepEqual(syncStorage.ownedSegments(stored, "one"), stored.segments);
+  assert.deepEqual(syncStorage.ownedSegments(stored, "two"), {});
+  assert.deepEqual(syncStorage.ownedSegments(undefined, "one"), {});
+});
+
+test("a sealed snapshot stored by an older client gets its months with the next sync", async (t) => {
+  const { state, runtime, reads } = await startSealedClient(t);
+  await runtime.call("syncNow", true);
+  const transaction = runtime.call("database").transaction(["meta"], "readwrite");
+  transaction.objectStore("meta").delete("eventLogSegments");
+  await transactionDone(transaction);
+
+  await runtime.call("reloadPersistedState");
+  assert.deepEqual(historyTimers(state), ["sealed-timer-4"]);
+  await runtime.call("syncNow", true);
+  assert.deepEqual(historyTimers(state), SEALED_TIMERS);
+  assert.equal(reads.length, 4);
 });

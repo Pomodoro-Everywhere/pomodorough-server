@@ -125,7 +125,7 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(appSource, /\/sync-core\.js\?v=33/);
   assert.match(workerSource, /\/sync-core\.js\?v=33/);
   for (const source of [appSource, workerSource]) {
-    assert.match(source, /\/workspace-transaction\.js\?v=6"/);
+    assert.match(source, /\/workspace-transaction\.js\?v=7"/);
     assert.match(source, /\/sync-storage\.js\?v=49"/);
     assert.match(source, /\/event-log-sync\.js\?v=5"/);
     assert.match(source, /\/event-log-exchange\.js\?v=20"/);
@@ -135,7 +135,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
   const scriptVersions = {
-    "app-state.js": 18, "app-storage.js": 19, "app-actions.js": 18, "task-planning.js": 6, "app-sync.js": 16,
+    "app-state.js": 18, "app-storage.js": 20, "app-actions.js": 18, "task-planning.js": 6, "app-sync.js": 17,
     "app-bootstrap.js": 10, "app-session.js": 20, "history-view.js": 5, "timer-preferences.js": 3, "dial-face.js": 2, "typed-start.js": 6, "today-view.js": 1, "mountains-view.js": 4, "app-view.js": 49
   };
   for (const file of applicationScriptFiles.filter((file) => file !== "app.js")) {
