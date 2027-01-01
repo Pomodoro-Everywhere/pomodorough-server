@@ -264,16 +264,24 @@
     return entry;
   }
 
+  function showBoard(state, board, ownerId, edited) {
+    const shown = state.taskPlanning;
+    // In Sync v2 the event log owns the board, so a late load must not replace the one already shown.
+    const keepShown = !edited && Boolean(state.eventLogCutover?.active);
+    if (shown?.ownerId !== ownerId || (!keepShown && shown.version <= board.version)) state.taskPlanning = board;
+  }
+
   // The same transaction guards both account incarnation and the outbox.
   // Never persist an in-memory board over a newer edit from another tab.
   async function update(client, context, mutate) {
     const { state, syncStorage, use, host } = client;
     const ownerId = context.ownerId ?? null;
-    const allowEventLog = Boolean(state.eventLogCutover?.active);
+    // A load edits nothing, so it may finish after another step moved the workspace to Sync v2.
+    const allowEventLog = !mutate || Boolean(state.eventLogCutover?.active);
     let pendingEventCount = null;
     const board = await syncStorage.guardedMutation(use.database(), [], (transaction, outcome, abort, records) => {
       const marker = records.eventLogCutover?.value;
-      if (marker && !marker.active) { abort(new Error("Event log cutover incomplete.")); return; }
+      if (mutate && marker && !marker.active) { abort(new Error("Event log cutover incomplete.")); return; }
       const store = transaction.objectStore("meta");
       const request = store.get(KEY);
       const eventLogRequest = marker?.active ? store.get("eventLog") : null;
@@ -311,9 +319,7 @@
     }, { ...context, expectedUserId: ownerId, eventLogExchange: allowEventLog });
     context.assertCurrent();
     if (pendingEventCount !== null) state.eventLogPendingCount = pendingEventCount;
-    if (state.taskPlanning?.ownerId !== ownerId || state.taskPlanning.version <= board.version) {
-      state.taskPlanning = board;
-    }
+    showBoard(state, board, ownerId, Boolean(mutate));
     return board;
   }
 
