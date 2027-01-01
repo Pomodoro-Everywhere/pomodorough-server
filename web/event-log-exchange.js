@@ -398,7 +398,7 @@
   }
 
   function projectToSnapshot(coreCall, entry, nowMs, user = null) {
-    const projection = log.reduceState(coreCall, entry.state, nowMs);
+    const projection = log.reduceForOwner(coreCall, entry.state, nowMs);
     const edits = Object.fromEntries(
       (projection.taskCompletions || []).map((item) => [item.taskId, normalizeEditId(item)])
     );

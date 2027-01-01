@@ -126,9 +126,9 @@ test("shell entry assets use cache-busting version URLs", () => {
   assert.match(workerSource, /\/sync-core\.js\?v=33/);
   for (const source of [appSource, workerSource]) {
     assert.match(source, /\/workspace-transaction\.js\?v=6"/);
-    assert.match(source, /\/sync-storage\.js\?v=48"/);
-    assert.match(source, /\/event-log-sync\.js\?v=4"/);
-    assert.match(source, /\/event-log-exchange\.js\?v=19"/);
+    assert.match(source, /\/sync-storage\.js\?v=49"/);
+    assert.match(source, /\/event-log-sync\.js\?v=5"/);
+    assert.match(source, /\/event-log-exchange\.js\?v=20"/);
   }
   assert.match(appSource, /\/i18n\.js\?v=27/);
   for (const asset of ["/i18n.js?v=27", "/locales/en.json?v=26", "/locales/ar-XB.json?v=26"]) {
@@ -143,7 +143,7 @@ test("shell entry assets use cache-busting version URLs", () => {
     assert.match(appSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
     assert.match(workerSource, new RegExp(`"${asset.replace(/[.?]/g, "\\$&")}"`));
   }
-  assert.match(workerSource, /pomodorough-shell-v157-/);
+  assert.match(workerSource, /pomodorough-shell-v158-/);
   assert.match(workerSource, /"\/"/);
   assert.match(workerSource, /"\/index\.html"/);
   assert.match(workerSource, /"\/privacy"/);

@@ -675,3 +675,87 @@ test("bootstrap 409 sync v2 required adopts cleanly on empty workspace and rejec
     db.close();
   }
 });
+
+const FOCUS_MS = 60_000;
+
+/** A signed-in client on Sync v2 whose own one-minute focus runs, with automatic breaks. */
+async function startOwnFocus(t) {
+  await deleteTestDb();
+  t.after(deleteTestDb);
+  t.mock.timers.enable({ apis: ["Date"], now: 1_766_728_900_000 });
+  const user = incarnationFixture.accountUser("user-own-focus");
+  const { state, host, runtime } = await buildRuntime({ openedStreams: [] });
+  const startedAt = Date.now();
+  host.performance = { now: () => 1000 + Date.now() - startedAt };
+  const db = await runtime.call("openDatabase");
+  await seedV1Account(db, user, 0);
+  db.close();
+  await runtime.call("loadLocalState");
+  if (state.quarantinedLocal) runtime.call("restoreOwnerState", state.quarantinedLocal);
+  await syncStorage.clearBootstrapGate(runtime.call("database"), state.tabId);
+  Object.assign(state, {
+    ready: true, authenticated: true, sessionIdentityValidated: true, bootstrapBlocked: false,
+    bootstrapGatePersisted: false, csrfToken: "csrf-1", user, localOwnerId: syncCore.accountOwnerId(user)
+  });
+  let serverSeq = 0;
+  host.fetch = async (url, init) => {
+    const body = JSON.parse(init?.body || "{}");
+    if (url === "/api/v1/sync") {
+      return { ok: false, status: 409, headers: new Headers(), json: async () => ({ error: "sync v2 required" }) };
+    }
+    const events = (body.push || []).map((event) => ({ ...event, seq: serverSeq += 1 }));
+    return {
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({
+        accountIncarnation: user.accountIncarnation, logEpoch: 1, baseSeq: body.afterSeq, headSeq: serverSeq,
+        serverTimeMs: Date.now(), hasMore: false, reset: false,
+        acks: events.map(({ id, seq }) => ({ id, status: "accepted", seq })), events
+      })
+    };
+  };
+  await runtime.call("syncNow", true);
+  const context = () => runtime.call("captureAccountContext");
+  const change = (intent) => runtime.call("persistWorkspaceIntent", intent, { preference: true, context: context() });
+  await change({ kind: "setDuration", phase: "focus", minutes: FOCUS_MS / 60_000 });
+  await change({ kind: "setAutoStart", enabled: true });
+  await runtime.call("persistWorkspaceIntent", { kind: "start" }, { context: context() });
+  await runtime.call("syncNow", true);
+  assert.equal(state.timer.status, "running");
+  assert.equal(state.eventLogPendingCount, 0);
+  t.after(() => runtime.call("database").close());
+  return {
+    state, runtime, change,
+    finish: () => runtime.call("persistWorkspaceCompletion", "automaticFinishCommit", state.timer, context())
+  };
+}
+
+function assertAutomaticBreak(state) {
+  assert.equal(state.timer.phase, "short_break");
+  assert.equal(state.timer.status, "running");
+  assert.equal(state.history.length, 1);
+}
+
+test("an own focus that ran out starts the automatic break", async (t) => {
+  const { state, finish } = await startOwnFocus(t);
+  t.mock.timers.setTime(Date.now() + FOCUS_MS + 500);
+  await finish();
+  assertAutomaticBreak(state);
+});
+
+test("a sync after the end of an own focus leaves the end to this device", async (t) => {
+  const { state, runtime, finish } = await startOwnFocus(t);
+  t.mock.timers.setTime(Date.now() + FOCUS_MS + 500);
+  await runtime.call("syncNow", true);
+  assert.equal(state.timer.status, "running");
+  await finish();
+  assertAutomaticBreak(state);
+});
+
+test("an edit after the end of an own focus leaves the end to this device", async (t) => {
+  const { state, change, finish } = await startOwnFocus(t);
+  t.mock.timers.setTime(Date.now() + FOCUS_MS + 500);
+  await change({ kind: "upsertTask", title: "Written at the end" });
+  assert.equal(state.timer.status, "running");
+  await finish();
+  assertAutomaticBreak(state);
+});

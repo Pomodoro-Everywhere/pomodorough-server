@@ -324,3 +324,24 @@ test("web sync v2: Core engine handles clock skew restamp, unverified_compacted 
   );
   assert.ok(divOutcome.fingerprintMismatch);
 });
+
+test("only the device that started a session keeps it open after its end", () => {
+  const core = loadWasmCore();
+  const owner = eventLogSync.createEmptyState("owner");
+  const peer = eventLogSync.createEmptyState("peer");
+  const startedAt = 1_766_728_800_000;
+  const timerId = "4b4d3c5e-6f0a-4c1b-8d2e-3f4a5b6c7d8e";
+  const start = eventLogSync.recordLocalAction(owner,
+    { type: "timer.start", timerId, phase: "focus", plannedDurationMs: 60_000 }, startedAt);
+  eventLogSync.applyIrohDelta(core, peer, { events: [start] }, startedAt);
+  const afterEnd = startedAt + 90_000;
+  const status = (state) => eventLogSync.reduceForOwner(core, state, afterEnd).canonicalTimer.status;
+
+  assert.equal(status(owner), "running");
+  assert.equal(status(peer), "completed");
+
+  eventLogSync.recordLocalAction(owner, { type: "timer.finish", timerId }, afterEnd);
+  const ended = eventLogSync.reduceForOwner(core, owner, afterEnd);
+  assert.equal(ended.canonicalTimer.status, "completed");
+  assert.equal(ended.history.length, 1);
+});
