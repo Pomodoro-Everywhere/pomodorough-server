@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 )
 
 var (
@@ -109,19 +107,6 @@ func persistSyncV2SegmentsTx(ctx context.Context, tx *sql.Tx, segments []SyncV2E
 		}
 	}
 	return nil
-}
-
-func referencedSyncV2SegmentIDs(snapshot json.RawMessage) ([]string, error) {
-	if len(snapshot) == 0 {
-		return nil, nil
-	}
-	var sealed struct {
-		HistorySegments map[string]json.RawMessage `json:"historySegments"`
-	}
-	if err := json.Unmarshal(snapshot, &sealed); err != nil {
-		return nil, fmt.Errorf("decode snapshot segment references: %w", err)
-	}
-	return slices.Sorted(maps.Keys(sealed.HistorySegments)), nil
 }
 
 func loadSyncV2SegmentBodiesTx(ctx context.Context, tx *sql.Tx, segmentIDs []string) ([]json.RawMessage, error) {

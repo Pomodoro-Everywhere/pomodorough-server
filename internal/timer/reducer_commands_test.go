@@ -104,7 +104,13 @@ func (state *reductionState) applyTerminal(command Command) {
 		return
 	}
 	state.supersedeCurrent(command)
+	endedAt := command.OccurredAt
 	if command.Type == "finish" {
+		// A session that ran out before the Finish ended at its deadline.
+		autoComplete(target, command.OccurredAt)
+		if ranOutBefore(target, command.OccurredAt) {
+			endedAt = target.EndedAt
+		}
 		// A Finish ignores its own observedElapsedMs: a running session ends at
 		// the time measured to occurredAt, any other session keeps its stored
 		// elapsed time.
@@ -116,8 +122,8 @@ func (state *reductionState) applyTerminal(command Command) {
 		target.Status = "cancelled"
 		target.ElapsedAtAnchorMs = clamp(command.ObservedElapsedMs, 0, target.PlannedDurationMs)
 	}
-	target.AnchorAt = command.OccurredAt
-	target.EndedAt = command.OccurredAt
+	target.AnchorAt = endedAt
+	target.EndedAt = endedAt
 	target.LastCommandID = command.ID
 	target.TerminalCommandID = command.ID
 	target.SupersededByTimerID = ""

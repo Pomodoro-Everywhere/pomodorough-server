@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -234,6 +235,9 @@ type syncV2CompactionResult struct {
 	Snapshot            json.RawMessage        `json:"snapshot"`
 	UncompactedEventIDs []string               `json:"uncompactedEventIds"`
 	EmittedSegments     []SyncV2EmittedSegment `json:"emittedSegments"`
+	// Every segment to pass to the next call, so that Core can fold in the events
+	// that it holds back. Absent when no segment would help.
+	RequiredSegmentIDs []string `json:"historyRequiredSegmentIds"`
 }
 
 func compactSyncV2(ctx context.Context, payload map[string]any) (syncV2CompactionResult, error) {
@@ -244,42 +248,55 @@ func compactSyncV2(ctx context.Context, payload map[string]any) (syncV2Compactio
 	return out, nil
 }
 
-// compactWithSealedHistoryTx passes sealed segments only when Core holds events back,
-// because only an event that reaches into sealed history needs them.
+// compactWithSealedHistoryTx passes only the sealed segments that Core asks for, because
+// all of them together can be larger than Core accepts. A restored segment can show that
+// one more is needed, so the list grows until Core asks for nothing.
 func compactWithSealedHistoryTx(ctx context.Context, tx *sql.Tx, payload map[string]any) (syncV2CompactionResult, error) {
 	out, err := compactSyncV2(ctx, payload)
-	if err != nil || len(out.UncompactedEventIDs) == 0 {
+	if err != nil {
 		return out, err
 	}
-	snapshot, _ := payload["snapshot"].(json.RawMessage)
-	segmentIDs, err := referencedSyncV2SegmentIDs(snapshot)
-	if err != nil || len(segmentIDs) == 0 {
-		return out, err
-	}
-	segments, err := loadSyncV2SegmentBodiesTx(ctx, tx, segmentIDs)
-	if err == nil {
-		payload["segments"] = segments
-		var complete syncV2CompactionResult
-		if complete, err = retryCompactionWithSegments(ctx, payload); err == nil {
-			return complete, nil
+	restoreCtx, cancel := withoutCompactionSaveReserve(ctx)
+	defer cancel()
+	for supplied := 0; len(out.RequiredSegmentIDs) > 0; supplied = len(out.RequiredSegmentIDs) {
+		next, err := compactWithSegmentsTx(restoreCtx, tx, payload, out.RequiredSegmentIDs, supplied)
+		if err != nil {
+			// The last result is valid and keeps the held events in the log. Failing here
+			// would stop compaction for this account for good.
+			slog.WarnContext(ctx, "compaction without sealed history; late events stay in the log",
+				"held_events", len(out.UncompactedEventIDs), "segments", len(out.RequiredSegmentIDs), "error", err)
+			return out, nil
 		}
+		out = next
 	}
-	// The first result is valid and keeps the held events in the log. Failing here
-	// would stop compaction for this account for good.
-	slog.WarnContext(ctx, "compaction without sealed history; late events stay in the log",
-		"held_events", len(out.UncompactedEventIDs), "segments", len(segmentIDs), "error", err)
 	return out, nil
 }
 
-// retryCompactionWithSegments stops early enough to save the first result when a large
-// account makes the second Core call too slow.
-func retryCompactionWithSegments(ctx context.Context, payload map[string]any) (syncV2CompactionResult, error) {
-	if deadline, ok := ctx.Deadline(); ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-compactionSaveReserve))
-		defer cancel()
+func compactWithSegmentsTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	payload map[string]any,
+	segmentIDs []string,
+	supplied int,
+) (syncV2CompactionResult, error) {
+	if len(segmentIDs) <= supplied {
+		return syncV2CompactionResult{}, errors.New("core asks for the same history segments again")
 	}
+	segments, err := loadSyncV2SegmentBodiesTx(ctx, tx, segmentIDs)
+	if err != nil {
+		return syncV2CompactionResult{}, err
+	}
+	payload["segments"] = segments
 	return compactSyncV2(ctx, payload)
+}
+
+// withoutCompactionSaveReserve stops early enough to save the last result when a large
+// account makes the next Core call too slow.
+func withoutCompactionSaveReserve(ctx context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(ctx, deadline.Add(-compactionSaveReserve))
+	}
+	return ctx, func() {}
 }
 
 func selectCompactedEvents(events []SyncV2Event, uncompactedIDs []string, prevCompactedSeq int64) ([]SyncV2Event, []int64, int64) {

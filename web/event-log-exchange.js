@@ -393,8 +393,9 @@
 
   function commitAction(database, context, coreCall, action, nowMs) {
     return transact(database, context, ({ state }, records, board, segments) => {
-      const event = log.recordLocalAction(state, action, nowMs);
-      const projection = log.reduceState(coreCall, state, event.atMs, segments);
+      const event = log.recordLocalAction(state, action, nowMs, undefined, coreCall);
+      // Core can date a late break back to the end of its focus.
+      const projection = log.reduceState(coreCall, state, Math.max(nowMs, event.atMs), segments);
       const outcome = projection.outcomes[event.id];
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
       return { write: true, event, projection };

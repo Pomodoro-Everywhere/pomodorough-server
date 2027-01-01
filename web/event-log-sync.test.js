@@ -409,3 +409,95 @@ test("a late action on an archived session is judged with the archived sessions"
   assert.deepEqual(judged, reduce(unsealed));
   assert.equal(judged.history.length, 4);
 });
+
+/** A sealed log, and its reductions with every Core call recorded. */
+function recordedReductions() {
+  const core = loadWasmCore();
+  const sealed = sealedHistory(core);
+  const calls = [];
+  const recorded = (operation, input) => {
+    calls.push({ operation, months: (input.segments ?? []).map(segment => segment.month) });
+    // A test can make a segment larger than the limits without a change of its content.
+    return core(operation, { ...input, segments: input.segments?.map(({ padding: _, ...segment }) => segment) });
+  };
+  const reduce = (source, bodies, action) => {
+    const state = stateFrom(source);
+    const event = action && eventLogSync.recordLocalAction(state, action, sealed.nowMs, undefined, core);
+    const projection = eventLogSync.reduceState(recorded, state, sealed.nowMs, bodies);
+    return { history: projection.history, outcome: projection.outcomes[event?.id] };
+  };
+  const monthsOf = (operation) => calls.filter(call => call.operation === operation).map(call => call.months);
+  return { ...sealed, reduce, monthsOf };
+}
+
+test("a late action opens only the sealed months from its session on", () => {
+  const { unsealed, snapshot, segments, reduce, monthsOf } = recordedReductions();
+  const late = { type: "timer.finish", timerId: "sealed-timer-3" };
+
+  assert.deepEqual(reduce(snapshot, segments, late), reduce(unsealed, {}, late));
+  assert.deepEqual(monthsOf("eventLog.reduce.v1"), [[], ["2025-02"], []]);
+  assert.deepEqual(monthsOf("eventLog.projectSegments.v1"), [["2025-01"]]);
+});
+
+test("a late action waits while its sealed months do not fit in one request", () => {
+  const { unsealed, snapshot, segments, reduce, monthsOf } = recordedReductions();
+  const padded = Object.fromEntries(Object.entries(segments).map(([id, body]) => (
+    [id, JSON.stringify({ ...JSON.parse(body), padding: "x".repeat(16 * 1024 * 1024) })]
+  )));
+
+  const waiting = reduce(snapshot, padded, { type: "timer.finish", timerId: "sealed-timer-1" });
+  assert.deepEqual(waiting.outcome, { status: "ignored", reason: "requires archived history" });
+  assert.deepEqual(waiting.history, reduce(unsealed).history);
+  assert.deepEqual(monthsOf("eventLog.reduce.v1"), [[], []]);
+});
+
+test("sealed months that do not fit in one projection are projected in parts", () => {
+  const { unsealed, snapshot, segments, taskId, reduce, monthsOf } = recordedReductions();
+  const padded = Object.fromEntries(Object.entries(segments).map(([id, body]) => (
+    [id, body + " ".repeat(4 * 1024 * 1024)]
+  )));
+
+  // No other test uses this title, so no earlier rows are kept for it.
+  const title = "Projected in parts";
+  const rename = { type: "task.rename", taskId, newTaskId: loadWasmCore()("task.identity.v1", { title }).id, title };
+  assert.deepEqual(reduce(snapshot, padded, rename).history, reduce(unsealed, {}, rename).history);
+  assert.deepEqual(monthsOf("eventLog.projectSegments.v1"), [["2025-01"], ["2025-02"]]);
+});
+
+test("sealed rows follow a renamed task that is deleted and restored", () => {
+  const { unsealed, snapshot, segments, nowMs, taskId, reduce } = recordedReductions();
+  const core = loadWasmCore();
+  const renamedId = core("task.identity.v1", { title: "Renamed work" }).id;
+  const actions = [
+    { type: "task.rename", taskId, newTaskId: renamedId, title: "Renamed work" },
+    { type: "task.delete", taskId: renamedId },
+    { type: "task.upsert", taskId, title: "Archived work" }
+  ];
+  const compacted = (snapshotBefore, action, originSeq) => core("eventLog.compact.v1", {
+    snapshot: snapshotBefore, nowMs, compactedUpToSeq: snapshotBefore.compactedUpToSeq + 1,
+    events: [{ id: `later-${originSeq}`, deviceId: "renamer", originSeq,
+      seq: snapshotBefore.compactedUpToSeq + 1, atMs: nowMs + originSeq, action }]
+  }).snapshot;
+
+  let [sealed, complete] = [snapshot, unsealed];
+  for (const [index, action] of actions.entries()) {
+    [sealed, complete] = [compacted(sealed, action, index + 1), compacted(complete, action, index + 1)];
+    assert.deepEqual(reduce(sealed, segments).history, reduce(complete).history, action.type);
+  }
+});
+
+test("an automatic break after a late finish starts when its focus ended", () => {
+  const core = loadWasmCore();
+  const state = eventLogSync.createEmptyState("owner");
+  const startedAt = 1_766_728_800_000;
+  const openedAt = startedAt + 20 * 60_000;
+  const record = (action, atMs) => eventLogSync.recordLocalAction(state, action, atMs, undefined, core);
+  record({ type: "timer.start", timerId: "focus", phase: "focus", plannedDurationMs: 60_000 }, startedAt);
+  record({ type: "timer.finish", timerId: "focus" }, openedAt);
+  record({ type: "timer.start", timerId: "break", phase: "short_break", plannedDurationMs: 300_000, afterTimerId: "focus" }, openedAt);
+
+  const { history, canonicalTimer } = eventLogSync.reduceState(core, state, openedAt);
+  assert.equal(Date.parse(history.find(row => row.timerId === "focus").endedAt), startedAt + 60_000);
+  assert.equal(canonicalTimer.id, "break");
+  assert.equal(canonicalTimer.status, "completed");
+});

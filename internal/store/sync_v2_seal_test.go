@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +90,19 @@ func readSealTestPage(t *testing.T, s *Store, now time.Time) sealTestPage {
 		result.months = append(result.months, record.Month)
 	}
 	return result
+}
+
+func referencedSyncV2SegmentIDs(snapshot json.RawMessage) ([]string, error) {
+	if len(snapshot) == 0 {
+		return nil, nil
+	}
+	var sealed struct {
+		HistorySegments map[string]json.RawMessage `json:"historySegments"`
+	}
+	if err := json.Unmarshal(snapshot, &sealed); err != nil {
+		return nil, fmt.Errorf("decode snapshot segment references: %w", err)
+	}
+	return slices.Sorted(maps.Keys(sealed.HistorySegments)), nil
 }
 
 func (p sealTestPage) history(t *testing.T, now time.Time) any {
@@ -183,7 +199,31 @@ func TestCompactionFoldsALateEventIntoSealedHistory(t *testing.T) {
 	}
 }
 
-func TestCompactionKeepsALateEventWhenASegmentBodyIsMissing(t *testing.T) {
+func TestCompactionKeepsALateEventWhenASegmentBodyIsUnusable(t *testing.T) {
+	for name, change := range map[string]string{
+		"missing":              `DELETE FROM sync_history_segments WHERE month = '2026-01'`,
+		"too large for a call": `UPDATE sync_history_segments SET body_json = '"' || hex(zeroblob(9000000)) || '"' WHERE month = '2026-01'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if ids := logAfterLateFinish(t, 3, change); len(ids) != 5 || !strings.HasPrefix(ids[0], "late-finish") {
+				t.Fatalf("log = %v, want the late event and a tail of 4", ids)
+			}
+		})
+	}
+}
+
+// The sealed history of a long account is larger than one Core call accepts.
+func TestCompactionReadsOnlyTheSealedMonthThatALateEventNeeds(t *testing.T) {
+	const february = 72
+	ids := logAfterLateFinish(t, february, `DELETE FROM sync_history_segments WHERE month = '2026-01'`)
+	if len(ids) != 4 || strings.HasPrefix(ids[0], "late-finish") {
+		t.Fatalf("log = %v, want only a tail of 4", ids)
+	}
+}
+
+// logAfterLateFinish compacts a late event of the session at index after change ran on the sealed account.
+func logAfterLateFinish(t *testing.T, index int, change string) []string {
+	t.Helper()
 	s, now := newSealTestStore(t)
 	compactSealTestStore(t, s, now, 30)
 	db, err := s.OpenUser(context.Background(), costTestUser)
@@ -191,19 +231,16 @@ func TestCompactionKeepsALateEventWhenASegmentBodyIsMissing(t *testing.T) {
 		t.Fatalf("open account: %v", err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`DELETE FROM sync_history_segments WHERE month = '2026-01'`); err != nil {
-		t.Fatalf("remove segment body: %v", err)
+	if _, err := db.Exec(change); err != nil {
+		t.Fatalf("change segment body: %v", err)
 	}
 
 	later := now.Add(time.Hour)
-	pushSealTestEvents(t, s, "late-device", later, lateFinish(3))
+	pushSealTestEvents(t, s, "late-device", later, lateFinish(index))
 	pushSealTestEvents(t, s, "cost-device", later, finishedSessionEvents(sealTestSessions, now)...)
 	pushSealTestEvents(t, s, "cost-device", later, finishedSessionEvents(sealTestSessions+1, now.Add(30*time.Minute))...)
 	compactSealTestStore(t, s, later, 30)
-
-	if ids := sealTestLogIDs(t, db); len(ids) != 5 || !strings.HasPrefix(ids[0], "late-finish") {
-		t.Fatalf("log = %v, want the late event and a tail of 4", ids)
-	}
+	return sealTestLogIDs(t, db)
 }
 
 // A slow account must still save the compaction that leaves the late event in the log.

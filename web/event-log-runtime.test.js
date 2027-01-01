@@ -754,6 +754,18 @@ test("an own focus that ran out starts the automatic break", async (t) => {
   assertAutomaticBreak(state);
 });
 
+test("an own focus that ran out long ago ends, with its automatic break, when they ran out", async (t) => {
+  const { state, runtime, finish } = await startOwnFocus(t);
+  const endedAt = Date.parse(state.timer.anchorAt) + FOCUS_MS;
+  t.mock.timers.setTime(endedAt + 60 * 60_000);
+  await finish();
+  assert.equal(state.selectedPhase, "focus");
+  await runtime.call("syncNow", true);
+  const sessions = state.history.map((row) => [row.phase, Date.parse(row.endedAt) - endedAt]).sort();
+  assert.deepEqual(sessions, [["focus", 0], ["short_break", 1 + 5 * 60_000]]);
+  assert.notEqual(state.timer?.status, "running");
+});
+
 test("a sync after the end of an own focus leaves the end to this device", async (t) => {
   const { state, runtime, finish } = await startOwnFocus(t);
   t.mock.timers.setTime(Date.now() + FOCUS_MS + 500);

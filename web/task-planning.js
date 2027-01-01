@@ -254,8 +254,9 @@
       ? JSON.parse(JSON.stringify(savedEventLog))
       : { ownerId, state: eventLogSync.createEmptyState(deviceId), rejected: [] };
     const nowMs = Date.now();
-    const recorded = actions.map((action) => eventLogSync.recordLocalAction(entry.state, action, nowMs));
     const coreCall = (operation, payload) => syncStorage.callCore(operation, payload);
+    const recorded = actions.map((action) => (
+      eventLogSync.recordLocalAction(entry.state, action, nowMs, undefined, coreCall)));
     const projection = eventLogSync.reduceState(coreCall, entry.state, recorded[recorded.length - 1].atMs);
     for (const event of recorded) {
       const outcome = projection.outcomes?.[event.id];
