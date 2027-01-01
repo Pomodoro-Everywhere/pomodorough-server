@@ -51,7 +51,7 @@ var readinessAssets = []readinessAsset{
 	{"landing.js", "7c830868b98815a58d9c3aee09257f57a0dd267aa1bf7134ea0dc65c9eae2960", false},
 	{"landing-dial.js", "c98429d9d994bb4b8873f1cb82ea4d29636506d89ccd17fb11fb217273d784fb", false},
 	{"sentry-client.js", "236759321bf8525140e846b56f52fa2a7be54c1c7298874cb0719fca48df5e78", false},
-	{"app.html", "24188db26ff13bc76ed8b9fd3ec054cfe6107b7971ede09a90c07f9b9bd90bd8", false},
+	{"app.html", "4af71cf6a8d7644844c0d8d5f2baa5cec58a4a115de5d3963a2b107032553a58", false},
 	{"dial-spec.css", "1fe8fca1dba26080a8a36be7efd94058eaf3f89e1bd027cc7dfa6b9e44fc3042", false},
 	{"dial.css", "fe66a9e7ca6e665fc14a25cad7549a5c09f919e3a035f0772421cf97214f8d15", false},
 	{"app.css", "550ceb0768518b3adea5e3574536f8ec7e937e6538dc188f6d6564899f543039", false},
@@ -64,7 +64,7 @@ var readinessAssets = []readinessAsset{
 	{"workspace-core.js", "a3e0281f194b3f761ac0b2726352902a80f36c7a2b3e4ac63a011a5603d040bb", false},
 	{"workspace-transaction.js", "857553113b51230e700e17da834cd2f3c468234bde5e8c80eb2c73dd7bfee4a1", false},
 	{"sync-storage.js", "a9d588926cee2d965e5ef34b4e1b8f7c7fbac55289e718a868554c7dce9d7590", false},
-	{"event-log-sync.js", "82a4b54dbf454388c8c1815d9f29f71c91b7f2a76ab929267edd72cee2727636", false},
+	{"event-log-sync.js", "28e1f9c77a4d04b7938966d070fbdae48612369620667503db7ed2b2d2762947", false},
 	{"event-log-exchange.js", "e741075cfcfa14511d12f968007d18763b6b75594acd88a2e67530c809d91416", false},
 	{"i18n.js", "27935663e79e85ead2ba8a27acfc5ec8391c35f9ff68b07c5539369900d4c1b8", false},
 	{"locales/en.json", "5dcdabb685d8abc8168f7d7a7d474e34d745a82103e95a28af6a14c4394d1720", false},
@@ -92,7 +92,7 @@ var readinessAssets = []readinessAsset{
 	{"app.js", "467c0d069e07e2cff8d87fb3993d84bf484df1d30277a160b5d3b5fa3cc12bad", false},
 	{"manifest.webmanifest", "83a332ee832b3d2a5e993b8fddf2c9348f17c1a57838c71f91a2653a4fe170cf", false},
 	{"icon.svg", "f4d3a9573b419a4cf75567f787da865a9bfcaa4dcc8f31e205df80b9991e8270", false},
-	{"sw.js", "12c161726cfde2e2cffac907deaef8bf91c6619d9b3ac6ff973d94ac3a54a0ce", false},
+	{"sw.js", "e4ff676b6098ef5217e12096bf332048f59d104d255b7fc90487d18d81516640", false},
 	{"openapi.yaml", "ad3339c0646d99310f5772ff5cf5a76c58e2e1ae749bfa630c13f86e2e68a490", false},
 }
 

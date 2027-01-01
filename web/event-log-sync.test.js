@@ -347,6 +347,24 @@ test("only the device that started a session keeps it open after its end", () =>
   assert.equal(ended.history.length, 1);
 });
 
+test("the log folds the confirmed events that the server folded", () => {
+  const core = loadWasmCore();
+  const state = eventLogSync.createEmptyState("reader");
+  const atMs = 1_766_728_800_000;
+  const events = [true, false, true].map((enabled, index) => ({
+    id: `pref-${index + 1}`, deviceId: "peer", originSeq: index + 1, seq: index + 1, atMs: atMs + index,
+    action: { type: "pref.autoStart", enabled }
+  }));
+  const page = { serverTimeMs: atMs + 10, logEpoch: 1, headSeq: 3, baseSeq: 0, hasMore: false, acks: [], events };
+  eventLogSync.applySyncResponse(state, page, core);
+  assert.equal(Object.keys(state.syncedEvents).length, 3);
+
+  eventLogSync.applySyncResponse(state, { ...page, events: [], compactedSeq: 3 }, core);
+
+  assert.deepEqual(state.syncedEvents, {});
+  assert.equal(eventLogSync.reduceState(core, state, atMs + 10).autoStartBreaks, true);
+});
+
 function stateFrom(snapshot) {
   return { ...eventLogSync.createEmptyState("reader"), snapshot: structuredClone(snapshot) };
 }

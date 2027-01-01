@@ -716,17 +716,22 @@ async function startSyncV2Client(t, now, answer) {
   return { core, state, host, runtime };
 }
 
-/** Accepts pushed events after `headSeq`. */
-function acceptPushes(headSeq = 0) {
+/** Accepts pushed events after `headSeq`. `server` adds edits of another device and folds the log. */
+function acceptPushes(headSeq = 0, server = {}) {
   return (body) => {
-    const events = (body.push || []).map((event) => ({ ...event, seq: headSeq += 1 }));
-    return { headSeq, acks: events.map(({ id, seq }) => ({ id, status: "accepted", seq })), events };
+    const pushed = (body.push || []).map((event) => ({ ...event, seq: headSeq += 1 }));
+    const edits = (server.edits || []).splice(0).map((event) => ({ ...event, seq: headSeq += 1 }));
+    return {
+      headSeq, acks: pushed.map(({ id, seq }) => ({ id, status: "accepted", seq })), events: [...pushed, ...edits],
+      compactedSeq: server.compacts ? headSeq : 0
+    };
   };
 }
 
 /** A signed-in client on Sync v2 whose own one-minute focus runs, with automatic breaks. */
 async function startOwnFocus(t) {
-  const { state, host, runtime } = await startSyncV2Client(t, 1_766_728_900_000, acceptPushes());
+  const server = {};
+  const { state, host, runtime } = await startSyncV2Client(t, 1_766_728_900_000, acceptPushes(0, server));
   await runtime.call("syncNow", true);
   const context = () => runtime.call("captureAccountContext");
   const change = (intent) => runtime.call("persistWorkspaceIntent", intent, { preference: true, context: context() });
@@ -737,7 +742,7 @@ async function startOwnFocus(t) {
   assert.equal(state.timer.status, "running");
   assert.equal(state.eventLogPendingCount, 0);
   return {
-    state, host, runtime, change,
+    state, host, runtime, change, server,
     finish: () => runtime.call("persistWorkspaceCompletion", "automaticFinishCommit", state.timer, context())
   };
 }
@@ -777,6 +782,35 @@ test("an own focus that ran out long ago ends, with its automatic break, when th
   const sessions = state.history.map((row) => [row.phase, Date.parse(row.endedAt) - endedAt]).sort();
   assert.deepEqual(sessions, [["focus", 0], ["short_break", 1 + 5 * 60_000]]);
   assert.notEqual(state.timer?.status, "running");
+});
+
+test("a log the server compacted after an ended late break keeps the break ended", async (t) => {
+  const { state, runtime, finish, server } = await startOwnFocus(t);
+  t.mock.timers.setTime(Date.now() + 60 * 60_000);
+  await finish();
+  await runtime.call("syncNow", true);
+  const shown = state.timer;
+  assert.deepEqual([shown.phase, shown.status], ["short_break", "completed"]);
+
+  server.compacts = true;
+  await runtime.call("syncNow", true);
+  assert.deepEqual(state.timer, shown);
+  assert.equal(state.history.length, 2);
+  assert.equal(state.eventLogPendingCount, 0);
+});
+
+test("a log the server compacted after the end of an own focus leaves the end to this device", async (t) => {
+  const { state, runtime, finish, server } = await startOwnFocus(t);
+  t.mock.timers.setTime(Date.now() + FOCUS_MS + 500);
+  server.edits = [{
+    id: "edit", deviceId: "another-device", originSeq: 1, atMs: Date.now(),
+    action: { type: "pref.selectedTask", taskId: null }
+  }];
+  server.compacts = true;
+  await runtime.call("syncNow", true);
+  assert.equal(state.timer.status, "running");
+  await finish();
+  assertAutomaticBreak(state);
 });
 
 test("only the focus alarm sounds when its automatic break ran out as well", async (t) => {
