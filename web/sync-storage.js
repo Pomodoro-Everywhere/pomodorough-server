@@ -266,10 +266,11 @@
     records.snapshot = eventLogSnapshot(projection, records.snapshot?.user || null);
   }
 
-  /** Selects focus after an automatic break that ran out before the app was opened. */
-  function leaveEndedAutomaticBreak(plan, lastAction, timer) {
+  /** Selects focus, and keeps the alarm off, after an automatic break that ran out before the app was opened. */
+  function leaveEndedAutomaticBreak(plan, entry, lastAction, timer) {
     if (!lastAction.afterTimerId || timer?.id !== lastAction.timerId || timer.status !== "completed") return;
     plan.selection = { ...plan.selection, phase: "focus" };
+    entry.silentBreakId = timer.id;
   }
 
   function applyEventLogMutation(records, plan, input, coreRuntime) {
@@ -298,7 +299,7 @@
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
     }
     const shown = eventLogSync.keepOwnSessionOpen(coreCall, entry.state, projection, segments);
-    leaveEndedAutomaticBreak(plan, actions[actions.length - 1], shown.canonicalTimer);
+    leaveEndedAutomaticBreak(plan, entry, actions[actions.length - 1], shown.canonicalTimer);
     return { eventLogEntry: entry, snapshot: eventLogSnapshot(shown, records.snapshot?.user || null) };
   }
 

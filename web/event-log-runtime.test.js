@@ -13,6 +13,7 @@ const appStateModule = require("./app-state.js");
 const appStorageModule = require("./app-storage.js");
 const appSyncModule = require("./app-sync.js");
 const appSessionModule = require("./app-session.js");
+const appActionsModule = require("./app-actions.js");
 const runtimeModule = require("./app-runtime.js");
 const syncCore = require("./sync-core.js");
 const syncStorage = require("./sync-storage.js");
@@ -725,7 +726,7 @@ function acceptPushes(headSeq = 0) {
 
 /** A signed-in client on Sync v2 whose own one-minute focus runs, with automatic breaks. */
 async function startOwnFocus(t) {
-  const { state, runtime } = await startSyncV2Client(t, 1_766_728_900_000, acceptPushes());
+  const { state, host, runtime } = await startSyncV2Client(t, 1_766_728_900_000, acceptPushes());
   await runtime.call("syncNow", true);
   const context = () => runtime.call("captureAccountContext");
   const change = (intent) => runtime.call("persistWorkspaceIntent", intent, { preference: true, context: context() });
@@ -736,9 +737,21 @@ async function startOwnFocus(t) {
   assert.equal(state.timer.status, "running");
   assert.equal(state.eventLogPendingCount, 0);
   return {
-    state, runtime, change,
+    state, host, runtime, change,
     finish: () => runtime.call("persistWorkspaceCompletion", "automaticFinishCommit", state.timer, context())
   };
+}
+
+/** The real alarm code of a client whose screen does nothing but report the shown timer to it. */
+function completionAlarms({ state, runtime, host }) {
+  const showTimer = () => alarms.updateTimerCompletion(state.timer, state.timer.status, 1, false, 0);
+  const use = new Proxy({ render: showTimer, renderTimer: showTimer, phaseConfig: () => ({}), tr: (key, values, text) => text }, {
+    get: (own, name) => own[name] ?? ((...args) => runtime.call(name, ...args))
+  });
+  const alarms = appActionsModule.create({
+    state, use, external: { host, elements: {}, syncCore, syncStorage, taskPlanning }
+  });
+  return { ...alarms, showTimer };
 }
 
 function assertAutomaticBreak(state) {
@@ -764,6 +777,30 @@ test("an own focus that ran out long ago ends, with its automatic break, when th
   const sessions = state.history.map((row) => [row.phase, Date.parse(row.endedAt) - endedAt]).sort();
   assert.deepEqual(sessions, [["focus", 0], ["short_break", 1 + 5 * 60_000]]);
   assert.notEqual(state.timer?.status, "running");
+});
+
+test("only the focus alarm sounds when its automatic break ran out as well", async (t) => {
+  const client = await startOwnFocus(t);
+  const focusId = client.state.timer.id;
+  t.mock.timers.setTime(Date.now() + 60 * 60_000);
+  const alarms = completionAlarms(client);
+  await alarms.finishTimer(true);
+  assert.deepEqual([client.state.timer.phase, client.state.timer.status], ["short_break", "completed"]);
+  assert.equal(alarms.activeCompletionAlertTimerId(), focusId);
+  alarms.stopCompletionAlert();
+  alarms.showTimer();
+  assert.equal(alarms.activeCompletionAlertTimerId(), null);
+  await client.runtime.call("syncNow", true);
+
+  const reopened = await buildRuntime({ openedStreams: [] });
+  t.after(() => reopened.runtime.call("database").close());
+  await reopened.runtime.call("openDatabase");
+  await reopened.runtime.call("loadLocalState");
+  if (reopened.state.quarantinedLocal) reopened.runtime.call("restoreOwnerState", reopened.state.quarantinedLocal);
+  assert.equal(reopened.state.timer.status, "completed");
+  const later = completionAlarms(reopened);
+  later.showTimer();
+  assert.equal(later.activeCompletionAlertTimerId(), null);
 });
 
 test("a sync after the end of an own focus leaves the end to this device", async (t) => {

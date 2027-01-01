@@ -221,10 +221,32 @@ func TestCompactionReadsOnlyTheSealedMonthThatALateEventNeeds(t *testing.T) {
 	}
 }
 
+// A session that ended in February started when one in January ended, so both months must come back.
+func TestCompactionReadsOneMoreMonthWhenARestoredMonthNeedsIt(t *testing.T) {
+	const february = 72
+	midnight := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	// The log always keeps its last 4 events, so two sessions in April follow the pair.
+	april := time.Date(2026, 4, 10, 16, 0, 0, 0, time.UTC)
+	var peer []SyncV2Event
+	for i, start := range []time.Time{midnight.Add(-40 * time.Minute), midnight.Add(-15 * time.Minute), april, april.Add(time.Hour)} {
+		peer = append(peer, finishedSessionEvents(sealTestSessions+10+i, start)...)
+	}
+	for i := range peer {
+		peer[i].DeviceID, peer[i].OriginSeq = "other-device", int64(i+1)
+	}
+	ids := logAfterLateFinish(t, february, `SELECT 1`, peer...)
+	if len(ids) != 4 || strings.HasPrefix(ids[0], "late-finish") {
+		t.Fatalf("log = %v, want only a tail of 4", ids)
+	}
+}
+
 // logAfterLateFinish compacts a late event of the session at index after change ran on the sealed account.
-func logAfterLateFinish(t *testing.T, index int, change string) []string {
+func logAfterLateFinish(t *testing.T, index int, change string, sealedToo ...SyncV2Event) []string {
 	t.Helper()
 	s, now := newSealTestStore(t)
+	if len(sealedToo) > 0 {
+		pushSealTestEvents(t, s, sealedToo[0].DeviceID, now, sealedToo...)
+	}
 	compactSealTestStore(t, s, now, 30)
 	db, err := s.OpenUser(context.Background(), costTestUser)
 	if err != nil {

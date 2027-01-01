@@ -258,7 +258,8 @@ func compactWithSealedHistoryTx(ctx context.Context, tx *sql.Tx, payload map[str
 	}
 	restoreCtx, cancel := withoutCompactionSaveReserve(ctx)
 	defer cancel()
-	for supplied := 0; len(out.RequiredSegmentIDs) > 0; supplied = len(out.RequiredSegmentIDs) {
+	supplied := 0
+	for len(out.RequiredSegmentIDs) > 0 {
 		next, err := compactWithSegmentsTx(restoreCtx, tx, payload, out.RequiredSegmentIDs, supplied)
 		if err != nil {
 			// The last result is valid and keeps the held events in the log. Failing here
@@ -267,6 +268,7 @@ func compactWithSealedHistoryTx(ctx context.Context, tx *sql.Tx, payload map[str
 				"held_events", len(out.UncompactedEventIDs), "segments", len(out.RequiredSegmentIDs), "error", err)
 			return out, nil
 		}
+		supplied = len(out.RequiredSegmentIDs)
 		out = next
 	}
 	return out, nil

@@ -728,7 +728,7 @@
     }
 
     startCompletionAlert(timer) {
-      if (!timer?.id || this.completionAlertTimerID === timer.id
+      if (!timer?.id || timer.id === this.state.silentBreakId || this.completionAlertTimerID === timer.id
         || this.completionAlertDismissedTimerID === timer.id) return false;
       this.stopCompletionAlert();
       this.completionAlertDismissedTimerID = null;
