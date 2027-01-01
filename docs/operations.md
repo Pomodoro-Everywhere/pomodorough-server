@@ -123,6 +123,34 @@ and a device downloads each segment once from
 - `sha256` identifies a segment. It covers the field order of the shared Core,
   so verify a body with `eventLog.projectSegments.v1`, not by hashing the JSON.
 
+## Push wake
+
+After a sync the server can wake the account's other phones and tablets in the
+background. Browsers get a notification only when a focus or a break ends. Each
+provider is off until it is configured. Devices still sync when they open.
+
+| Provider | Variables |
+| --- | --- |
+| iPhone and iPad (APNs) | `POMODOROUGH_APNS_ENDPOINT=https://api.push.apple.com`, `POMODOROUGH_APNS_SANDBOX_ENDPOINT=https://api.sandbox.push.apple.com` for development builds, `POMODOROUGH_APNS_TOPIC=me.egigoka.pomodorough`, `POMODOROUGH_APNS_KEY_ID`, `POMODOROUGH_APNS_TEAM_ID`, and the `.p8` key in `POMODOROUGH_APNS_KEY_PATH` or `POMODOROUGH_APNS_KEY_PEM` |
+| Android (FCM) | `POMODOROUGH_FCM_ENDPOINT=https://fcm.googleapis.com/v1/projects/<project-id>/messages:send`, and the service account JSON in `POMODOROUGH_FCM_SERVICE_ACCOUNT_PATH` or `POMODOROUGH_FCM_SERVICE_ACCOUNT_JSON` |
+| Browsers (Web Push) | `POMODOROUGH_VAPID_SUBJECT` (`mailto:` or `https://`), and a P-256 private key as PEM or unpadded base64url in `POMODOROUGH_VAPID_PRIVATE_KEY` or `POMODOROUGH_VAPID_PRIVATE_KEY_PATH` |
+
+- Create a VAPID key with
+  `openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem`. Keep it:
+  after a new key a browser gets no notification until the app is reloaded there.
+- The VAPID key alone subscribes no browser. Each user signs in, turns on alerts
+  in the app and allows notifications in the browser.
+- The server reads the variables and key files only at startup. After you set or
+  rotate them, run `systemctl restart pomodorough.service` on each instance.
+- A key set directly in its variable wins over the key file. Clear that variable
+  when you switch to a file, or the server keeps the old key.
+- A malformed key logs `push credential unusable` at startup and is not used. A
+  key file that cannot be read is treated as not set and logs nothing, so check
+  the file permissions of the service user. In both cases APNs and FCM use the
+  static token in `POMODOROUGH_APNS_BEARER` or `POMODOROUGH_FCM_BEARER` if one is
+  set. Otherwise that provider has no credentials.
+- Keep the keys out of `DATA_DIR`, so that backups do not contain them.
+
 ## Backups
 
 Treat `DELETION_LEDGER_DIR` and `DATA_DIR` as one recovery unit. The deletion
