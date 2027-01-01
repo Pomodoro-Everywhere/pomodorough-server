@@ -285,6 +285,22 @@
     return coreCall("eventLog.reduce.v1", input);
   }
 
+  /**
+   * The log completes every session that ran out. This device's own session stays open until the
+   * device ends it itself: that end gives the signal, the finish event and the automatic break.
+   */
+  function keepOwnSessionOpen(coreCall, state, projection) {
+    const timer = projection.canonicalTimer;
+    const lastIntent = timer?.lastIntent;
+    if (timer?.status !== "completed" || timer.startedByDeviceId !== state.deviceId
+      || !["start", "resume"].includes(lastIntent?.type)) return projection;
+    return reduceState(coreCall, state, Date.parse(lastIntent.occurredAt));
+  }
+
+  function reduceForOwner(coreCall, state, nowMs) {
+    return keepOwnSessionOpen(coreCall, state, reduceState(coreCall, state, nowMs));
+  }
+
   function buildIrohHello(state, roomId, keyEpoch = undefined) {
     const hello = {
       type: "event_log_hello",
@@ -434,6 +450,8 @@
     dismissRejectedEdit,
     rotateDeviceId,
     reduceState,
+    keepOwnSessionOpen,
+    reduceForOwner,
     buildIrohHello,
     buildIrohDelta,
     applyIrohDelta,

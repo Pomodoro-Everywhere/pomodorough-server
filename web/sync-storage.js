@@ -255,7 +255,7 @@
     }
     const eventLogSync = loadEventLogSync();
     const coreCall = (operation, payload) => callWorkspaceCore(operation, payload, coreRuntime);
-    const projection = eventLogSync.reduceState(coreCall, saved.state, input.nowMs);
+    const projection = eventLogSync.reduceForOwner(coreCall, saved.state, input.nowMs);
     records.snapshot = eventLogSnapshot(projection, records.snapshot?.user || null);
   }
 
@@ -280,7 +280,8 @@
       const outcome = projection.outcomes?.[event.id];
       if (outcome?.status !== "applied") throw new Error(outcome?.reason ?? "Event was not applied.");
     }
-    return { eventLogEntry: entry, snapshot: eventLogSnapshot(projection, records.snapshot?.user || null) };
+    const shown = eventLogSync.keepOwnSessionOpen(coreCall, entry.state, projection);
+    return { eventLogEntry: entry, snapshot: eventLogSnapshot(shown, records.snapshot?.user || null) };
   }
 
   function planWorkspaceMutation(database, input) {
