@@ -164,6 +164,11 @@ test("Back to it buttons use the rounded brand button styling", () => {
   assert.match(css, /\.back-to-it-choices \.action-key\s*\{[^}]*color:\s*var\(--platform-deep\)[^}]*background:\s*var\(--sky\)/s);
 });
 
+test("notices set their own dark text, because their light card stays during breaks", () => {
+  const css = fs.readFileSync(path.join(__dirname, "app.css"), "utf8");
+  assert.match(css, /\n\.notice\s*\{[^}]*color:\s*var\(--track\);[^}]*background:\s*var\(--porcelain\)/);
+});
+
 test("clock mode hides Switch task and ignores chooseTask so hidden picker cannot throw", async (t) => {
   const current = await timerView(t);
   const { elements, document, window } = current;

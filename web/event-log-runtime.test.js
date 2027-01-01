@@ -759,3 +759,54 @@ test("an edit after the end of an own focus leaves the end to this device", asyn
   await finish();
   assertAutomaticBreak(state);
 });
+
+// The switch first saves an inactive marker, then activates it in a later transaction.
+for (const active of [false, true]) test(`a task board load that began before the Sync v2 switch (active: ${active}) finishes without an error`, async (t) => {
+  await deleteTestDb();
+  t.after(deleteTestDb);
+  const user = incarnationFixture.accountUser("user-v2-board-load");
+  const { state, host, runtime } = await buildRuntime({ openedStreams: [] });
+  const db = await runtime.call("openDatabase");
+  t.after(() => db.close());
+  const ownerId = syncCore.accountOwnerId(user);
+  await seedV1Account(db, user, 0);
+  await runtime.call("loadLocalState");
+  if (state.quarantinedLocal) runtime.call("restoreOwnerState", state.quarantinedLocal);
+  await syncStorage.clearBootstrapGate(db, state.tabId);
+  state.localOwnerId = ownerId;
+  state.user = user;
+  assert.equal(state.eventLogCutover, null);
+
+  const deviceId = state.deviceId;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("meta", "readwrite");
+    tx.objectStore("meta").put({ key: "eventLogCutover", value: { ownerId, revision: 0, active } });
+    tx.objectStore("meta").put({
+      key: "eventLog",
+      value: { ownerId, state: require("./event-log-sync.js").createEmptyState(deviceId), rejected: [] }
+    });
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+
+  const client = { state, syncStorage, host, use: { database: () => db, scheduleSync: () => {} } };
+  const context = runtime.call("captureAccountContext");
+  const board = await taskPlanning.update(client, context);
+  assert.equal(board.ownerId, ownerId);
+  assert.equal(state.taskPlanning.ownerId, ownerId);
+
+  // The switch may also show the account's board before the load ends. The load must not replace it.
+  const taskId = "d1b7b0a4-8a4e-4c52-9a53-2f5a0d1c6e01";
+  const projected = { ...board, version: 1, edits: { [taskId]: { taskId, done: true, updatedAtMs: 1 } } };
+  state.eventLogCutover = { ownerId, revision: 0, active: true };
+  state.taskPlanning = projected;
+  await taskPlanning.update(client, context);
+  assert.deepEqual(state.taskPlanning.edits, projected.edits);
+  state.eventLogCutover = null;
+
+  // An edit from this stale page would bypass the projected workspace, so it stays refused.
+  await assert.rejects(
+    taskPlanning.update(client, context, (value) => { value.order = []; }),
+    /Workspace switched to the event log|Event log cutover incomplete/
+  );
+});
