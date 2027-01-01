@@ -18,6 +18,11 @@ import (
 // planned end, because device clocks and timers are not exact.
 const phaseEndToleranceMs = 2_000
 
+// PhaseEndLookback is how long after its end a phase may still be announced.
+// Compaction keeps the events of this time, because a snapshot does not tell
+// when a client recorded a finish.
+const PhaseEndLookback = 2 * time.Minute
+
 // PhaseEnd is the moment a focus or break reaches its planned length.
 type PhaseEnd struct {
 	TimerID  string
@@ -197,9 +202,8 @@ func decodePhaseEndAction(event SyncV2Event) (phaseEndAction, error) {
 }
 
 // withoutFinishes copies the replay input and leaves out every timer.finish of
-// the given sessions. Compaction keeps the last 200 events, so a recent finish
-// is normally still an event. If more events than that follow it within the
-// lookback, the snapshot holds it and the session keeps the time of the finish.
+// the given sessions. Compaction keeps the events of the PhaseEndLookback, so a
+// recent finish is still an event unless the log reached its hard row limit.
 func withoutFinishes(payload map[string]any, ends []PhaseEnd) (map[string]any, bool, error) {
 	events, ok := payload["events"].([]SyncV2Event)
 	if !ok {
