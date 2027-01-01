@@ -142,6 +142,8 @@ provider is off until it is configured. Devices still sync when they open.
   in the app and allows notifications in the browser.
 - The server reads the variables and key files only at startup. After you set or
   rotate them, run `systemctl restart pomodorough.service` on each instance.
+- A key set directly in its variable wins over the key file. Clear that variable
+  when you switch to a file, or the server keeps the old key.
 - A malformed key logs `push credential unusable` at startup and turns that
   provider's credentials off. A key file that cannot be read is treated as not
   set and logs nothing, so check the file permissions of the service user.
