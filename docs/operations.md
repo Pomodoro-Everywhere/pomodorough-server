@@ -144,9 +144,11 @@ provider is off until it is configured. Devices still sync when they open.
   rotate them, run `systemctl restart pomodorough.service` on each instance.
 - A key set directly in its variable wins over the key file. Clear that variable
   when you switch to a file, or the server keeps the old key.
-- A malformed key logs `push credential unusable` at startup and turns that
-  provider's credentials off. A key file that cannot be read is treated as not
-  set and logs nothing, so check the file permissions of the service user.
+- A malformed key logs `push credential unusable` at startup and is not used. A
+  key file that cannot be read is treated as not set and logs nothing, so check
+  the file permissions of the service user. In both cases APNs and FCM use the
+  static token in `POMODOROUGH_APNS_BEARER` or `POMODOROUGH_FCM_BEARER` if one is
+  set. Otherwise that provider has no credentials.
 - Keep the keys out of `DATA_DIR`, so that backups do not contain them.
 
 ## Backups
