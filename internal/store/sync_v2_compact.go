@@ -226,6 +226,10 @@ func executeCompactionTx(
 	return state, nil
 }
 
+// compactionSaveReserve is the part of a compaction's time budget kept for writing
+// its result.
+const compactionSaveReserve = 15 * time.Second
+
 type syncV2CompactionResult struct {
 	Snapshot            json.RawMessage        `json:"snapshot"`
 	UncompactedEventIDs []string               `json:"uncompactedEventIds"`
@@ -256,7 +260,7 @@ func compactWithSealedHistoryTx(ctx context.Context, tx *sql.Tx, payload map[str
 	if err == nil {
 		payload["segments"] = segments
 		var complete syncV2CompactionResult
-		if complete, err = compactSyncV2(ctx, payload); err == nil {
+		if complete, err = retryCompactionWithSegments(ctx, payload); err == nil {
 			return complete, nil
 		}
 	}
@@ -265,6 +269,17 @@ func compactWithSealedHistoryTx(ctx context.Context, tx *sql.Tx, payload map[str
 	slog.WarnContext(ctx, "compaction without sealed history; late events stay in the log",
 		"held_events", len(out.UncompactedEventIDs), "segments", len(segmentIDs), "error", err)
 	return out, nil
+}
+
+// retryCompactionWithSegments stops early enough to save the first result when a large
+// account makes the second Core call too slow.
+func retryCompactionWithSegments(ctx context.Context, payload map[string]any) (syncV2CompactionResult, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-compactionSaveReserve))
+		defer cancel()
+	}
+	return compactSyncV2(ctx, payload)
 }
 
 func selectCompactedEvents(events []SyncV2Event, uncompactedIDs []string, prevCompactedSeq int64) ([]SyncV2Event, []int64, int64) {

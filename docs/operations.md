@@ -115,8 +115,11 @@ and a device downloads each segment once from
   clients show only the history that is still in the snapshot.
 - Turning it off stops further sealing. Sealed months stay in their segments.
 - An event that changes a sealed session is folded in during compaction. If a
-  referenced segment is missing, the event stays in the log and the server logs
+  referenced segment is missing, or the account is too large to fold the event in
+  time, the event stays in the log and the server logs
   `compaction without sealed history; late events stay in the log`.
+- Requests for an account wait while it is compacted. The first run after you turn
+  sealing on is the longest: about 40 seconds for 8,000 finished sessions.
 - `sha256` identifies a segment. It covers the field order of the shared Core,
   so verify a body with `eventLog.projectSegments.v1`, not by hashing the JSON.
 

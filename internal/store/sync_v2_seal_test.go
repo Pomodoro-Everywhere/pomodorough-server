@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -43,11 +44,16 @@ func pushSealTestEvents(t *testing.T, s *Store, deviceID string, now time.Time, 
 
 func compactSealTestStore(t *testing.T, s *Store, now time.Time, sealAfterDays int) {
 	t.Helper()
+	compactSealTestStoreWithin(t, context.Background(), s, now, sealAfterDays)
+}
+
+func compactSealTestStoreWithin(t *testing.T, ctx context.Context, s *Store, now time.Time, sealAfterDays int) {
+	t.Helper()
 	policy := CompactionPolicy{
 		TriggerRowCount: 1, MinTailEvents: 4, ActiveDeviceWindow: time.Nanosecond,
 		SealHistoryBeforeMs: historySealCutoffMs(now, sealAfterDays),
 	}
-	if seq, err := s.CompactSyncV2ForGeneration(context.Background(), costTestUser, 1, now.Add(time.Second), policy); err != nil || seq == 0 {
+	if seq, err := s.CompactSyncV2ForGeneration(ctx, costTestUser, 1, now.Add(time.Second), policy); err != nil || seq == 0 {
 		t.Fatalf("compact: seq=%d err=%v", seq, err)
 	}
 }
@@ -195,6 +201,43 @@ func TestCompactionKeepsALateEventWhenASegmentBodyIsMissing(t *testing.T) {
 	pushSealTestEvents(t, s, "cost-device", later, finishedSessionEvents(sealTestSessions+1, now.Add(30*time.Minute))...)
 	compactSealTestStore(t, s, later, 30)
 
+	if ids := sealTestLogIDs(t, db); len(ids) != 5 || !strings.HasPrefix(ids[0], "late-finish") {
+		t.Fatalf("log = %v, want the late event and a tail of 4", ids)
+	}
+}
+
+// A slow account must still save the compaction that leaves the late event in the log.
+func TestCompactionSavesItsFirstResultWhenTimeRunsOut(t *testing.T) {
+	s, now := newSealTestStore(t)
+	compactSealTestStore(t, s, now, 30)
+	later := now.Add(time.Hour)
+	pushSealTestEvents(t, s, "late-device", later, lateFinish(3))
+	pushSealTestEvents(t, s, "cost-device", later, finishedSessionEvents(sealTestSessions, now)...)
+	pushSealTestEvents(t, s, "cost-device", later, finishedSessionEvents(sealTestSessions+1, now.Add(30*time.Minute))...)
+
+	// The budget covers the first Core call and the write, but leaves nothing for a second call.
+	ctx, cancel := context.WithTimeout(context.Background(), compactionSaveReserve)
+	defer cancel()
+	compactSealTestStoreWithin(t, ctx, s, later, 30)
+	db, err := s.OpenUser(context.Background(), costTestUser)
+	if err != nil {
+		t.Fatalf("open account: %v", err)
+	}
+	defer db.Close()
+	if ids := sealTestLogIDs(t, db); len(ids) != 5 || !strings.HasPrefix(ids[0], "late-finish") {
+		t.Fatalf("log = %v, want the late event and a tail of 4", ids)
+	}
+
+	// The next run with enough time folds the event in.
+	pushSealTestEvents(t, s, "cost-device", later, finishedSessionEvents(sealTestSessions+2, now.Add(time.Hour))...)
+	compactSealTestStore(t, s, later.Add(time.Hour), 30)
+	if ids := sealTestLogIDs(t, db); len(ids) != 4 || strings.HasPrefix(ids[0], "late-finish") {
+		t.Fatalf("log = %v, want only a tail of 4", ids)
+	}
+}
+
+func sealTestLogIDs(t *testing.T, db *sql.DB) []string {
+	t.Helper()
 	rows, err := db.Query(`SELECT id FROM sync_events ORDER BY seq`)
 	if err != nil {
 		t.Fatalf("read log: %v", err)
@@ -208,7 +251,5 @@ func TestCompactionKeepsALateEventWhenASegmentBodyIsMissing(t *testing.T) {
 		}
 		ids = append(ids, id)
 	}
-	if len(ids) != 5 || !strings.HasPrefix(ids[0], "late-finish") {
-		t.Fatalf("log = %v, want the late event and a tail of 4", ids)
-	}
+	return ids
 }
