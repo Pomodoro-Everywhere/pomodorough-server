@@ -7,6 +7,7 @@ const path = require("node:path");
 
 const { SharedCore } = require("./shared-core.js");
 const eventLogSync = require("./event-log-sync.js");
+const { sealedHistory } = require("./test/sealed-history-fixture.js");
 
 test("web sync v2: partial reset preserves origin and waits for delivery evidence", () => {
   const state = eventLogSync.createEmptyState("web");
@@ -344,4 +345,67 @@ test("only the device that started a session keeps it open after its end", () =>
   const ended = eventLogSync.reduceForOwner(core, owner, afterEnd);
   assert.equal(ended.canonicalTimer.status, "completed");
   assert.equal(ended.history.length, 1);
+});
+
+function stateFrom(snapshot) {
+  return { ...eventLogSync.createEmptyState("reader"), snapshot: structuredClone(snapshot) };
+}
+
+test("stored segments give a sealed log the history that it had before sealing", () => {
+  const core = loadWasmCore();
+  const { unsealed, snapshot, segments, nowMs } = sealedHistory(core);
+  const read = (source, bodies) => eventLogSync.reduceForOwner(core, stateFrom(source), nowMs, bodies).history;
+  const complete = read(unsealed);
+
+  assert.equal(Object.keys(segments).length, 2);
+  assert.equal(complete.length, 4);
+  const shown = read(snapshot, segments);
+  assert.deepEqual(shown, complete);
+  shown[0].taskId = "changed-by-the-caller";
+  assert.deepEqual(read(snapshot, segments), complete, "the kept rows must not change");
+
+  const [, partial] = Object.entries(segments);
+  assert.deepEqual(read(snapshot, Object.fromEntries([partial])), complete.slice(3), "a month is missing");
+  assert.deepEqual(eventLogSync.missingSegmentRefs(snapshot, Object.fromEntries([partial])).map(ref => ref.segmentId),
+    Object.keys(segments).slice(0, 1));
+});
+
+test("a rename reaches the sealed rows while it is pending, after it is undone and after compaction", () => {
+  const core = loadWasmCore();
+  const { unsealed, snapshot, segments, nowMs, headSeq, taskId } = sealedHistory(core);
+  const renamedId = core("task.identity.v1", { title: "Renamed work" }).id;
+  const taskIds = (source, bodies, rename) => {
+    const state = stateFrom(source);
+    if (rename) {
+      eventLogSync.recordLocalAction(state, { type: "task.rename", taskId, newTaskId: renamedId, title: "Renamed work" }, nowMs);
+    }
+    return eventLogSync.reduceState(core, state, nowMs, bodies).history.map(row => row.taskId);
+  };
+
+  assert.deepEqual(taskIds(snapshot, segments, false), Array(4).fill(taskId));
+  const renamed = taskIds(snapshot, segments, true);
+  assert.deepEqual(renamed, taskIds(unsealed, {}, true));
+  assert.deepEqual(renamed, Array(4).fill(renamedId));
+
+  const rename = { id: "compacted-rename", deviceId: "renamer", originSeq: 1, seq: headSeq + 1, atMs: nowMs,
+    action: { type: "task.rename", taskId, newTaskId: renamedId, title: "Renamed work" } };
+  const compacted = core("eventLog.compact.v1", { snapshot, events: [rename], nowMs, compactedUpToSeq: rename.seq }).snapshot;
+  assert.deepEqual(taskIds(snapshot, segments, false), Array(4).fill(taskId));
+  assert.deepEqual(taskIds(compacted, segments, false), Array(4).fill(renamedId));
+  assert.deepEqual(taskIds(snapshot, segments, false), Array(4).fill(taskId));
+});
+
+test("a late action on an archived session is judged with the archived sessions", () => {
+  const core = loadWasmCore();
+  const { unsealed, snapshot, segments, nowMs } = sealedHistory(core);
+  const reduce = (source, bodies) => {
+    const state = stateFrom(source);
+    const late = eventLogSync.recordLocalAction(state, { type: "timer.finish", timerId: "sealed-timer-1" }, nowMs);
+    const { history, outcomes } = eventLogSync.reduceState(core, state, nowMs, bodies);
+    return { history, outcome: outcomes[late.id] };
+  };
+
+  const judged = reduce(snapshot, segments);
+  assert.deepEqual(judged, reduce(unsealed));
+  assert.equal(judged.history.length, 4);
 });
