@@ -16,6 +16,9 @@ type CompactionPolicy struct {
 	MaxUncompactedRows  int
 	ActiveDeviceWindow  time.Duration
 	SealHistoryBeforeMs int64
+	// KeepRecent holds back the events of this last stretch of time and all that
+	// follow them. Zero holds back none.
+	KeepRecent time.Duration
 }
 
 func defaultCompactionPolicy() CompactionPolicy {
@@ -24,6 +27,7 @@ func defaultCompactionPolicy() CompactionPolicy {
 		MinTailEvents:      200,
 		MaxUncompactedRows: 5000,
 		ActiveDeviceWindow: 30 * 24 * time.Hour,
+		KeepRecent:         PhaseEndLookback,
 	}
 }
 
@@ -138,9 +142,14 @@ func computeCompactionCutoff(
 		return compactedSeq, err
 	}
 	// Hard cap: if uncompacted rows exceed MaxUncompactedRows, compact up to
-	// tailCutoff even if a long-offline device hasn't synced yet.
+	// tailCutoff even if a long-offline device hasn't synced yet or the events
+	// are recent.
 	if policy.MaxUncompactedRows > 0 && rowCount >= policy.MaxUncompactedRows {
 		return tailCutoff, nil
+	}
+	tailCutoff, err = cutoffBeforeRecentEvents(ctx, tx, tailCutoff, nowMs, policy.KeepRecent)
+	if err != nil {
+		return compactedSeq, err
 	}
 	activeSinceMs := nowMs - policy.ActiveDeviceWindow.Milliseconds()
 	var minActive sql.NullInt64
@@ -159,6 +168,22 @@ func computeCompactionCutoff(
 		return tailCutoff, nil
 	}
 	return min(tailCutoff, minActive.Int64), nil
+}
+
+func cutoffBeforeRecentEvents(ctx context.Context, tx *sql.Tx, cutoffSeq, nowMs int64, keep time.Duration) (int64, error) {
+	if keep <= 0 {
+		return cutoffSeq, nil
+	}
+	var firstRecent sql.NullInt64
+	err := tx.QueryRowContext(
+		ctx,
+		`SELECT MIN(seq) FROM sync_events WHERE seq <= ? AND at_ms >= ?`,
+		cutoffSeq, nowMs-keep.Milliseconds(),
+	).Scan(&firstRecent)
+	if err != nil || !firstRecent.Valid {
+		return cutoffSeq, err
+	}
+	return firstRecent.Int64 - 1, nil
 }
 
 func tailSafeCutoffSeq(ctx context.Context, tx *sql.Tx, minTail int) (int64, error) {

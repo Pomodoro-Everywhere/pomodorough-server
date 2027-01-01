@@ -272,6 +272,55 @@ func TestFinishNearThePlannedEndIsAnnouncedOnce(t *testing.T) {
 	}
 }
 
+// The finish of the focus tells that nobody saw the break run. A snapshot does
+// not hold the time of that finish.
+func TestEndedAutomaticBreakStaysSilentAfterItsLogIsFolded(t *testing.T) {
+	const breakMs = int64(5 * 60 * 1000)
+	h := newPhaseEndHarness(t)
+	h.refresh(t, 0)
+	breakEndedAt := time.Now().Add(-30 * time.Second)
+	focusEndedAt := breakEndedAt.Add(-time.Duration(breakMs)*time.Millisecond - time.Millisecond)
+	h.record(t, focusEndedAt.Add(-time.Duration(phaseEndTestPlanMs)*time.Millisecond), startAction("focus"))
+	h.record(t, time.Now().Add(-time.Second), `{"type":"timer.finish","timerId":"tm-phase"}`)
+	h.record(t, focusEndedAt.Add(time.Millisecond), fmt.Sprintf(
+		`{"type":"timer.start","timerId":"tm-break","phase":"short_break","plannedDurationMs":%d,"afterTimerId":"tm-phase"}`, breakMs))
+	h.refresh(t, 0)
+	h.recordEdits(t, 1200)
+	h.compact(t, time.Now())
+	h.refresh(t, 0)
+	if folded := h.compact(t, time.Now().Add(phaseEndLookback+time.Second)); folded < h.seq-1200 {
+		t.Fatalf("the log is folded up to %d after the lookback, want the sessions in it", folded)
+	}
+}
+
+// recordEdits buries the sessions under edits that the device has received, so
+// that only the age of the events can keep them in the log.
+func (h *phaseEndHarness) recordEdits(t *testing.T, edits int) {
+	t.Helper()
+	for edits > 0 {
+		request := phaseEndRequest(h.fixture, h.seq+1, time.Now(), `{"type":"pref.autoStart","enabled":true}`)
+		for len(request.Push) < min(edits, 400) {
+			next := request.Push[len(request.Push)-1]
+			next.OriginSeq++
+			next.ID = fmt.Sprintf("phase-end-%d", next.OriginSeq)
+			request.Push = append(request.Push, next)
+		}
+		h.seq += int64(len(request.Push))
+		edits -= len(request.Push)
+		request.AfterSeq = h.seq - int64(len(request.Push))
+		postSyncV2Bearer(t, h.fixture.handler, h.fixture.accessToken, "/api/v2/sync", request)
+	}
+}
+
+func (h *phaseEndHarness) compact(t *testing.T, now time.Time) int64 {
+	t.Helper()
+	folded, err := h.scheduler.store.CompactSyncV2DefaultForGeneration(context.Background(), h.target.userID, h.target.generation, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return folded
+}
+
 func TestNewBrowserDoesNotHearAboutAnEarlierPhaseEnd(t *testing.T) {
 	h := newPhaseEndHarness(t)
 	h.scheduler.accounts = make(map[accountTarget]*phaseEndAccount)

@@ -14,7 +14,7 @@ const (
 	phaseEndPayloadType = "timer_phase_end"
 	// phaseEndLookback is how late a phase end may still be announced, after a
 	// restart or a late upload.
-	phaseEndLookback       = 2 * time.Minute
+	phaseEndLookback       = store.PhaseEndLookback
 	phaseEndRefreshTimeout = 10 * time.Second
 	phaseEndRetryDelay     = 15 * time.Second
 	phaseEndQuickRetries   = 3
