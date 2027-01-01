@@ -227,6 +227,32 @@ func TestLateFinishDoesNotAnnounceAnOldPhaseEnd(t *testing.T) {
 	})
 }
 
+func TestAutomaticBreakThatWasOverWhenItWasRecordedIsNotAnnounced(t *testing.T) {
+	const breakMs = int64(5 * 60 * 1000)
+	for name, test := range map[string]struct {
+		finishedAgo   time.Duration
+		wantAnnounced int
+	}{
+		"the client finished the focus after the break ran out": {finishedAgo: time.Second},
+		"the client finished the focus while the break ran":     {finishedAgo: time.Minute, wantAnnounced: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newPhaseEndHarness(t)
+			h.refresh(t, 0)
+			breakEndedAt := time.Now().Add(-30 * time.Second)
+			focusEndedAt := breakEndedAt.Add(-time.Duration(breakMs)*time.Millisecond - time.Millisecond)
+			h.record(t, focusEndedAt.Add(-time.Duration(phaseEndTestPlanMs)*time.Millisecond), startAction("focus"))
+			h.record(t, time.Now().Add(-test.finishedAgo), `{"type":"timer.finish","timerId":"tm-phase"}`)
+			h.record(t, focusEndedAt.Add(time.Millisecond), fmt.Sprintf(
+				`{"type":"timer.start","timerId":"tm-break","phase":"short_break","plannedDurationMs":%d,"afterTimerId":"tm-phase"}`, breakMs))
+			h.refresh(t, test.wantAnnounced)
+			if test.wantAnnounced == 1 && h.announced[0].TimerID != "tm-break" {
+				t.Fatalf("announced %+v, want the break", h.announced[0])
+			}
+		})
+	}
+}
+
 func TestFinishNearThePlannedEndIsAnnouncedOnce(t *testing.T) {
 	for name, afterEnd := range map[string]time.Duration{"just before": -time.Second, "after": 20 * time.Second} {
 		t.Run(name, func(t *testing.T) {
